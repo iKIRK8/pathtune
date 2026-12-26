@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Full-stack Playwright E2E verifier for live PathTune desktop workbench preview."""
+
+import json
+import os
+import sys
+import urllib.request
+from playwright.sync_api import sync_playwright
+
+BASE_URL = "http://127.0.0.1:1420"
+ARTIFACT_SCRATCH = (
+    "/home/antigravity/.gemini/jetski/brain/v1/default/"
+    "jetski_remote_agents_3p_devbox/24db611e-da9c-4dde-bfad-8a9b98af5bee/scratch"
+)
+os.makedirs(ARTIFACT_SCRATCH, exist_ok=True)
+
+
+def api_json(path: str, method: str = "GET", body=None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"} if data is not None else {}
+    req = urllib.request.Request(BASE_URL + path, data=data, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def main():
+    console_errors = []
+    page_errors = []
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+
+        page.on("console", lambda m: console_errors.append(m.text) if m.type == "error" else None)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        # Reset server to invoker_monk
+        api_json("/api/build/load-golden", "POST", {"id": "invoker_monk"})
+
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.wait_for_selector("#vital-dps", timeout=15000)
+        page.wait_for_timeout(300)
+
+        # 1. Desktop Dark Neutral Overview screenshot & overflow check
+        overflow_dt = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        assert overflow_dt <= 0, f"Desktop horizontal overflow: {overflow_dt}px"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_dark_overview.png"), full_page=False)
+
+        # 2. Check initial theme is dark, toggle to light, verify, screenshot, toggle back
+        meta_initial = page.evaluate("document.querySelector('meta[name=\"color-scheme\"]').content")
+        assert meta_initial == "dark", f"Expected dark default, got {meta_initial}"
+        bg_dark = page.evaluate("getComputedStyle(document.body).backgroundColor")
+        page.click("#theme-toggle")
+        page.wait_for_timeout(150)
+        meta_light = page.evaluate("document.querySelector('meta[name=\"color-scheme\"]').content")
+        assert meta_light == "light", f"Expected light after toggle, got {meta_light}"
+        bg_light = page.evaluate("getComputedStyle(document.body).backgroundColor")
+        assert bg_dark != bg_light, f"Background color did not change on theme toggle: {bg_dark}"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_light_overview.png"), full_page=False)
+        page.click("#theme-toggle")
+        page.wait_for_timeout(150)
+
+        # 3. Verify all 5 Golden Builds load with distinct real non-zero DPS
+        expected_titles = [
+            ("invoker_monk", "Invoker Ice Strike Monk"),
+            ("stormweaver_spark", "Stormweaver Spark Archmage"),
+            ("deadeye_la", "Deadeye Lightning Arrow"),
+            ("titan_warrior", "Titan Rolling Slam Warrior"),
+            ("witchhunter_xbow", "Witchhunter Explosive Crossbow"),
+        ]
+        dps_values = {}
+        for gid, title_part in expected_titles:
+            with page.expect_response(lambda r: "/api/build/load-golden" in r.url and r.status == 200):
+                page.select_option("#golden-select", gid)
+            page.wait_for_function(
+                "t => document.querySelector('h1')?.textContent?.includes(t)",
+                arg=title_part.split()[0],
+                timeout=15000,
+            )
+            txt = page.inner_text("#vital-dps")
+            num_str = txt.split()[0].replace(",", "")
+            dps = float(num_str)
+            assert dps > 0, f"{gid} had 0 DPS"
+            dps_values[gid] = dps
+        assert len(set(dps_values.values())) == 5, f"Expected 5 distinct DPS values across Golden Builds: {dps_values}"
+        print("OK: 5 Golden Builds verified:", dps_values)
+
+        # 4. Smart Config: check Stormweaver shows 'Already active from: Constant Gale' and Custom Modifiers work
+        with page.expect_response(lambda r: "/api/build/load-golden" in r.url and r.status == 200):
+            page.select_option("#golden-select", "stormweaver_spark")
+        page.wait_for_function("() => document.querySelector('h1')?.textContent?.includes('Stormweaver')", timeout=15000)
+        page.click('[data-tab="config"]')
+        page.wait_for_selector("#custom-mods-input")
+        cfg_text = page.inner_text("#main-content")
+        assert "Constant Gale" in cfg_text or "Already active from:" in cfg_text, "Expected Constant Gale active-source badge in Smart Config"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_config.png"), full_page=False)
+
+        # Switch back to invoker_monk to verify Custom Modifiers raises Lightning Res +50%
+        with page.expect_response(lambda r: "/api/build/load-golden" in r.url and r.status == 200):
+            page.select_option("#golden-select", "invoker_monk")
+        page.wait_for_function("() => document.querySelector('h1')?.textContent?.includes('Invoker')", timeout=15000)
+        page.click('[data-tab="config"]')
+        res_before = page.inner_text("#vital-res")
+        page.fill("#custom-mods-input", "+100 to Spirit\n+50% to Lightning Resistance")
+        with page.expect_response(lambda r: "/api/config" in r.url and r.status == 200):
+            page.click("#btn-apply-custom-mods")
+        page.wait_for_function(
+            "prev => document.querySelector('#vital-res')?.innerText !== prev",
+            arg=res_before,
+            timeout=10000,
+        )
+        res_after = page.inner_text("#vital-res")
+        assert res_before != res_after, f"Lightning resist did not update after Custom Modifiers: {res_before} -> {res_after}"
+        print("OK: Smart Config & Custom Modifiers:", res_before.replace("\n", " "), "->", res_after.replace("\n", " "))
+
+        # Reset invoker_monk for clean Item Check demo
+        with page.expect_response(lambda r: "/api/build/load-golden" in r.url and r.status == 200):
+            page.select_option("#golden-select", "invoker_monk")
+        page.wait_for_function("() => document.querySelector('h1')?.textContent?.includes('Invoker')", timeout=15000)
+
+        # 5. Skills tab screenshot
+        page.click('[data-tab="skills"]')
+        page.wait_for_timeout(250)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_skills.png"), full_page=False)
+
+        # 6. Gear tab & 3-Second Item Check (cold -> warm <1ms cached -> equip!)
+        page.click('[data-tab="gear"]')
+        page.wait_for_timeout(250)
+        res_pre_ring = api_json("/api/build/snapshot")["vitals"]["LightningResist"]
+        life_pre_ring = api_json("/api/build/snapshot")["vitals"]["Life"]
+        page.click("#btn-gear-check")
+        page.wait_for_selector("#dlg-item-check[open]")
+        page.click("#btn-fill-sample-item")
+        page.wait_for_selector("#item-preview-output .delta-grid", timeout=10000)
+        page.wait_for_timeout(200)
+        # Re-run same preview -> assert cached <1ms badge!
+        page.click("#btn-run-item-preview")
+        page.wait_for_timeout(250)
+        preview_txt = page.inner_text("#item-preview-output")
+        assert "cached" in preview_txt.lower(), f"Expected cached badge on repeat preview, got: {preview_txt}"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_gear_check.png"), full_page=False)
+        page.click("#btn-equip-preview-item")
+        page.wait_for_timeout(500)
+        snap_post_ring = api_json("/api/build/snapshot")
+        assert snap_post_ring["vitals"]["LightningResist"] > res_pre_ring, "Lightning resist did not rise after equipping ring"
+        assert snap_post_ring["vitals"]["Life"] > life_pre_ring, "Life did not rise after equipping ring"
+        print(
+            f"OK: Item Check cached + equipped (LRes {res_pre_ring:.0f}% -> {snap_post_ring['vitals']['LightningResist']:.0f}%, Life {life_pre_ring:.0f} -> {snap_post_ring['vitals']['Life']:.0f})"
+        )
+
+        # 7. Passive Tree canvas + hover preview + click toggle
+        page.click('[data-tab="tree"]')
+        page.wait_for_selector("#tree-canvas", timeout=10000)
+        page.wait_for_timeout(400)
+        non_empty = page.evaluate(
+            """() => {
+              const c = document.getElementById('tree-canvas');
+              const ctx = c.getContext('2d');
+              const d = ctx.getImageData(0, 0, c.width, c.height).data;
+              let diff = 0;
+              for (let i = 0; i < d.length; i += 400) {
+                if (d[i] !== d[0] || d[i+1] !== d[1] || d[i+2] !== d[2]) diff++;
+              }
+              return diff;
+            }"""
+        )
+        assert non_empty > 5, f"Passive tree canvas appeared blank (diff pixels={non_empty})"
+        # Exercise real 1-hop unallocated passive node preview (cold + warm <1ms) and toggle allocate/refund
+        snap_tree = api_json("/api/build/snapshot")
+        pts_before = snap_tree["meta"]["pointsUsed"]
+        candidate = next(
+            (n for n in snap_tree["tree"]["nodes"] if not n["alloc"] and n["pathLen"] == 1 and not n["isAscendancy"] and n["type"] not in ("ClassStart", "AscendClassStart", "Mastery")),
+            None,
+        )
+        assert candidate is not None, "Expected at least one 1-hop unallocated passive node"
+        p_cold = api_json("/api/tree/preview", "POST", {"nodeId": candidate["id"]})
+        p_warm = api_json("/api/tree/preview", "POST", {"nodeId": candidate["id"]})
+        assert not p_cold["cached"], "Expected cold tree preview miss"
+        assert p_warm["cached"] and p_warm["elapsedUs"] < 1000, f"Expected warm <1ms tree preview, got {p_warm}"
+        snap_alloc = api_json("/api/tree/toggle", "POST", {"nodeId": candidate["id"]})
+        assert snap_alloc["meta"]["pointsUsed"] == pts_before + 1, f"Expected +1 point after alloc ({pts_before} -> {snap_alloc['meta']['pointsUsed']})"
+        snap_revert = api_json("/api/tree/toggle", "POST", {"nodeId": candidate["id"]})
+        assert snap_revert["meta"]["pointsUsed"] == pts_before, f"Expected revert to {pts_before} after refund"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_tree.png"), full_page=False)
+        print(f"OK: Passive tree rendered (diff={non_empty}), preview cached ({p_warm['elapsedUs']}us), alloc/refund ({candidate['name']}: {pts_before}->{pts_before+1}->{pts_before})")
+
+        # 8. Classic PoB 2 share-code round-trip + PoE 2 .build planner JSON export
+        snap_before_rt = api_json("/api/build/snapshot")
+        exp_code = api_json("/api/build/export-code")
+        assert len(exp_code["code"]) > 40
+        snap_after_rt = api_json("/api/build/load-code", "POST", {"code": exp_code["code"], "name": "RT"})
+        assert abs(snap_before_rt["vitals"]["CombinedDPS"] - snap_after_rt["vitals"]["CombinedDPS"]) < 1e-6
+        assert abs(snap_before_rt["vitals"]["TotalEHP"] - snap_after_rt["vitals"]["TotalEHP"]) < 1e-6
+        planner = api_json("/api/build/export-poe2-planner")
+        parsed_planner = json.loads(planner["json"])
+        assert "passives" in parsed_planner and "skills" in parsed_planner
+        print(f"OK: Share code round-trip (0.00% diff) & .build planner export ({len(parsed_planner['passives'])} passives, {len(parsed_planner['skills'])} skills)")
+
+        # 9. Quick Ask bar
+        page.fill("#ask-input", "What is eHP?")
+        page.click('#ask-form button[type="submit"]')
+        page.wait_for_selector(".ask-answer")
+        assert "Effective Hit Pool" in page.inner_text(".ask-answer")
+        print("OK: Quick Ask bar grounded answer verified")
+
+        # 10. Mobile 390x844 overflow check & screenshot
+        page.set_viewport_size({"width": 390, "height": 844})
+        api_json("/api/build/load-golden", "POST", {"id": "invoker_monk"})
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.wait_for_selector("#vital-dps")
+        page.wait_for_timeout(300)
+        overflow_mob = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
+        assert overflow_mob <= 0, f"Mobile 390px horizontal overflow: {overflow_mob}px"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_mobile.png"), full_page=False)
+        print("OK: Mobile 390x844 overflow = 0px")
+
+        browser.close()
+
+    assert len(console_errors) == 0, f"Console errors: {console_errors}"
+    assert len(page_errors) == 0, f"Page errors: {page_errors}"
+    print("ALL PATHTUNE LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+
+
+if __name__ == "__main__":
+    main()

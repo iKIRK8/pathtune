@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("pathtune-theme");
+        var theme = saved === "light" || saved === "dark" ? saved : "dark";
+        document.querySelector('meta[name="color-scheme"]').content = theme;
+        document.documentElement.dataset.theme = theme;
+      } catch (_) {}
+    })();
+  </script>
+  <title>PathTune — PoE 2 Build Workbench</title>
+  <meta name="description" content="Calm, neutral Path of Exile 2 desktop build optimization workbench powered by the unmodified Path of Building 2 LuaJIT engine." />
+  <link rel="stylesheet" href="/src/styles.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to workspace</a>
+  <div id="app" class="app-shell"></div>
+  <div id="live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

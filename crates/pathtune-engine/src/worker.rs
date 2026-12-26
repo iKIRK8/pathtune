@@ -1,0 +1,588 @@
+use crate::ask::{answer_question, AskResponse};
+use crate::cache::{CacheStats, CalcCache};
+use crate::share_code::{decode_share_code, encode_share_code};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum EngineError {
+    #[error("worker spawn failed: {0}")]
+    Spawn(String),
+    #[error("worker IPC failed: {0}")]
+    Ipc(String),
+    #[error("PoB 2 engine error: {0}")]
+    Lua(String),
+    #[error("share code error: {0}")]
+    ShareCode(#[from] crate::share_code::ShareCodeError),
+    #[error("golden build not found: {0}")]
+    GoldenNotFound(String),
+    #[error("I/O error: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoldenBuildMeta {
+    pub id: &'static str,
+    pub file: &'static str,
+    pub name: &'static str,
+    pub class_name: &'static str,
+    pub ascend_class_name: &'static str,
+    pub summary: &'static str,
+}
+
+pub const GOLDEN_BUILDS: &[GoldenBuildMeta] = &[
+    GoldenBuildMeta {
+        id: "invoker_monk",
+        file: "invoker_monk.xml",
+        name: "Invoker Ice Strike Monk",
+        class_name: "Monk",
+        ascend_class_name: "Invoker",
+        summary: "EV/ES Quarterstaff · Lightning Res ~14% below cap (upgrade demo)",
+    },
+    GoldenBuildMeta {
+        id: "stormweaver_spark",
+        file: "stormweaver_spark.xml",
+        name: "Stormweaver Spark Archmage",
+        class_name: "Sorceress",
+        ascend_class_name: "Stormweaver",
+        summary: "ES/Mana Wand + Focus · Constant Gale active-source demo",
+    },
+    GoldenBuildMeta {
+        id: "deadeye_la",
+        file: "deadeye_la.xml",
+        name: "Deadeye Lightning Arrow",
+        class_name: "Ranger",
+        ascend_class_name: "Deadeye",
+        summary: "Bow + Quiver · Dual Weapon Set I / II swap demo",
+    },
+    GoldenBuildMeta {
+        id: "titan_warrior",
+        file: "titan_warrior.xml",
+        name: "Titan Sunder Warrior",
+        class_name: "Warrior",
+        ascend_class_name: "Titan",
+        summary: "Heavy Armour/Life 2H Mace · Sunder + Rolling Slam",
+    },
+    GoldenBuildMeta {
+        id: "witchhunter_xbow",
+        file: "witchhunter_xbow.xml",
+        name: "Witchhunter Explosive Crossbow",
+        class_name: "Mercenary",
+        ascend_class_name: "Witchhunter",
+        summary: "Armour/Evasion Crossbow · Explosive Shot + Herald of Thunder",
+    },
+];
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthStatus {
+    pub ok: bool,
+    pub pid: u32,
+    pub respawn_count: u32,
+    pub pob_version: String,
+    pub pob_commit: String,
+    pub boot_ms: u64,
+    pub build_rev: u64,
+    pub cache: CacheStats,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedResult {
+    pub data: Value,
+    pub cached: bool,
+    pub elapsed_ms: f64,
+    pub elapsed_us: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct WorkerResponse {
+    #[allow(dead_code)]
+    id: u64,
+    ok: bool,
+    data: Option<Value>,
+    error: Option<String>,
+    #[serde(rename = "calcMs")]
+    calc_ms: Option<f64>,
+}
+
+struct WorkerProc {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    pid: u32,
+    pob_version: String,
+    boot_ms: u64,
+}
+
+struct State {
+    worker: Option<WorkerProc>,
+    next_id: u64,
+    respawn_count: u32,
+    build_rev: u64,
+    active_xml: Option<(String, String)>,
+    last_snapshot: Option<Value>,
+    stderr_tail: Arc<Mutex<VecDeque<String>>>,
+}
+
+pub struct EngineSupervisor {
+    root_dir: PathBuf,
+    luajit_bin: PathBuf,
+    worker_lua: PathBuf,
+    pob_src: PathBuf,
+    lib_dir: PathBuf,
+    golden_dir: PathBuf,
+    state: Mutex<State>,
+    cache: CalcCache,
+}
+
+fn strip_unc(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        let s = path.to_string_lossy();
+        if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            return PathBuf::from(stripped);
+        }
+    }
+    path
+}
+
+impl EngineSupervisor {
+    pub fn discover(root_dir: impl AsRef<Path>) -> Result<Self, EngineError> {
+        let root = strip_unc(root_dir.as_ref().to_path_buf());
+        let luajit_bin = root.join("engine").join("bin").join(if cfg!(windows) {
+            "luajit.exe"
+        } else {
+            "luajit"
+        });
+        let worker_lua = root.join("engine").join("pathtune_worker.lua");
+        let pob_src = root
+            .join("vendor")
+            .join("PathOfBuilding-PoE2")
+            .join("src");
+        let lib_dir = root.join("engine").join("lib");
+        let golden_dir = root.join("engine").join("golden_builds");
+
+        let sup = Self {
+            root_dir: root,
+            luajit_bin,
+            worker_lua,
+            pob_src,
+            lib_dir,
+            golden_dir,
+            state: Mutex::new(State {
+                worker: None,
+                next_id: 1,
+                respawn_count: 0,
+                build_rev: 0,
+                active_xml: None,
+                last_snapshot: None,
+                stderr_tail: Arc::new(Mutex::new(VecDeque::with_capacity(120))),
+            }),
+            cache: CalcCache::new(512),
+        };
+        sup.ensure_worker()?;
+        Ok(sup)
+    }
+
+    pub fn root_dir(&self) -> &Path {
+        &self.root_dir
+    }
+
+    fn spawn_worker(&self, stderr_tail: Arc<Mutex<VecDeque<String>>>) -> Result<WorkerProc, EngineError> {
+        let cpath_ext = if cfg!(windows) { "dll" } else { "so" };
+        let lua_path = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua";
+        let lib_dir_str = self.lib_dir.to_string_lossy().replace('\\', "/");
+        let lua_cpath = format!("{}/?.{};;", lib_dir_str, cpath_ext);
+
+        let mut cmd = Command::new(&self.luajit_bin);
+        cmd.arg(&self.worker_lua)
+            .current_dir(&self.pob_src)
+            .env("LUA_PATH", lua_path)
+            .env("LUA_CPATH", lua_cpath)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            let bin_dir = self
+                .luajit_bin
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let lib_dir_win = self.lib_dir.to_string_lossy().into_owned();
+            let existing = std::env::var("PATH").unwrap_or_default();
+            let combined = if existing.is_empty() {
+                format!("{};{}", bin_dir, lib_dir_win)
+            } else {
+                format!("{};{};{}", bin_dir, lib_dir_win, existing)
+            };
+            cmd.env("PATH", combined);
+        }
+
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| EngineError::Spawn(format!("{}: {}", self.luajit_bin.display(), e)))?;
+        let pid = child.id();
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| EngineError::Spawn("missing worker stdin".into()))?;
+        let stdout = BufReader::new(
+            child
+                .stdout
+                .take()
+                .ok_or_else(|| EngineError::Spawn("missing worker stdout".into()))?,
+        );
+        if let Some(stderr) = child.stderr.take() {
+            std::thread::spawn(move || {
+                let reader = BufReader::new(stderr);
+                for line in reader.lines().flatten() {
+                    if let Ok(mut buf) = stderr_tail.lock() {
+                        if buf.len() >= 100 {
+                            buf.pop_front();
+                        }
+                        buf.push_back(line);
+                    }
+                }
+            });
+        }
+
+        let mut proc = WorkerProc {
+            child,
+            stdin,
+            stdout,
+            pid,
+            pob_version: "1.0".into(),
+            boot_ms: 0,
+        };
+
+        let ping_resp = Self::send_raw(&mut proc, 0, "ping", &json!({}))?;
+        if !ping_resp.ok {
+            return Err(EngineError::Spawn(
+                ping_resp.error.unwrap_or_else(|| "ping failed".into()),
+            ));
+        }
+        if let Some(data) = ping_resp.data {
+            if let Some(v) = data.get("pobVersion").and_then(|x| x.as_str()) {
+                proc.pob_version = v.to_string();
+            }
+            if let Some(b) = data.get("bootMs").and_then(|x| x.as_u64()) {
+                proc.boot_ms = b;
+            }
+        }
+        Ok(proc)
+    }
+
+    fn send_raw(proc: &mut WorkerProc, id: u64, cmd: &str, params: &Value) -> Result<WorkerResponse, EngineError> {
+        let req = json!({
+            "id": id,
+            "cmd": cmd,
+            "params": params,
+        });
+        let mut line = serde_json::to_string(&req).map_err(|e| EngineError::Ipc(e.to_string()))?;
+        line.push('\n');
+        proc.stdin
+            .write_all(line.as_bytes())
+            .map_err(|e| EngineError::Ipc(format!("write failed: {}", e)))?;
+        proc.stdin
+            .flush()
+            .map_err(|e| EngineError::Ipc(format!("flush failed: {}", e)))?;
+
+        let mut resp_line = String::new();
+        let n = proc
+            .stdout
+            .read_line(&mut resp_line)
+            .map_err(|e| EngineError::Ipc(format!("read failed: {}", e)))?;
+        if n == 0 {
+            return Err(EngineError::Ipc("worker stdout EOF (process exited)".into()));
+        }
+        serde_json::from_str::<WorkerResponse>(&resp_line)
+            .map_err(|e| EngineError::Ipc(format!("invalid JSON from worker: {} ({})", e, &resp_line[..resp_line.len().min(200)])))
+    }
+
+    fn ensure_worker(&self) -> Result<(), EngineError> {
+        let mut st = self.state.lock().unwrap();
+        if st.worker.is_none() {
+            let tail = st.stderr_tail.clone();
+            st.worker = Some(self.spawn_worker(tail)?);
+        }
+        Ok(())
+    }
+
+    fn call_worker(&self, cmd: &str, params: Value, mutates: bool) -> Result<(Value, f64), EngineError> {
+        let mut st = self.state.lock().unwrap();
+        let mut attempt = 0;
+        loop {
+            if st.worker.is_none() {
+                let tail = st.stderr_tail.clone();
+                let mut w = self.spawn_worker(tail)?;
+                if let Some((xml, name)) = st.active_xml.clone() {
+                    let reload_id = st.next_id;
+                    st.next_id += 1;
+                    let _ = Self::send_raw(&mut w, reload_id, "load_xml", &json!({ "xml": xml, "name": name }))?;
+                }
+                st.worker = Some(w);
+            }
+
+            let req_id = st.next_id;
+            st.next_id += 1;
+            let res = {
+                let w = st.worker.as_mut().unwrap();
+                Self::send_raw(w, req_id, cmd, &params)
+            };
+
+            match res {
+                Ok(resp) => {
+                    let calc_ms = resp.calc_ms.unwrap_or(0.0);
+                    if !resp.ok {
+                        return Err(EngineError::Lua(
+                            resp.error.unwrap_or_else(|| "unknown Lua error".into()),
+                        ));
+                    }
+                    let data = resp.data.unwrap_or(Value::Null);
+                    if mutates {
+                        st.build_rev += 1;
+                        st.last_snapshot = Some(data.clone());
+                        // Keep active_xml synced for crash recovery
+                        if cmd == "load_xml" {
+                            if let Some(xml) = params.get("xml").and_then(|x| x.as_str()) {
+                                let name = params.get("name").and_then(|x| x.as_str()).unwrap_or("Build");
+                                st.active_xml = Some((xml.to_string(), name.to_string()));
+                            }
+                        } else if st.worker.is_some() {
+                            let exp_id = st.next_id;
+                            st.next_id += 1;
+                            let exp = {
+                                let w = st.worker.as_mut().unwrap();
+                                Self::send_raw(w, exp_id, "export_xml", &json!({}))
+                            };
+                            if let Ok(exp) = exp {
+                                if let Some(xml) = exp.data.and_then(|d| d.get("xml").and_then(|x| x.as_str()).map(String::from)) {
+                                    let name = data
+                                        .get("meta")
+                                        .and_then(|m| m.get("name"))
+                                        .and_then(|x| x.as_str())
+                                        .unwrap_or("Build")
+                                        .to_string();
+                                    st.active_xml = Some((xml, name));
+                                }
+                            }
+                        }
+                    } else if cmd == "get_snapshot" {
+                        st.last_snapshot = Some(data.clone());
+                    }
+                    return Ok((data, calc_ms));
+                }
+                Err(ipc_err) if attempt == 0 => {
+                    // Worker crashed or pipe broke: auto-respawn and reload active XML!
+                    tracing::warn!("PoB 2 worker error ({}); respawning...", ipc_err);
+                    if let Some(mut dead) = st.worker.take() {
+                        let _ = dead.child.kill();
+                        let _ = dead.child.wait();
+                    }
+                    st.respawn_count += 1;
+                    attempt += 1;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
+    pub fn health(&self) -> Result<HealthStatus, EngineError> {
+        self.ensure_worker()?;
+        let st = self.state.lock().unwrap();
+        let (pid, pob_version, boot_ms) = match st.worker.as_ref() {
+            Some(w) => (w.pid, w.pob_version.clone(), w.boot_ms),
+            None => (0, "unknown".into(), 0),
+        };
+        Ok(HealthStatus {
+            ok: pid > 0,
+            pid,
+            respawn_count: st.respawn_count,
+            pob_version,
+            pob_commit: "cce19dd".into(),
+            boot_ms,
+            build_rev: st.build_rev,
+            cache: self.cache.stats(),
+        })
+    }
+
+    pub fn golden_builds(&self) -> &'static [GoldenBuildMeta] {
+        GOLDEN_BUILDS
+    }
+
+    pub fn load_golden(&self, id: &str) -> Result<Value, EngineError> {
+        let meta = GOLDEN_BUILDS
+            .iter()
+            .find(|g| g.id == id)
+            .ok_or_else(|| EngineError::GoldenNotFound(id.to_string()))?;
+        let path = self.golden_dir.join(meta.file);
+        let xml = std::fs::read_to_string(&path)?;
+        self.load_xml(&xml, meta.name)
+    }
+
+    pub fn load_xml(&self, xml: &str, name: &str) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("load_xml", json!({ "xml": xml, "name": name }), true)?;
+        Ok(snap)
+    }
+
+    pub fn load_share_code(&self, code: &str, name: &str) -> Result<Value, EngineError> {
+        let xml = decode_share_code(code)?;
+        self.load_xml(&xml, name)
+    }
+
+    pub fn get_snapshot(&self) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("get_snapshot", json!({}), false)?;
+        Ok(snap)
+    }
+
+    pub fn export_xml(&self) -> Result<String, EngineError> {
+        let (data, _) = self.call_worker("export_xml", json!({}), false)?;
+        data.get("xml")
+            .and_then(|x| x.as_str())
+            .map(String::from)
+            .ok_or_else(|| EngineError::Lua("empty XML returned".into()))
+    }
+
+    pub fn export_share_code(&self) -> Result<(String, usize), EngineError> {
+        let xml = self.export_xml()?;
+        let code = encode_share_code(&xml)?;
+        let len = code.len();
+        Ok((code, len))
+    }
+
+    pub fn export_poe2_planner(&self) -> Result<Value, EngineError> {
+        let (data, _) = self.call_worker("export_poe2_planner", json!({}), false)?;
+        Ok(data)
+    }
+
+    pub fn preview_item(&self, raw_text: &str, slot_name: Option<&str>) -> Result<CachedResult, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let canonical = format!("{}|{}", slot_name.unwrap_or(""), raw_text.trim());
+        let key = CalcCache::key(rev, "preview_item", &canonical);
+        if let Some((data, us)) = self.cache.get(&key) {
+            return Ok(CachedResult {
+                data,
+                cached: true,
+                elapsed_ms: us as f64 / 1000.0,
+                elapsed_us: us,
+            });
+        }
+        let t0 = Instant::now();
+        let params = match slot_name {
+            Some(s) if !s.is_empty() => json!({ "rawText": raw_text, "slotName": s }),
+            _ => json!({ "rawText": raw_text }),
+        };
+        let (data, _) = self.call_worker("preview_item", params, false)?;
+        let us = t0.elapsed().as_micros() as u64;
+        self.cache.insert(key, data.clone());
+        Ok(CachedResult {
+            data,
+            cached: false,
+            elapsed_ms: us as f64 / 1000.0,
+            elapsed_us: us,
+        })
+    }
+
+    pub fn equip_item(&self, raw_text: &str, slot_name: Option<&str>) -> Result<Value, EngineError> {
+        let params = match slot_name {
+            Some(s) if !s.is_empty() => json!({ "rawText": raw_text, "slotName": s }),
+            _ => json!({ "rawText": raw_text }),
+        };
+        let (snap, _) = self.call_worker("equip_item", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn set_weapon_set(&self, set: u32) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("set_weapon_set", json!({ "set": set }), true)?;
+        Ok(snap)
+    }
+
+    pub fn set_config(&self, params: Value) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("set_config", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn skill_action(&self, params: Value) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("skill_action", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn preview_tree_node(&self, node_id: u64) -> Result<CachedResult, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, "tree_preview", &node_id.to_string());
+        if let Some((data, us)) = self.cache.get(&key) {
+            return Ok(CachedResult {
+                data,
+                cached: true,
+                elapsed_ms: us as f64 / 1000.0,
+                elapsed_us: us,
+            });
+        }
+        let t0 = Instant::now();
+        let (data, _) = self.call_worker("tree_action", json!({ "op": "preview", "nodeId": node_id }), false)?;
+        let us = t0.elapsed().as_micros() as u64;
+        self.cache.insert(key, data.clone());
+        Ok(CachedResult {
+            data,
+            cached: false,
+            elapsed_ms: us as f64 / 1000.0,
+            elapsed_us: us,
+        })
+    }
+
+    pub fn toggle_tree_node(&self, node_id: u64) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("tree_action", json!({ "op": "toggle", "nodeId": node_id }), true)?;
+        Ok(snap)
+    }
+
+    pub fn ask(&self, query: &str) -> Result<AskResponse, EngineError> {
+        let snap = {
+            let st = self.state.lock().unwrap();
+            st.last_snapshot.clone()
+        };
+        let snapshot = match snap {
+            Some(s) => s,
+            None => self.get_snapshot()?,
+        };
+        Ok(answer_question(query, &snapshot))
+    }
+
+    #[cfg(test)]
+    pub fn force_kill_worker_for_test(&self) -> u32 {
+        let mut st = self.state.lock().unwrap();
+        if let Some(ref mut w) = st.worker {
+            let pid = w.pid;
+            let _ = w.child.kill();
+            let _ = w.child.wait();
+            return pid;
+        }
+        0
+    }
+}
+
+impl Drop for EngineSupervisor {
+    fn drop(&mut self) {
+        if let Ok(mut st) = self.state.lock() {
+            if let Some(mut w) = st.worker.take() {
+                let _ = Self::send_raw(&mut w, 999999, "shutdown", &json!({}));
+                let _ = w.child.kill();
+                let _ = w.child.wait();
+            }
+        }
+    }
+}

@@ -1,0 +1,135 @@
+name: Build Windows Installer
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout PathTune
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Setup MSVC x64 Developer Prompt
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Fetch pinned unmodified PathOfBuilding-PoE2
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path vendor/PathOfBuilding-PoE2 | Out-Null
+          git init vendor/PathOfBuilding-PoE2
+          git -C vendor/PathOfBuilding-PoE2 remote add origin https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2.git
+          git -C vendor/PathOfBuilding-PoE2 fetch --depth 1 origin cce19dded62c037ef570ebbcb7080dc18adb83cb
+          git -C vendor/PathOfBuilding-PoE2 checkout FETCH_HEAD
+
+      - name: Build pinned Windows LuaJIT (2460b3ff)
+        shell: cmd
+        run: |
+          git clone https://github.com/LuaJIT/LuaJIT.git C:\luajit-src
+          git -C C:\luajit-src checkout 2460b3ff93a1c955de3d62cfc825de7d68dc272e
+          pushd C:\luajit-src\src
+          call msvcbuild.bat
+          if errorlevel 1 exit /b 1
+          popd
+          if not exist engine\bin mkdir engine\bin
+          if not exist engine\lib mkdir engine\lib
+          copy /Y C:\luajit-src\src\luajit.exe engine\bin\luajit.exe
+          copy /Y C:\luajit-src\src\lua51.dll engine\bin\lua51.dll
+          copy /Y vendor\PathOfBuilding-PoE2\runtime\zlib1.dll engine\bin\zlib1.dll
+          copy /Y vendor\PathOfBuilding-PoE2\runtime\zlib1.dll engine\lib\zlib1.dll
+          copy /Y vendor\PathOfBuilding-PoE2\runtime\lua-utf8.dll engine\lib\lua-utf8.dll
+
+      - name: Run Windows engine test suite (Golden Builds + crash recovery + cache)
+        shell: pwsh
+        run: cargo test -p pathtune-engine -- --test-threads=1
+
+      - name: Build frontend UI
+        shell: pwsh
+        run: |
+          npm --prefix ui install
+          npm --prefix ui run build
+
+      - name: Stage lean headless PoB 2 resources
+        shell: pwsh
+        run: |
+          python scripts/stage_bundle.py
+          $env:LUA_PATH = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua"
+          $env:LUA_CPATH = "$((Resolve-Path 'src-tauri/resources/engine/lib').Path.Replace('\','/'))/?.dll;;"
+          $env:PATH = "$((Resolve-Path 'src-tauri/resources/engine/bin').Path);$((Resolve-Path 'src-tauri/resources/engine/lib').Path);$env:PATH"
+          Push-Location src-tauri/resources/vendor/PathOfBuilding-PoE2/src
+          & "$((Resolve-Path '../../../engine/bin/luajit.exe').Path)" -e 'dofile("HeadlessWrapper.lua"); newBuild(); print("STAGED_WIN_BOOT_OK", build.calcsTab.mainOutput.Life)'
+          if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+          Pop-Location
+
+      - name: Build Tauri v2 Windows NSIS installer
+        shell: pwsh
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+
+      - name: Collect installer files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-release | Out-Null
+          $nsisFiles = Get-ChildItem -Path target/release/bundle/nsis -Filter "*.exe" -ErrorAction SilentlyContinue
+          if (-not $nsisFiles) {
+            $nsisFiles = Get-ChildItem -Path src-tauri/target/release/bundle/nsis -Filter "*.exe" -ErrorAction SilentlyContinue
+          }
+          if (-not $nsisFiles) {
+            Write-Error "No NSIS .exe installer found!"
+            exit 1
+          }
+          $nsisFiles | ForEach-Object { Copy-Item $_.FullName -Destination dist-release/ -Force }
+          Get-ChildItem dist-release
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PathTune-Windows-Installer
+          path: dist-release/*.exe
+
+      - name: Publish GitHub Release (v0.1.0-alpha)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "v0.1.0-alpha"
+          if ($env:GITHUB_REF -like "refs/tags/*") {
+            $tag = $env:GITHUB_REF.Substring(10)
+          }
+          $files = (Get-ChildItem dist-release/*.exe).FullName
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $files --clobber
+          } else {
+            $notes = @"
+          **PathTune v0.1.0-alpha — Windows Installer**
+
+          Calm, neutral Path of Exile 2 desktop build workbench powered by the unmodified **PathOfBuilding-PoE2** (`cce19dd`) LuaJIT engine (`0.0000%` drift verified across 5 Golden Builds).
+
+          ### How to Install
+          1. Download the `*-setup.exe` file below.
+          2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info → Run anyway** — v0.1 alpha is not code-signed yet).
+          3. Launch **PathTune** from your Start Menu or Desktop.
+          "@
+            gh release create $tag $files --title "PathTune $tag" --notes $notes --prerelease
+          }

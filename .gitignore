@@ -1,0 +1,14 @@
+/target/
+/ui/node_modules/
+/ui/dist/
+/engine/bin/
+/engine/lib/*.so
+/engine/lib/*.dll
+/engine/lib/*.dylib
+/vendor/PathOfBuilding-PoE2/
+/src-tauri/resources/
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
