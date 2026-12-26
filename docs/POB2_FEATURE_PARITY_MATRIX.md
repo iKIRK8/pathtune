@@ -24,8 +24,8 @@
 ## Master Checkbox Matrix (Every Feature in Path of Building 2)
 
 Status key:
-- `[x]` **Adapted & Live (`v1.0.0-beta`)** — Implemented and E2E verified
-- `[~]` **Partial (`v1.0.0-beta`)** — Core workflow live; minor optional depth noted inline
+- `[x]` **Adapted & Live (`v1.1.0-beta`)** — Implemented and E2E verified
+- `[~]` **Partial (`v1.1.0-beta`)** — Core workflow live; minor optional depth noted inline
 - `[ ]` **Planned Post-Beta** — Follow-up polish item
 - `[-]` **Intentionally Excluded / Replaced** — Omitted or modernized for a documented UX or security reason
 
@@ -51,19 +51,19 @@ Status key:
 - [x] **Plain-English Active Alerts / Build Warnings** — Uncapped resists, attribute shortfalls, Spirit over-reservation, and item warnings.
 
 ### C. Passive Tree — True In-Game Replica & Optimization Overlays (`TreeTab.lua`, `PassiveTreeView.lua`, `TreeData/`)
-- [x] **Full ~5,459-Node In-Game Passive Tree Replica** — All **5,459 nodes**, **2,054 wheel rings**, and **exact curved orbital arcs** (`PassiveTree:BuildConnector` geometry) with camera pan/zoom persistence and clean reset on all imports (`btn-do-import`):
-  - [x] Wheel group medallions + curved orbital arcs + straight connectors + Ascendancy wheel focus button
-  - [x] Transcoded `TreeData/1_0/*.dds.zst` BC1 textures into compact `.webp` sprite atlas (`695` icons, `0.97 MB`, `scripts/build_tree_assets.py`) rendered circularly inside nodes with vector fallback
-- [x] **PoE 2 Attribute-Choice Travel Nodes (`+5 Str / +5 Dex / +5 Int`)** — 3-pill inline chooser (`+5 STR` | `+5 DEX` | `+5 INT`) writing `spec.hashOverrides`.
+- [x] **Full ~5,023-Node In-Game Passive Tree Replica (+ 436 Cluster Watermarks)** — All real PoE 2 passive nodes, **2,054 wheel rings**, and **exact curved orbital arcs** (`PassiveTree:BuildConnector` geometry) on PoE 2's authentic dark obsidian tree backdrop (with `Canvas: PoE Dark / Paper` toggle):
+  - [x] `BGTree` + rotated `BGTreeActive` center wheel, all **39 painted Class & Ascendancy wheel portraits**, and all **436 `OnlyImage` engraved cluster watermarks**
+  - [x] Transcoded `TreeData/1_0/*.dds.zst` BC1 + BC7 textures into compact `.webp` sprite atlases (`745` icons + `309` ornate BC7 metallic frames/portraits/watermarks, `scripts/build_tree_assets.py`)
+- [x] **PoE 2 Attribute-Choice Travel Nodes (`+5 Str / +5 Dex / +5 Int`)** — 3-pill inline chooser (`+5 STR` | `+5 DEX` | `+5 INT`) writing `spec.hashOverrides` and swapping live to Strength/Dexterity/Intelligence gem icons.
 - [x] **PoE 2 Campaign Quest Reward Nodes (`isQuestReward`)** — Selectable permanent campaign bonuses both on tree node click and in the *"Campaign Bonuses"* drawer.
 - [x] **Weapon Set I vs. Weapon Set II Split Passives (`allocMode`)** — `Shared` | `Set I` (crimson) | `Set II` (teal) allocation mode toggle and dual-color paths.
-- [~] **Interactive Jewel Sockets & Radius Rings** — Jewel radius circles render on canvas + dedicated Gear sockets table; drag-and-drop socket picker optional post-beta.
+- [~] **Interactive Jewel Sockets & Radius Rings** — Jewel radius circles + socketed jewel art render on canvas + dedicated Gear sockets table; drag-and-drop socket picker optional post-beta.
 - [x] **Node Power Heatmap & "Best Next Nodes" Finder** — 1-click **Best DPS / Best Survival (eHP) / Best Life** heatmap glow + clickable Top-15 Notables overlay.
 - [x] **Passive Tree Diff / Compare Overlay (`compareCheck`)** — Green (`onlyInMine`) / Red (`onlyInRef`) halo overlay triggered straight from Compare tab with legend & Clear Diff button.
 - [ ] **Tree Version Selector & 1-Click Patch Migration (`ConvertToVersion`)** — Migrate trees cleanly across `0_1`..`1_0`.
 - [ ] **Timeless / Historic / Radius Jewel Seed Finder (`FindTimelessJewel`)** — Post-beta advanced jewel tool.
 - [x] **Sub-Millisecond Hover Delta Preview (`<1ms` LRU cached) + Hover Path Highlight** — Exact `+DPS`, `+eHP`, and green path preview before clicking.
-- [~] **Tree Search & Cluster Pulse** — Instant search across all 5,459 nodes live; multi-term/quoted filters optional post-beta.
+- [~] **Tree Search & Cluster Pulse** — Instant search across all nodes live; multi-term/quoted filters optional post-beta.
 
 ### D. Skills, Support Gems, Combo Full DPS & Minions (`SkillsTab.lua`, `GemSelectControl.lua`)
 - [x] **Create, Delete, Reorder & Rename Skill Groups** — Full skill-group CRUD in `ui/src/skillsView.ts` with 2-click inline delete and slot binding.
@@ -108,10 +108,10 @@ Status key:
 - [x] **Visual SVG Mitigation Curves (`BreakdownGraph.lua:10-25`)** — Armour DR vs. Hit Size, Evasion Chance vs. Accuracy, and Deflection Chance vs. Accuracy.
 
 ### J. Import, Export, Account Sync & Sharing (`ImportTab.lua`, `BuildSiteTools.lua`, `BuildExportPoE2.lua`, `PoEAPI.lua`)
-- [x] **Import from `pobb.in`, `maxroll.gg/poe2/pob`, `poe.ninja`, `pob.codes`, `poe2db.tw`, `pastebin`, Share Codes, Raw XML & GGG Character JSON** — Verified HTTPS allowlist in `import_url.rs`.
+- [x] **Import from `pobb.in`, `maxroll.gg/poe2/pob`, `poe.ninja`, `pob.codes`, `poe2db.tw`, `pastebin`, Share Codes, Local `.xml`/`.build` File Picker, Clipboard & GGG Character JSON** — Verified HTTPS allowlist in `import_url.rs` + 1-click Paste from Clipboard & Choose File picker.
 - [x] **Export Classic PoB 2 Share Code & Official PoE 2 `.build` Planner JSON** — Live since `v0.1.1-alpha`.
 - [x] **1-Click "Create `pobb.in` Link" Upload (`upload_to_pobbin`)** — Uploads share code directly to `https://pobb.in/pob/` from the Export modal.
-- [~] **Official GGG OAuth 2.1 PKCE Character Link** — S256 PKCE URL builder live; full loopback token exchange & character picker remain optional post-beta.
+- [x] **1-Click Official GGG OAuth 2.1 PKCE Sign-In & Character Picker (`OAuthManager`)** — Full local callback server (`127.0.0.1:49082`–`49084`), PKCE S256 token exchange & refresh, live `/character/poe2` character dropdown, and 1-click tree/jewels/gear/skills import.
 
 ### K. Build Guide Notes, Party Play & App Settings (`NotesTab.lua`, `PartyTab.lua`, `Main.lua`)
 - [x] **Rich Color-Formatted Build Guide Notes** — Renders PoB `^xRRGGBB` and `^0`–`^9` color tags safely as styled text with Edit/Preview toggle & color toolbar.

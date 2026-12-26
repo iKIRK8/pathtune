@@ -105,7 +105,14 @@ export interface SkillGroup {
 export interface TreeNodeOption {
   id: number;
   name: string;
+  icon?: string;
   stats: string[];
+}
+
+export interface TreeNodeOverlay {
+  alloc: string;
+  path: string;
+  unalloc: string;
 }
 
 export interface TreeStaticNode {
@@ -114,14 +121,27 @@ export interface TreeStaticNode {
   type: string;
   x: number;
   y: number;
+  group?: number;
   isAscendancy: boolean;
   ascendancyName: string;
   isAttribute: boolean;
   isQuestReward: boolean;
   isOnlyWeaponSet: boolean;
   icon?: string;
+  effectImage?: string;
+  overlay?: TreeNodeOverlay | null;
   sd: string[];
   options?: TreeNodeOption[] | null;
+}
+
+export interface TreeWatermark {
+  id: number;
+  x: number;
+  y: number;
+  group: number;
+  image: string;
+  isAscendancy: boolean;
+  ascendancyName: string;
 }
 
 export interface TreeGroup {
@@ -133,11 +153,34 @@ export interface TreeGroup {
   ascendancyName: string;
 }
 
+export interface TreeAscendancyBg {
+  image: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  replaceBy?: string | null;
+  isReplacement?: boolean;
+}
+
+export interface TreeClassBg {
+  image: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  bgW: number;
+  bgH: number;
+  activeW: number;
+  activeH: number;
+}
+
 export interface TreeClassMeta {
   id: number;
   name: string;
   startNodeId: number;
-  ascendancies: Array<{ id: number; name: string }>;
+  bg?: TreeClassBg | null;
+  ascendancies: Array<{ id: number; name: string; bg?: TreeAscendancyBg | null }>;
 }
 
 /** Straight edge: [a, b]; Curved orbital arc: [a, b, cx, cy, r, startA, endA] */
@@ -151,6 +194,7 @@ export interface TreeStaticPayload {
   maxY: number;
   classes: TreeClassMeta[];
   groups: TreeGroup[];
+  watermarks?: TreeWatermark[];
   nodes: TreeStaticNode[];
   edges: TreeEdge[];
 }
@@ -172,6 +216,8 @@ export interface TreeJewelSocket {
   nodeId: number;
   itemId: number;
   itemName: string;
+  baseName?: string;
+  title?: string;
   rarity: string;
   radius: number;
 }
@@ -186,7 +232,7 @@ export interface TreeDynamicState {
   weaponSetMax: number;
   allocNodes: Array<{ id: number; allocMode: number; dependCount: number }>;
   frontier: Array<{ id: number; name: string; type: string; isAscendancy: boolean; pathLen: number }>;
-  overrides: Record<string, { name: string; sd: string[]; effectId: number }>;
+  overrides: Record<string, { name: string; icon?: string; sd: string[]; effectId: number }>;
   questNodes: TreeQuestNode[];
   jewels: TreeJewelSocket[];
 }
@@ -617,4 +663,22 @@ export interface PartyState {
   enemyMods: string;
   appendNotReplace: boolean;
 }
+
+export interface PoeCharacterSummary {
+  name: string;
+  class: string;
+  level: number;
+  league: string;
+}
+
+export interface OAuthSessionStatus {
+  authenticated: boolean;
+  pending: boolean;
+  authorizeUrl?: string | null;
+  error?: string | null;
+  clientId: string;
+  expiresAt?: number | null;
+  keychainBackend: string;
+}
+
 

@@ -90,6 +90,10 @@ const state: {
   importErr: string;
   oauthClientId: string;
   oauthResult: import("./types").OAuthAuthorizationRequest | null;
+  oauthSession: import("./types").OAuthSessionStatus | null;
+  oauthCharacters: import("./types").PoeCharacterSummary[];
+  oauthSelectedChar: string;
+  oauthLoadingChars: boolean;
   oauthErr: string;
   exportCodeText: string;
   pobbinUrl: string;
@@ -149,6 +153,10 @@ const state: {
   importErr: "",
   oauthClientId: "",
   oauthResult: null,
+  oauthSession: null,
+  oauthCharacters: [],
+  oauthSelectedChar: "",
+  oauthLoadingChars: false,
   oauthErr: "",
   exportCodeText: "",
   pobbinUrl: "",
@@ -161,6 +169,7 @@ const state: {
 
 let toastTimer: number | undefined;
 let hoverTimer: number | undefined;
+let oauthPollTimer: number | undefined;
 
 async function ensureTreeStatic(version?: string): Promise<void> {
   if (state.treeStatic && (!version || state.treeStatic.treeVersion === version)) return;
@@ -371,6 +380,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.1.0-beta">v1.1</span>
         </div>
         <button type="button" id="theme-toggle" class="btn btn-sm">${theme === "dark" ? "Light Theme" : "Dark Theme"}</button>
       </div>
@@ -381,7 +391,17 @@ function render(): void {
       </button>
 
       <div class="rail-section">
-        <label class="rail-label" for="golden-select">Active Build</label>
+        <button type="button" id="btn-import-export" class="btn btn-primary" style="width:100%">Import My Build</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
+          <button type="button" id="btn-my-builds" class="btn btn-sm">My Builds${state.library?.builds.length ? ` (${state.library.builds.length})` : ""}</button>
+          <button type="button" id="btn-rail-share" class="btn btn-sm">Share / Export</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">
+          <button type="button" id="btn-save-build" class="btn btn-sm" title="Save to My Builds">Save</button>
+          <button type="button" id="btn-undo" class="btn btn-sm" title="Undo (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>Undo</button>
+          <button type="button" id="btn-redo" class="btn btn-sm" title="Redo (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
+        </div>
+        <label class="rail-label" for="golden-select" style="margin-top:4px">Starter / Reference Builds</label>
         <select id="golden-select" class="select-control">
           ${state.golden
             .map(
@@ -390,15 +410,6 @@ function render(): void {
             )
             .join("")}
         </select>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
-          <button type="button" id="btn-my-builds" class="btn btn-sm">My Builds${state.library?.builds.length ? ` (${state.library.builds.length})` : ""}</button>
-          <button type="button" id="btn-import-export" class="btn btn-sm">Import / Export</button>
-        </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">
-          <button type="button" id="btn-save-build" class="btn btn-sm" title="Save to My Builds">Save</button>
-          <button type="button" id="btn-undo" class="btn btn-sm" title="Undo (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>Undo</button>
-          <button type="button" id="btn-redo" class="btn btn-sm" title="Redo (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
-        </div>
       </div>
 
       <nav class="rail-nav" aria-label="Primary">
@@ -487,7 +498,11 @@ function render(): void {
               <button type="button" id="btn-manage-stages" class="btn btn-xs">Stages…</button>
             </div>
           </div>
-          ${state.loading ? `<span class="badge badge-neutral">Recalculating…</span>` : ""}
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+            ${state.loading ? `<span class="badge badge-neutral">Recalculating…</span>` : ""}
+            <button type="button" id="btn-header-connect" class="btn btn-sm">Connect PoE 2 Account</button>
+            <button type="button" id="btn-header-import" class="btn btn-sm btn-primary">Import Build</button>
+          </div>
         </div>
 
         <div class="ledger" aria-label="Vital build metrics">
@@ -831,6 +846,7 @@ function renderTree(s: BuildSnapshot): string {
         <button type="button" id="tree-fit-all" class="btn btn-sm" title="Show Full PoE 2 Tree">Full Tree</button>
         ${s.meta.ascendClassName !== "None" ? `<button type="button" id="tree-focus-asc" class="btn btn-sm" title="Focus Ascendancy Wheel">Ascendancy</button>` : ""}
         ${questNodes.length > 0 ? `<button type="button" id="tree-toggle-quests" class="btn btn-sm" aria-pressed="${state.showQuestDrawer}">Campaign Bonuses</button>` : ""}
+        <button type="button" id="tree-toggle-bg" class="btn btn-sm" title="Toggle PoE 2 Dark Stone vs Soft Paper tree canvas">${(typeof localStorage !== "undefined" && localStorage.getItem("pathtune-tree-bg") === "paper") ? "Canvas: Paper" : "Canvas: PoE Dark"}</button>
       </div>
     </div>
 
@@ -1175,52 +1191,117 @@ function renderDialogs(s: BuildSnapshot): string {
       </div>
     </dialog>
 
-    <dialog id="dlg-import-export" closedby="any" aria-labelledby="dlg-ie-title">
+    <dialog id="dlg-import-export" closedby="any" aria-labelledby="dlg-ie-title" class="wide-dialog">
       <div class="dialog-head">
-        <h1 id="dlg-ie-title">Import &amp; Connect Build</h1>
+        <h1 id="dlg-ie-title">Import &amp; Share Your Build</h1>
         <form method="dialog"><button class="btn btn-sm" value="close">Close</button></form>
       </div>
       <div class="dialog-tabs">
-        <button type="button" class="btn btn-sm" data-ie-mode="import" aria-pressed="${state.importMode === "import"}">Import Link / Code / JSON</button>
-        <button type="button" class="btn btn-sm" data-ie-mode="oauth" aria-pressed="${state.importMode === "oauth"}">Connect PoE Account</button>
-        <button type="button" class="btn btn-sm" data-ie-mode="share" aria-pressed="${state.importMode === "share"}">Export Share Code</button>
-        <button type="button" class="btn btn-sm" data-ie-mode="planner" aria-pressed="${state.importMode === "planner"}">PoE 2 .build</button>
+        <button type="button" class="btn btn-sm" data-ie-mode="import" aria-pressed="${state.importMode === "import"}">1. Link, Code, or File</button>
+        <button type="button" class="btn btn-sm" data-ie-mode="oauth" aria-pressed="${state.importMode === "oauth"}">2. Connect PoE 2 Character</button>
+        <button type="button" class="btn btn-sm" data-ie-mode="share" aria-pressed="${state.importMode === "share"}">Share / pobb.in Link</button>
+        <button type="button" class="btn btn-sm" data-ie-mode="planner" aria-pressed="${state.importMode === "planner"}">PoE 2 In-Game .build</button>
       </div>
       <div id="ie-body">
         ${
           state.importMode === "import"
-            ? `<label for="ie-import-text" class="text-muted" style="font-size:12px">Auto-detects <strong>pobb.in</strong> / <strong>poe.ninja</strong> links, classic PoB 2 share codes, raw XML, or PoE character JSON:</label>
-               <textarea id="ie-import-text" class="textarea-control" placeholder="https://pobb.in/...  OR  eNr...  OR  &lt;PathOfBuilding2&gt;...  OR  { &quot;character&quot;: ... }"></textarea>
-               ${state.importErr ? `<div class="warn-strip" style="margin-top:8px"><strong>Import Error</strong><span>${esc(state.importErr)}</span></div>` : ""}
-               <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap">
-                 <button type="button" id="btn-do-import" class="btn btn-primary">Load Build</button>
-                 <span class="text-muted" style="font-size:11.5px">Supports pobb.in, poe.ninja/poe2/pob, pob.codes, poe2db.tw/pob &amp; pastebin</span>
+            ? `<div style="display:flex;flex-direction:column;gap:10px">
+                 <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:10px 12px">
+                   <button type="button" id="btn-ie-paste-clipboard" class="btn btn-primary btn-sm">Paste Link or Code from Clipboard</button>
+                   <button type="button" id="btn-ie-pick-file" class="btn btn-sm">Choose .xml or .build File…</button>
+                   <input id="ie-file-input" type="file" accept=".xml,.build,.json,.txt" hidden />
+                   <button type="button" id="btn-ie-go-oauth" class="btn btn-sm">Pull Live PoE 2 Character &rarr;</button>
+                 </div>
+                 ${
+                   state.library?.pob2DetectedDir && state.library.pob2BuildCount > 0
+                     ? `<div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+                          <div style="font-size:12px">
+                            <strong>Found ${state.library.pob2BuildCount} builds in your Path of Building 2 folder</strong>
+                            <div class="text-muted" style="font-size:11.5px">Copies them safely into My Builds without touching your original PoB 2 files.</div>
+                          </div>
+                          <button type="button" id="btn-ie-import-pob2" class="btn btn-sm btn-primary">Import My PoB 2 Builds</button>
+                        </div>`
+                     : ""
+                 }
+                 <label for="ie-import-text" class="text-muted" style="font-size:12px">Or paste any <strong>pobb.in</strong> / <strong>maxroll.gg</strong> / <strong>poe.ninja</strong> link, PoB 2 share code (<code>eNr...</code>), PoB <code>.xml</code>, or PoE 2 <code>.build</code> file below:</label>
+                 <textarea id="ie-import-text" class="textarea-control" placeholder="Paste https://pobb.in/...  OR  https://maxroll.gg/poe2/pob/...  OR  eNr...  OR  &lt;PathOfBuilding2&gt;..."></textarea>
+                 ${state.importErr ? `<div class="warn-strip"><strong>Import Error</strong><span>${esc(state.importErr)}</span></div>` : ""}
+                 <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                   <button type="button" id="btn-do-import" class="btn btn-primary">Load Build</button>
+                   <span class="text-muted" style="font-size:11.5px">Supports pobb.in, maxroll.gg/poe2/pob, poe.ninja/poe2/pob, pob.codes, poe2db.tw/pob &amp; pastebin</span>
+                 </div>
                </div>`
             : state.importMode === "oauth"
               ? `<div style="display:flex;flex-direction:column;gap:10px;font-size:12.5px">
-                   <p style="margin:0;color:var(--text-secondary)">PathTune uses official read-only <strong>GGG OAuth 2.1 with PKCE</strong> (scope: <code>account:profile account:characters</code>). Tokens are never sent to a third-party server — they stay strictly inside your OS keychain.</p>
-                   <div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:10px 12px">
-                     <strong style="font-size:12px">Status: Ready for GGG-approved Client ID</strong>
-                     <p class="text-muted" style="margin:4px 0 0;font-size:12px">Grinding Gear Games manually approves third-party OAuth apps. Once your app is approved at <code>pathofexile.com/developer/docs</code>, enter your public Client ID below to generate the official browser sign-in link. In the meantime, paste a <strong>pobb.in</strong> link, share code, or character JSON in the first tab.</p>
-                   </div>
-                   <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                     <label for="oauth-client-id" class="text-muted" style="font-size:12px">Client ID:</label>
-                     <input id="oauth-client-id" class="ask-input" style="flex:1 1 220px" placeholder="your-ggg-oauth-client-id" value="${esc(state.oauthClientId)}" />
-                     <button type="button" id="btn-oauth-gen" class="btn btn-primary btn-sm">Generate Sign-In Link</button>
-                   </div>
-                   ${state.oauthErr ? `<div class="warn-strip"><strong>OAuth Error</strong><span>${esc(state.oauthErr)}</span></div>` : ""}
                    ${
-                     state.oauthResult
-                       ? `<div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:6px">
-                            <span class="badge badge-ok" style="align-self:flex-start">PKCE S256 Ready · ${esc(state.oauthResult.keychainBackend)}</span>
-                            <textarea class="textarea-control" style="min-height:68px" readonly>${esc(state.oauthResult.authorizeUrl)}</textarea>
-                            <div style="display:flex;gap:8px">
-                              <button type="button" id="btn-oauth-copy" class="btn btn-sm">Copy Link</button>
-                              <a class="btn btn-sm btn-primary" href="${esc(state.oauthResult.authorizeUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open pathofexile.com</a>
+                     state.oauthSession?.authenticated
+                       ? `<div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:12px;display:flex;flex-direction:column;gap:10px">
+                            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+                              <span class="badge badge-ok">Connected to Path of Exile 2</span>
+                              <div style="display:flex;gap:6px">
+                                <button type="button" id="btn-oauth-refresh-chars" class="btn btn-xs" ${state.oauthLoadingChars ? "disabled" : ""}>${state.oauthLoadingChars ? "Loading…" : "Refresh List"}</button>
+                                <button type="button" id="btn-oauth-logout" class="btn btn-xs">Sign Out</button>
+                              </div>
+                            </div>
+                            ${
+                              state.oauthLoadingChars
+                                ? `<div class="text-muted">Fetching your Path of Exile 2 characters from pathofexile.com…</div>`
+                                : state.oauthCharacters.length === 0
+                                  ? `<div class="text-muted">No PoE 2 characters loaded yet. Click <strong>Refresh List</strong> above (make sure 'Hide Characters' is unchecked in your privacy settings on pathofexile.com).</div>`
+                                  : `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                                       <label for="oauth-char-select" style="font-weight:600">Choose Character:</label>
+                                       <select id="oauth-char-select" class="select-control" style="flex:1 1 260px">
+                                         ${state.oauthCharacters
+                                           .map(
+                                             (ch) =>
+                                               `<option value="${esc(ch.name)}" ${ch.name === state.oauthSelectedChar ? "selected" : ""}>${esc(ch.name)} — Lv ${ch.level} ${esc(ch.class || "Exile")}${ch.league ? ` (${esc(ch.league)})` : ""}</option>`
+                                           )
+                                           .join("")}
+                                       </select>
+                                       <button type="button" id="btn-oauth-import-char" class="btn btn-primary">Import Character (Tree, Gear &amp; Skills)</button>
+                                     </div>`
+                            }
+                          </div>`
+                       : `<div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:12px;display:flex;flex-direction:column;gap:8px">
+                            <strong>Pull Your Live Character Directly from Path of Exile 2</strong>
+                            <ol style="margin:0;padding-left:18px;color:var(--text-secondary);display:flex;flex-direction:column;gap:4px">
+                              <li>Click <strong>Sign in with Path of Exile</strong> below to open official <code>pathofexile.com</code> in your browser.</li>
+                              <li>Click <strong>Authorize</strong> (read-only access — PathTune never asks for your password or cookies).</li>
+                              <li>Pick your PoE 2 character here to import your passive tree, jewels, equipped gear, and skills in one click.</li>
+                            </ol>
+                            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:4px">
+                              <button type="button" id="btn-oauth-start" class="btn btn-primary">${state.oauthSession?.pending ? "Restart Browser Sign-In" : "Sign in with Path of Exile"}</button>
+                              ${
+                                state.oauthSession?.pending && state.oauthSession.authorizeUrl
+                                  ? `<a class="btn btn-sm" href="${esc(state.oauthSession.authorizeUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open pathofexile.com &nearr;</a>
+                                     <button type="button" id="btn-oauth-copy-pending" class="btn btn-sm">Copy Sign-In Link</button>
+                                     <span class="text-muted" style="font-size:11.5px">Waiting for browser approval…</span>`
+                                  : ""
+                              }
                             </div>
                           </div>`
-                       : ""
                    }
+                   ${state.oauthErr || state.oauthSession?.error ? `<div class="warn-strip"><strong>Sign-In Issue</strong><span>${esc(state.oauthErr || state.oauthSession?.error || "")}</span></div>` : ""}
+                   <details ${state.oauthResult || state.oauthClientId ? "open" : ""} style="font-size:12px;color:var(--text-muted)">
+                     <summary style="cursor:pointer">Advanced: Custom GGG OAuth Client ID (optional)</summary>
+                     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
+                       <label for="oauth-client-id">Client ID:</label>
+                       <input id="oauth-client-id" class="ask-input" style="flex:1 1 200px" placeholder="Default: pob (official PKCE)" value="${esc(state.oauthClientId)}" />
+                       <button type="button" id="btn-oauth-gen" class="btn btn-sm">Generate Custom PKCE Link</button>
+                     </div>
+                     ${
+                       state.oauthResult
+                         ? `<div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:10px 12px;margin-top:8px;display:flex;flex-direction:column;gap:6px">
+                              <span class="badge badge-ok" style="align-self:flex-start">PKCE S256 Ready · ${esc(state.oauthResult.keychainBackend)}</span>
+                              <textarea class="textarea-control" style="min-height:60px" readonly>${esc(state.oauthResult.authorizeUrl)}</textarea>
+                              <div style="display:flex;gap:8px">
+                                <button type="button" id="btn-oauth-copy" class="btn btn-sm">Copy Link</button>
+                                <a class="btn btn-sm btn-primary" href="${esc(state.oauthResult.authorizeUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">Open pathofexile.com</a>
+                              </div>
+                            </div>`
+                         : ""
+                     }
+                   </details>
                  </div>`
               : state.importMode === "share"
                 ? `<p class="text-muted" style="margin:0 0 6px;font-size:12px">100% compatible with classic Path of Building 2 (zlib + URL-safe Base64):</p>
@@ -1564,43 +1645,102 @@ function bindEvents(s: BuildSnapshot): void {
 
   document.getElementById("btn-inspect-math")?.addEventListener("click", () => openDialog("dlg-inspect-math"));
 
-  document.getElementById("btn-import-export")?.addEventListener("click", () => openDialog("dlg-import-export"));
-
-  document.querySelectorAll<HTMLButtonElement>("[data-ie-mode]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      state.importMode = btn.dataset.ieMode as "import" | "oauth" | "share" | "planner";
-      state.importErr = "";
-      state.oauthErr = "";
-      if (state.importMode === "share" && !state.exportCodeText) {
-        const res = await api.exportCode();
-        state.exportCodeText = res.code;
-      } else if (state.importMode === "planner" && !state.plannerJsonText) {
-        const res = await api.exportPoe2Planner();
-        state.plannerJsonText = res.json;
+  const loadOAuthCharacters = async () => {
+    state.oauthLoadingChars = true;
+    state.oauthErr = "";
+    const wasOpen = (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.open;
+    render();
+    if (wasOpen) openDialog("dlg-import-export");
+    try {
+      const res = await api.oauthListCharacters();
+      state.oauthCharacters = res.characters || [];
+      if (state.oauthCharacters.length > 0 && !state.oauthCharacters.some((c) => c.name === state.oauthSelectedChar)) {
+        state.oauthSelectedChar = state.oauthCharacters[0].name;
       }
-      const dlg = document.getElementById("dlg-import-export") as HTMLDialogElement | null;
-      const wasOpen = dlg?.open;
+    } catch (e) {
+      state.oauthErr = (e as Error).message;
+    } finally {
+      state.oauthLoadingChars = false;
+      const stillOpen = (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.open;
       render();
-      if (wasOpen) openDialog("dlg-import-export");
-    });
-  });
+      if (stillOpen) openDialog("dlg-import-export");
+    }
+  };
 
-  document.getElementById("btn-do-import")?.addEventListener("click", async () => {
-    const raw = (document.getElementById("ie-import-text") as HTMLTextAreaElement | null)?.value.trim() || "";
+  const syncOAuthState = async () => {
+    try {
+      const st = await api.oauthStatus();
+      const becameAuthed = st.authenticated && !state.oauthSession?.authenticated;
+      state.oauthSession = st;
+      if (st.authenticated && (becameAuthed || state.oauthCharacters.length === 0)) {
+        await loadOAuthCharacters();
+      }
+    } catch {
+      // ignore transient status failure
+    }
+  };
+
+  const startOAuthPolling = () => {
+    if (oauthPollTimer) window.clearInterval(oauthPollTimer);
+    oauthPollTimer = window.setInterval(async () => {
+      try {
+        const st = await api.oauthStatus();
+        state.oauthSession = st;
+        if (!st.pending) {
+          if (oauthPollTimer) window.clearInterval(oauthPollTimer);
+          oauthPollTimer = undefined;
+          if (st.authenticated) {
+            showToast("Connected to Path of Exile 2!");
+            await loadOAuthCharacters();
+          } else {
+            const dlgOpen = (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.open;
+            render();
+            if (dlgOpen) openDialog("dlg-import-export");
+          }
+        }
+      } catch {
+        if (oauthPollTimer) window.clearInterval(oauthPollTimer);
+        oauthPollTimer = undefined;
+      }
+    }, 1500);
+  };
+
+  const openImportDialogInMode = async (mode: "import" | "oauth" | "share" | "planner") => {
+    state.importMode = mode;
+    state.importErr = "";
+    state.oauthErr = "";
+    if (mode === "import") {
+      await refreshLibrary();
+    } else if (mode === "oauth") {
+      await syncOAuthState();
+    } else if (mode === "share" && !state.exportCodeText) {
+      const res = await api.exportCode();
+      state.exportCodeText = res.code;
+    } else if (mode === "planner" && !state.plannerJsonText) {
+      const res = await api.exportPoe2Planner();
+      state.plannerJsonText = res.json;
+    }
+    render();
+    openDialog("dlg-import-export");
+  };
+
+  const executeRawImport = async (rawInput: string, labelHint?: string) => {
+    const raw = rawInput.trim();
     if (!raw) return;
     try {
       state.importErr = "";
       let snap: BuildSnapshot;
       if (/^https?:\/\//i.test(raw)) {
         showToast("Fetching build link…");
-        snap = await api.loadUrl(raw);
+        snap = await api.loadUrl(raw, labelHint);
       } else if (raw.startsWith("{")) {
-        snap = await api.loadCharacterJson(raw, "Imported Character");
+        snap = await api.loadCharacterJson(raw, labelHint || "Imported Character");
       } else if (raw.startsWith("<")) {
-        snap = await api.loadXml(raw, "Imported XML");
+        snap = await api.loadXml(raw, labelHint || "Imported XML");
       } else {
-        snap = await api.loadCode(raw, "Imported Share Code");
+        snap = await api.loadCode(raw, labelHint || "Imported Share Code");
       }
+      state.activeGoldenId = "";
       await resetBuildViewState(snap, null);
       (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
       showToast(`Loaded ${snap.meta.name}`);
@@ -1608,6 +1748,127 @@ function bindEvents(s: BuildSnapshot): void {
     } catch (e) {
       state.importErr = (e as Error).message;
       showToast("Import failed");
+      render();
+      openDialog("dlg-import-export");
+    }
+  };
+
+  document.getElementById("btn-import-export")?.addEventListener("click", () => void openImportDialogInMode("import"));
+  document.getElementById("btn-header-import")?.addEventListener("click", () => void openImportDialogInMode("import"));
+  document.getElementById("btn-header-connect")?.addEventListener("click", () => void openImportDialogInMode("oauth"));
+  document.getElementById("btn-ie-go-oauth")?.addEventListener("click", () => void openImportDialogInMode("oauth"));
+  document.getElementById("btn-rail-share")?.addEventListener("click", () => void openImportDialogInMode("share"));
+
+  document.querySelectorAll<HTMLButtonElement>("[data-ie-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.ieMode as "import" | "oauth" | "share" | "planner";
+      void openImportDialogInMode(mode);
+    });
+  });
+
+  document.getElementById("btn-do-import")?.addEventListener("click", () => {
+    const raw = (document.getElementById("ie-import-text") as HTMLTextAreaElement | null)?.value || "";
+    void executeRawImport(raw);
+  });
+
+  document.getElementById("btn-ie-paste-clipboard")?.addEventListener("click", async () => {
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (!clip) {
+        showToast("Clipboard is empty — copy a pobb.in link or PoB code first");
+        return;
+      }
+      const ta = document.getElementById("ie-import-text") as HTMLTextAreaElement | null;
+      if (ta) ta.value = clip;
+      await executeRawImport(clip);
+    } catch {
+      showToast("Could not read clipboard directly — press Ctrl+V in the box below");
+      (document.getElementById("ie-import-text") as HTMLTextAreaElement | null)?.focus();
+    }
+  });
+
+  document.getElementById("btn-ie-pick-file")?.addEventListener("click", () => {
+    (document.getElementById("ie-file-input") as HTMLInputElement | null)?.click();
+  });
+
+  document.getElementById("ie-file-input")?.addEventListener("change", async (ev) => {
+    const file = (ev.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    const text = await file.text();
+    const stem = file.name.replace(/\.(xml|build|json|txt)$/i, "");
+    await executeRawImport(text, stem || file.name);
+  });
+
+  document.getElementById("btn-ie-import-pob2")?.addEventListener("click", async () => {
+    try {
+      const res = await api.libraryImportPob2();
+      state.library = res.library;
+      (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
+      showToast(`Imported ${res.import.imported} PoB 2 builds into My Builds`);
+      render();
+      openDialog("dlg-library");
+    } catch (e) {
+      state.importErr = (e as Error).message;
+      render();
+      openDialog("dlg-import-export");
+    }
+  });
+
+  document.getElementById("btn-oauth-start")?.addEventListener("click", async () => {
+    try {
+      state.oauthErr = "";
+      const customCid = (document.getElementById("oauth-client-id") as HTMLInputElement | null)?.value.trim() || state.oauthClientId.trim();
+      state.oauthSession = await api.oauthStartLogin(customCid || undefined, true);
+      startOAuthPolling();
+      render();
+      openDialog("dlg-import-export");
+    } catch (e) {
+      state.oauthErr = (e as Error).message;
+      render();
+      openDialog("dlg-import-export");
+    }
+  });
+
+  document.getElementById("btn-oauth-copy-pending")?.addEventListener("click", async () => {
+    if (!state.oauthSession?.authorizeUrl) return;
+    await navigator.clipboard.writeText(state.oauthSession.authorizeUrl);
+    showToast("Sign-in link copied to clipboard");
+  });
+
+  document.getElementById("btn-oauth-refresh-chars")?.addEventListener("click", () => {
+    void loadOAuthCharacters();
+  });
+
+  document.getElementById("btn-oauth-logout")?.addEventListener("click", async () => {
+    if (oauthPollTimer) window.clearInterval(oauthPollTimer);
+    oauthPollTimer = undefined;
+    state.oauthSession = await api.oauthLogout();
+    state.oauthCharacters = [];
+    state.oauthSelectedChar = "";
+    render();
+    openDialog("dlg-import-export");
+  });
+
+  document.getElementById("oauth-char-select")?.addEventListener("change", (ev) => {
+    state.oauthSelectedChar = (ev.target as HTMLSelectElement).value;
+  });
+
+  document.getElementById("btn-oauth-import-char")?.addEventListener("click", async () => {
+    const sel =
+      (document.getElementById("oauth-char-select") as HTMLSelectElement | null)?.value ||
+      state.oauthSelectedChar;
+    if (!sel) return;
+    try {
+      state.oauthErr = "";
+      showToast(`Importing ${sel} from Path of Exile 2…`);
+      const snap = await api.oauthImportCharacter(sel);
+      state.activeGoldenId = "";
+      await resetBuildViewState(snap, null);
+      (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
+      showToast(`Imported ${snap.meta.name}`);
+      render();
+    } catch (e) {
+      state.oauthErr = (e as Error).message;
       render();
       openDialog("dlg-import-export");
     }
@@ -1907,6 +2168,13 @@ function bindEvents(s: BuildSnapshot): void {
   document.getElementById("tree-toggle-quests")?.addEventListener("click", () => {
     state.showQuestDrawer = !state.showQuestDrawer;
     render();
+  });
+  document.getElementById("tree-toggle-bg")?.addEventListener("click", () => {
+    if (!state.treeController) return;
+    const next = state.treeController.getBackdropMode() === "obsidian" ? "paper" : "obsidian";
+    state.treeController.setBackdropMode(next);
+    const btn = document.getElementById("tree-toggle-bg");
+    if (btn) btn.textContent = next === "paper" ? "Canvas: Paper" : "Canvas: PoE Dark";
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-alloc-mode]").forEach((btn) => {

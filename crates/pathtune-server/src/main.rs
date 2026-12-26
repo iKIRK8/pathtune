@@ -17,6 +17,7 @@ use tower_http::services::{ServeDir, ServeFile};
 struct AppState {
     engine: Arc<EngineSupervisor>,
     compare: Arc<pathtune_engine::CompareManager>,
+    oauth: pathtune_engine::OAuthManager,
 }
 
 struct ApiErr(EngineError);
@@ -138,6 +139,68 @@ async fn oauth_prepare(Json(req): Json<OAuthPrepareReq>) -> ApiResult {
     let auth = pathtune_engine::build_authorization_request(&req.client_id, &redirect)
         .map_err(EngineError::Lua)?;
     Ok(Json(serde_json::to_value(auth).unwrap()))
+}
+
+async fn oauth_status(State(st): State<Arc<AppState>>) -> ApiResult {
+    Ok(Json(serde_json::to_value(st.oauth.status()).unwrap()))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct OAuthStartReq {
+    client_id: Option<String>,
+    open_browser: Option<bool>,
+}
+
+async fn oauth_start_login(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<OAuthStartReq>,
+) -> ApiResult {
+    let oauth = st.oauth.clone();
+    let open_b = req.open_browser.unwrap_or(false);
+    let cid = req.client_id;
+    let status = tokio::task::spawn_blocking(move || oauth.start_login(cid.as_deref(), open_b))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))?
+        .map_err(EngineError::Lua)?;
+    Ok(Json(serde_json::to_value(status).unwrap()))
+}
+
+async fn oauth_logout(State(st): State<Arc<AppState>>) -> ApiResult {
+    Ok(Json(serde_json::to_value(st.oauth.logout()).unwrap()))
+}
+
+async fn oauth_list_characters(State(st): State<Arc<AppState>>) -> ApiResult {
+    let oauth = st.oauth.clone();
+    let chars = tokio::task::spawn_blocking(move || oauth.list_poe2_characters())
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))?
+        .map_err(EngineError::Lua)?;
+    Ok(Json(json!({ "characters": chars })))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OAuthImportCharReq {
+    character_name: String,
+}
+
+async fn oauth_import_character(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<OAuthImportCharReq>,
+) -> ApiResult {
+    let oauth = st.oauth.clone();
+    let eng = st.engine.clone();
+    let cname = req.character_name;
+    let snap = tokio::task::spawn_blocking(move || {
+        let raw_json = oauth
+            .fetch_poe2_character_json(&cname)
+            .map_err(EngineError::Lua)?;
+        eng.load_character_json(&raw_json, &cname)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
 }
 
 async fn get_snapshot(State(st): State<Arc<AppState>>) -> ApiResult {
@@ -734,7 +797,11 @@ async fn main() {
         tracing::warn!("Could not preload invoker_monk: {}", e);
     }
 
-    let state = Arc::new(AppState { engine, compare });
+    let state = Arc::new(AppState {
+        engine,
+        compare,
+        oauth: pathtune_engine::OAuthManager::new(),
+    });
     let ui_dist = root.join("ui").join("dist");
     let serve_dir = ServeDir::new(&ui_dist).not_found_service(ServeFile::new(ui_dist.join("index.html")));
 
@@ -754,6 +821,11 @@ async fn main() {
         .route("/api/build/undo", post(build_undo))
         .route("/api/build/redo", post(build_redo))
         .route("/api/oauth/prepare", post(oauth_prepare))
+        .route("/api/oauth/status", get(oauth_status))
+        .route("/api/oauth/start", post(oauth_start_login))
+        .route("/api/oauth/logout", post(oauth_logout))
+        .route("/api/oauth/characters", get(oauth_list_characters))
+        .route("/api/oauth/import-character", post(oauth_import_character))
         .route("/api/build/snapshot", get(get_snapshot))
         .route("/api/build/export-code", get(export_code))
         .route("/api/build/export-xml", get(export_xml))

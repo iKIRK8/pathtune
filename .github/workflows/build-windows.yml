@@ -116,12 +116,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v1.0.0-beta)
+      - name: Publish GitHub Release (v1.1.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.0.0-beta"
+          $tag = "v1.1.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -131,19 +131,17 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Full PoB 2 Feature Parity Beta)**"
+              "**PathTune $tag - Windows Installer (Authentic In-Game PoE 2 Tree + 1-Click Character Import)**"
               ""
-              "What's new in ``v1.0.0-beta``:"
-              "- **Phase 1 Complete** — Authentic PoE 2 node icon sprites on the full ~5,400-node passive tree, inline build Rename, full Stage/Loadout manager (create, copy, rename, delete), per-build Undo/Redo isolation, and clean state reset on URL/code imports."
-              "- **Phase 2: Skills, Uniques & Visual Crafter** — Full Skill Group CRUD, Combo Full DPS, contextual Minion/Spectre picker, DPS-ranked Active/Support Gem picker with duplicate warnings, searchable 500+ PoE 2 Unique DB, 3-step Visual Rare Item Crafter (prefixes/suffixes, Runes/Soul Cores, Corruption, DPS-ranked Amulet Anointments), Flask/Charm active toggles, and Build Item Bench."
-              "- **Phase 3: Build Compare & Calcs Breakdown** — Side-by-Side Build Compare with plain-English top differences, green/red Passive Tree diff overlay, and 1-click *Test Their Item on My Build*, plus click-any-stat **Calcs** ``Base x % Increased x % More`` breakdown tables and exact PoB 2 SVG mitigation curves."
-              "- **Phase 4: Trade, Sharing, Notes, Smart Config & Party** — Weighted official ``pathofexile.com/trade2`` upgrade finder (no cookies required), 1-click ``pobb.in`` share link upload, ``maxroll.gg/poe2/pob`` import support, rich PoB color-formatted Notes, Smart Config search / named custom mod blocks / modifier browser, and optional Party / Co-op buffs drawer."
-              "- **Soft Paper Light Default Theme** (+ Dark Neutral toggle) & **0.0000% PoB 2 Math Parity**."
+              "What's new in ``v1.1.0-beta``:"
+              "- **Authentic In-Game PoE 2 Passive Tree Artwork** — Decodes all 745 PoE 2 passive/keystone/bonus/jewel icons and all 309 BC7 ornate metallic node frames (``PSSkillFrame``, ``NotableFrame``, ``KeystoneFrame``, ``JewelFrame``, Ascendancy frames), ``BGTree`` + rotated ``BGTreeActive`` center wheel, all 39 painted Class & Ascendancy wheel medallions, and all 436 engraved cluster watermarks on PoE 2's dark obsidian tree backdrop (with a 1-click ``Canvas: PoE Dark / Paper`` toggle)."
+              "- **Effortless Build & Character Import** — Prominent **Import My Build** and **Connect PoE 2 Account** buttons right in the top header & sidebar, 1-click **Sign in with Path of Exile** (official OAuth 2.1 PKCE on ``localhost:49082`` with live PoE 2 character picker — zero Client ID or cookies needed!), 1-click **Paste from Clipboard**, **Choose ``.xml`` or ``.build`` File…** picker, and automatic classic PoB 2 Builds folder detection."
+              "- **Full PoB 2 Parity Workbench** — DPS-ranked Gem Picker, 500+ PoE 2 Unique DB, 3-step Visual Rare Crafter, Side-by-Side Build Compare + Green/Red Tree Diff, click-any-stat ``Calcs`` breakdowns + SVG mitigation curves, weighted ``pathofexile.com/trade2`` upgrade finder, 1-click ``pobb.in`` sharing, Soft Paper Light default theme, and **0.0000% PoB 2 Math Parity**."
               ""
-              "### How to Install"
-              "1. Download ``PathTune_1.0.0_x64-setup.exe`` below."
-              "2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway** - beta builds are not code-signed yet)."
-              "3. Launch **PathTune** from your Start Menu or Desktop."
+              "### How to Install / Update"
+              "1. Download ``PathTune_1.1.0_x64-setup.exe`` below."
+              "2. Run the installer (it cleanly upgrades any earlier PathTune install; if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway**)."
+              "3. Launch **PathTune** (`v1.1` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

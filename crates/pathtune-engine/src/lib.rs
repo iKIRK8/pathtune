@@ -20,8 +20,9 @@ pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher
 pub use compare::{build_compare_report, CompareManager};
 pub use import_url::{fetch_share_code, resolve_build_url, upload_to_pobbin};
 pub use oauth::{
-    build_authorization_request, build_pkce_challenge, AuthorizationRequest, PkceChallenge,
-    POE_OAUTH_AUTHORIZE_URL, POE_OAUTH_SCOPES,
+    build_authorization_request, build_pkce_challenge, AuthorizationRequest, OAuthManager,
+    OAuthSessionStatus, PkceChallenge, PoeCharacterSummary, POE_OAUTH_AUTHORIZE_URL,
+    POE_OAUTH_SCOPES,
 };
 pub use share_code::{decode_share_code, encode_share_code, ShareCodeError};
 pub use worker::{CachedResult, EngineError, EngineSupervisor, GoldenBuildMeta, HealthStatus, GOLDEN_BUILDS};
@@ -319,5 +320,39 @@ Implicits: 1
             resolve_build_url("https://maxroll.gg/poe2/pob/abc123"),
             Some(("https://maxroll.gg/poe2/api/pob/abc123".into(), "maxroll.gg"))
         );
+
+        let tree_st = sup.get_tree_static().expect("tree static");
+        assert!(!tree_st["watermarks"].as_array().unwrap().is_empty());
+
+        let planner = sup.export_poe2_planner().expect("export planner");
+        let planner_json = planner["json"].as_str().unwrap();
+        let snap_planner = sup
+            .load_character_json(planner_json, "Planner Import Test")
+            .expect("import .build planner json");
+        assert!(snap_planner["meta"]["pointsUsed"].as_f64().unwrap() > 10.0);
+
+        let ggg_char_json = serde_json::json!({
+            "character": {
+                "name": "ExileTestMonk",
+                "class": "Invoker",
+                "league": "Standard",
+                "level": 76,
+                "passives": {
+                    "hashes": [],
+                    "jewel_data": {},
+                    "specialisations": {},
+                    "skill_overrides": {},
+                    "quest_stats": []
+                },
+                "equipment": [],
+                "jewels": [],
+                "skills": []
+            }
+        })
+        .to_string();
+        let snap_char = sup
+            .load_character_json(&ggg_char_json, "ExileTestMonk")
+            .expect("import GGG character JSON");
+        assert_eq!(snap_char["meta"]["level"].as_u64(), Some(76));
     }
 }

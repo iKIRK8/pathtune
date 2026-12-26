@@ -112,6 +112,45 @@ export const api = {
     });
   },
 
+  async oauthStatus(): Promise<import("./types").OAuthSessionStatus> {
+    const t = tauriInvoke<import("./types").OAuthSessionStatus>("oauth_status");
+    if (t) return t;
+    return httpJson<import("./types").OAuthSessionStatus>("/api/oauth/status");
+  },
+
+  async oauthStartLogin(clientId?: string, openBrowser = true): Promise<import("./types").OAuthSessionStatus> {
+    const t = tauriInvoke<import("./types").OAuthSessionStatus>("oauth_start_login", {
+      clientId: clientId || null,
+      openBrowser,
+    });
+    if (t) return t;
+    return httpJson<import("./types").OAuthSessionStatus>("/api/oauth/start", {
+      method: "POST",
+      body: JSON.stringify({ clientId: clientId || undefined, openBrowser }),
+    });
+  },
+
+  async oauthLogout(): Promise<import("./types").OAuthSessionStatus> {
+    const t = tauriInvoke<import("./types").OAuthSessionStatus>("oauth_logout");
+    if (t) return t;
+    return httpJson<import("./types").OAuthSessionStatus>("/api/oauth/logout", { method: "POST" });
+  },
+
+  async oauthListCharacters(): Promise<{ characters: import("./types").PoeCharacterSummary[] }> {
+    const t = tauriInvoke<{ characters: import("./types").PoeCharacterSummary[] }>("oauth_list_characters");
+    if (t) return t;
+    return httpJson<{ characters: import("./types").PoeCharacterSummary[] }>("/api/oauth/characters");
+  },
+
+  async oauthImportCharacter(characterName: string): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("oauth_import_character", { characterName });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/oauth/import-character", {
+      method: "POST",
+      body: JSON.stringify({ characterName }),
+    });
+  },
+
   async getSnapshot(): Promise<BuildSnapshot> {
     const t = tauriInvoke<BuildSnapshot>("get_snapshot");
     if (t) return t;

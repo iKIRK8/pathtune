@@ -7,6 +7,7 @@ use tauri::{Manager, State};
 struct AppState {
     engine: Arc<EngineSupervisor>,
     compare: Arc<pathtune_engine::CompareManager>,
+    oauth: pathtune_engine::OAuthManager,
 }
 
 fn err_str<E: std::fmt::Display>(e: E) -> String {
@@ -77,6 +78,54 @@ async fn load_character_json(st: State<'_, AppState>, json: String, name: Option
 async fn oauth_prepare(client_id: String, redirect_uri: Option<String>) -> Result<pathtune_engine::AuthorizationRequest, String> {
     let redirect = redirect_uri.unwrap_or_else(|| "http://127.0.0.1:1420/oauth/callback".into());
     pathtune_engine::build_authorization_request(&client_id, &redirect)
+}
+
+#[tauri::command]
+async fn oauth_status(st: State<'_, AppState>) -> Result<pathtune_engine::OAuthSessionStatus, String> {
+    Ok(st.oauth.status())
+}
+
+#[tauri::command]
+async fn oauth_start_login(
+    st: State<'_, AppState>,
+    client_id: Option<String>,
+    open_browser: Option<bool>,
+) -> Result<pathtune_engine::OAuthSessionStatus, String> {
+    let oauth = st.oauth.clone();
+    let open_b = open_browser.unwrap_or(true);
+    tauri::async_runtime::spawn_blocking(move || oauth.start_login(client_id.as_deref(), open_b))
+        .await
+        .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn oauth_logout(st: State<'_, AppState>) -> Result<pathtune_engine::OAuthSessionStatus, String> {
+    Ok(st.oauth.logout())
+}
+
+#[tauri::command]
+async fn oauth_list_characters(st: State<'_, AppState>) -> Result<Value, String> {
+    let oauth = st.oauth.clone();
+    let chars = tauri::async_runtime::spawn_blocking(move || oauth.list_poe2_characters())
+        .await
+        .map_err(|e| format!("task join error: {}", e))??;
+    Ok(serde_json::json!({ "characters": chars }))
+}
+
+#[tauri::command]
+async fn oauth_import_character(
+    st: State<'_, AppState>,
+    character_name: String,
+) -> Result<Value, String> {
+    let oauth = st.oauth.clone();
+    let eng = st.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let raw_json = oauth.fetch_poe2_character_json(&character_name)?;
+        eng.load_character_json(&raw_json, &character_name)
+            .map_err(err_str)
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
 }
 
 #[tauri::command]
@@ -515,7 +564,11 @@ pub fn run() {
             if let Err(err) = engine.load_golden("invoker_monk") {
                 log_startup_error(&format!("Warning: preload invoker_monk failed: {}\n", err));
             }
-            app.manage(AppState { engine, compare });
+            app.manage(AppState {
+                engine,
+                compare,
+                oauth: pathtune_engine::OAuthManager::new(),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -534,6 +587,11 @@ pub fn run() {
             build_undo,
             build_redo,
             oauth_prepare,
+            oauth_status,
+            oauth_start_login,
+            oauth_logout,
+            oauth_list_characters,
+            oauth_import_character,
             get_snapshot,
             export_code,
             export_xml,

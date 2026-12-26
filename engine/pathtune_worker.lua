@@ -408,27 +408,58 @@ local function extractTreeStatic()
 	local spec = build.spec
 	local tree = spec and spec.tree
 	if not tree then
-		return { treeVersion = "1_0", classes = {}, groups = {}, nodes = {}, edges = {} }
+		return { treeVersion = "1_0", classes = {}, groups = {}, watermarks = {}, nodes = {}, edges = {} }
 	end
 	local scaleImage = num(tree.scaleImage)
 	if scaleImage == 0 then scaleImage = 1 end
 	local orbitRadii = tree.orbitRadii or {}
 
-	-- Classes & Ascendancies
+	-- Classes & Ascendancies (including painted center/outer wheel portrait coordinates)
 	local classes = {}
 	for cid, cls in pairs(tree.classes or {}) do
 		if type(cid) == "number" and type(cls) == "table" then
 			local ascs = { { id = 0, name = "None" } }
 			for aid, acls in pairs(cls.classes or {}) do
 				if type(aid) == "number" and aid > 0 and type(acls) == "table" then
-					ascs[#ascs + 1] = { id = aid, name = stripColorCodes(acls.name or ("Ascendancy " .. aid)) }
+					local abg = nil
+					if type(acls.background) == "table" and acls.background.image then
+						abg = {
+							image = tostring(acls.background.image),
+							x = math.floor(num(acls.background.x) * scaleImage + 0.5),
+							y = math.floor(num(acls.background.y) * scaleImage + 0.5),
+							width = math.floor(num(acls.background.width or 1500) * scaleImage + 0.5),
+							height = math.floor(num(acls.background.height or 1500) * scaleImage + 0.5),
+							replaceBy = acls.replaceBy and tostring(acls.replaceBy) or nil,
+							isReplacement = (acls.replace == true),
+						}
+					end
+					ascs[#ascs + 1] = {
+						id = aid,
+						name = stripColorCodes(acls.name or ("Ascendancy " .. aid)),
+						bg = abg,
+					}
 				end
 			end
 			table.sort(ascs, function(a, b) return a.id < b.id end)
+			local cbg = nil
+			if type(cls.background) == "table" and cls.background.image then
+				cbg = {
+					image = tostring(cls.background.image),
+					x = math.floor(num(cls.background.x) * scaleImage + 0.5),
+					y = math.floor(num(cls.background.y) * scaleImage + 0.5),
+					width = math.floor(num(cls.background.width or 1500) * scaleImage + 0.5),
+					height = math.floor(num(cls.background.height or 1500) * scaleImage + 0.5),
+					bgW = math.floor(num(cls.background.bg and cls.background.bg.width or 2000) * scaleImage + 0.5),
+					bgH = math.floor(num(cls.background.bg and cls.background.bg.height or 2000) * scaleImage + 0.5),
+					activeW = math.floor(num(cls.background.active and cls.background.active.width or 2000) * scaleImage + 0.5),
+					activeH = math.floor(num(cls.background.active and cls.background.active.height or 2000) * scaleImage + 0.5),
+				}
+			end
 			classes[#classes + 1] = {
 				id = cid,
 				name = stripColorCodes(cls.name or ("Class " .. cid)),
 				startNodeId = num(cls.startNodeId),
+				bg = cbg,
 				ascendancies = ascs,
 			}
 		end
@@ -438,7 +469,7 @@ local function extractTreeStatic()
 	-- Group wheel rings
 	local groups = {}
 	for gid, grp in pairs(tree.groups or {}) do
-		if type(grp) == "table" and grp.x and grp.y and grp.n and #grp.n >= 2 then
+		if type(grp) == "table" and not grp.isProxy and grp.x and grp.y and grp.n and #grp.n >= 2 then
 			local maxR = 0
 			local ascName = ""
 			for _, nid in ipairs(grp.n) do
@@ -465,8 +496,9 @@ local function extractTreeStatic()
 		end
 	end
 
-	-- All nodes in the PoE 2 tree
+	-- All nodes & OnlyImage cluster watermarks in the PoE 2 tree
 	local nodes = {}
+	local watermarks = {}
 	local edgeSeen = {}
 	local edges = {}
 	local TWO_PI = math.pi * 2
@@ -494,91 +526,114 @@ local function extractTreeStatic()
 	end
 
 	for nid, n in pairs(spec.nodes or {}) do
-		if type(nid) == "number" and type(n) == "table" and n.x and n.y then
-			local sdLines = {}
-			if n.sd then
-				for _, line in ipairs(n.sd) do
-					sdLines[#sdLines + 1] = stripColorCodes(line)
-				end
-			end
-			local opts = nil
-			if n.options and type(n.options) == "table" and #n.options > 0 then
-				opts = {}
-				for _, opt in ipairs(n.options) do
-					if type(opt) == "table" then
-						local ostats = {}
-						for _, sl in ipairs(opt.sd or opt.stats or {}) do
-							ostats[#ostats + 1] = stripColorCodes(sl)
-						end
-						opts[#opts + 1] = {
-							id = num(opt.effectId or opt.id),
-							name = stripColorCodes(opt.name or ""),
-							stats = ostats,
-						}
-					end
-				end
-			end
-			nodes[#nodes + 1] = {
-				id = n.id,
-				name = stripColorCodes(n.dn or n.name or ""),
-				type = n.type or "Normal",
-				x = math.floor(num(n.x) + 0.5),
-				y = math.floor(num(n.y) + 0.5),
-				isAscendancy = (n.ascendancyName ~= nil and n.ascendancyName ~= ""),
-				ascendancyName = n.ascendancyName or "",
-				isAttribute = (n.isAttribute == true),
-				isQuestReward = (n.isQuestReward == true),
-				isOnlyWeaponSet = (n.isOnlyWeaponSet == true),
-				icon = n.icon or "",
-				sd = sdLines,
-				options = opts,
-			}
-
-			-- Build connectors using exact PoB 2 PassiveTree:BuildConnector arc geometry
-			local rawConns = n.connections
-			if type(rawConns) == "table" and #rawConns > 0 then
-				for _, conn in ipairs(rawConns) do
-					local otherId = type(conn) == "table" and conn.id or conn
-					local other = otherId and spec.nodes[otherId]
-					if other and other.x and other.y then
-						local a, b = nid, otherId
-						if a > b then a, b = b, a end
-						local ek = a .. ":" .. b
-						if not edgeSeen[ek] then
-							edgeSeen[ek] = true
-							local cOrbit = (type(conn) == "table" and num(conn.orbit)) or 0
-							if cOrbit ~= 0 and orbitRadii[math.abs(cOrbit) + 1] then
-								local r = num(orbitRadii[math.abs(cOrbit) + 1]) * scaleImage
-								local dx, dy = other.x - n.x, other.y - n.y
-								local dist = math.sqrt(dx * dx + dy * dy)
-								if dist > 0.1 and dist < r * 2 then
-									local perp = math.sqrt(math.max(0, r * r - (dist * dist) / 4)) * (cOrbit > 0 and 1 or -1)
-									local cx = n.x + dx / 2 + perp * (dy / dist)
-									local cy = n.y + dy / 2 - perp * (dx / dist)
-									pushArcEdge(a, b, cx, cy, r, n, other)
-								else
-									edges[#edges + 1] = { a, b }
-								end
-							elseif n.g and other.g and n.g == other.g and n.o and other.o and n.o == other.o and n.o > 0 and n.group and orbitRadii[n.o + 1] then
-								local r = num(orbitRadii[n.o + 1]) * scaleImage
-								local cx = num(n.group.x) * scaleImage
-								local cy = num(n.group.y) * scaleImage
-								pushArcEdge(a, b, cx, cy, r, n, other)
-							else
-								edges[#edges + 1] = { a, b }
-							end
-						end
-					end
+		if type(nid) == "number" and type(n) == "table" and n.x and n.y and not n.isProxy and not (n.group and n.group.isProxy) then
+			if n.type == "OnlyImage" then
+				local wmImg = tostring(n.activeEffectImage or n.icon or "")
+				if wmImg ~= "" then
+					watermarks[#watermarks + 1] = {
+						id = n.id,
+						x = math.floor(num(n.x) + 0.5),
+						y = math.floor(num(n.y) + 0.5),
+						group = num(n.g),
+						image = wmImg,
+						isAscendancy = (n.ascendancyName ~= nil and n.ascendancyName ~= ""),
+						ascendancyName = n.ascendancyName or "",
+					}
 				end
 			else
-				for _, ln in ipairs(n.linked or {}) do
-					if ln.id and spec.nodes[ln.id] then
-						local a, b = nid, ln.id
-						if a > b then a, b = b, a end
-						local ek = a .. ":" .. b
-						if not edgeSeen[ek] then
-							edgeSeen[ek] = true
-							edges[#edges + 1] = { a, b }
+				local sdLines = {}
+				if n.sd then
+					for _, line in ipairs(n.sd) do
+						sdLines[#sdLines + 1] = stripColorCodes(line)
+					end
+				end
+				local opts = nil
+				if n.options and type(n.options) == "table" and #n.options > 0 then
+					opts = {}
+					for _, opt in ipairs(n.options) do
+						if type(opt) == "table" then
+							local ostats = {}
+							for _, sl in ipairs(opt.sd or opt.stats or {}) do
+								ostats[#ostats + 1] = stripColorCodes(sl)
+							end
+							opts[#opts + 1] = {
+								id = num(opt.effectId or opt.id),
+								name = stripColorCodes(opt.name or ""),
+								icon = tostring(opt.icon or ""),
+								stats = ostats,
+							}
+						end
+					end
+				end
+				local ovl = nil
+				if type(n.overlay) == "table" and (n.overlay.alloc or n.overlay.unalloc) then
+					ovl = {
+						alloc = tostring(n.overlay.alloc or ""),
+						path = tostring(n.overlay.path or n.overlay.alloc or ""),
+						unalloc = tostring(n.overlay.unalloc or ""),
+					}
+				end
+				nodes[#nodes + 1] = {
+					id = n.id,
+					name = stripColorCodes(n.dn or n.name or ""),
+					type = n.type or "Normal",
+					x = math.floor(num(n.x) + 0.5),
+					y = math.floor(num(n.y) + 0.5),
+					group = num(n.g),
+					isAscendancy = (n.ascendancyName ~= nil and n.ascendancyName ~= ""),
+					ascendancyName = n.ascendancyName or "",
+					isAttribute = (n.isAttribute == true),
+					isQuestReward = (n.isQuestReward == true),
+					isOnlyWeaponSet = (n.isOnlyWeaponSet == true),
+					icon = tostring(n.icon or ""),
+					effectImage = tostring(n.activeEffectImage or ""),
+					overlay = ovl,
+					sd = sdLines,
+					options = opts,
+				}
+
+				-- Build connectors matching PoB 2 PassiveTree.lua lines 317-334
+				if n.type ~= "ClassStart" and not n.classesStart and not n.isHideConnection then
+					local rawConns = n.connections
+					if type(rawConns) == "table" and #rawConns > 0 then
+						for _, conn in ipairs(rawConns) do
+							local otherId = type(conn) == "table" and conn.id or conn
+							local other = otherId and spec.nodes[otherId]
+							if other and other.x and other.y
+								and other.type ~= "OnlyImage"
+								and other.type ~= "ClassStart"
+								and not other.classesStart
+								and not other.isHideConnection
+								and (n.ascendancyName or "") == (other.ascendancyName or "")
+							then
+								local a, b = nid, otherId
+								if a > b then a, b = b, a end
+								local ek = a .. ":" .. b
+								if not edgeSeen[ek] then
+									edgeSeen[ek] = true
+									local cOrbit = (type(conn) == "table" and num(conn.orbit)) or 0
+									if cOrbit ~= 0 and orbitRadii[math.abs(cOrbit) + 1] then
+										local r = num(orbitRadii[math.abs(cOrbit) + 1]) * scaleImage
+										local dx, dy = other.x - n.x, other.y - n.y
+										local dist = math.sqrt(dx * dx + dy * dy)
+										if dist > 0.1 and dist < r * 2 then
+											local perp = math.sqrt(math.max(0, r * r - (dist * dist) / 4)) * (cOrbit > 0 and 1 or -1)
+											local cx = n.x + dx / 2 + perp * (dy / dist)
+											local cy = n.y + dy / 2 - perp * (dx / dist)
+											pushArcEdge(a, b, cx, cy, r, n, other)
+										else
+											edges[#edges + 1] = { a, b }
+										end
+									elseif n.g and other.g and n.g == other.g and n.o and other.o and n.o == other.o and n.o > 0 and n.group and orbitRadii[n.o + 1] then
+										local r = num(orbitRadii[n.o + 1]) * scaleImage
+										local cx = num(n.group.x) * scaleImage
+										local cy = num(n.group.y) * scaleImage
+										pushArcEdge(a, b, cx, cy, r, n, other)
+									else
+										edges[#edges + 1] = { a, b }
+									end
+								end
+							end
 						end
 					end
 				end
@@ -594,6 +649,7 @@ local function extractTreeStatic()
 		maxY = math.floor(num(tree.max_y) * scaleImage),
 		classes = classes,
 		groups = groups,
+		watermarks = watermarks,
 		nodes = nodes,
 		edges = edges,
 	}
@@ -641,6 +697,7 @@ local function extractTree()
 			end
 			overrides[tostring(nid)] = {
 				name = stripColorCodes(ov.dn or ov.name or ""),
+				icon = tostring(ov.icon or ""),
 				sd = osd,
 				effectId = num(ov.variantEffectId or ov.id),
 			}
@@ -681,6 +738,8 @@ local function extractTree()
 					nodeId = nid,
 					itemId = num(itemId),
 					itemName = item and stripColorCodes(item.name or item.baseName or "") or "",
+					baseName = item and tostring(item.baseName or "") or "",
+					title = item and stripColorCodes(item.title or "") or "",
 					rarity = item and (item.rarity or "NORMAL") or "EMPTY",
 					radius = radius,
 				}
@@ -1398,7 +1457,7 @@ local function dispatch(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "1.0.0",
+			version = "1.1.0",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -1538,13 +1597,68 @@ local function dispatch(cmd, params)
 		end
 		local parsed, _, errDecode = dkjson.decode(rawJson)
 		if errDecode or type(parsed) ~= "table" then
-			error("Invalid character JSON: " .. tostring(errDecode or "expected JSON object"))
+			error("Invalid build/character JSON: " .. tostring(errDecode or "expected JSON object"))
 		end
-		if not parsed.character then
-			error("JSON is missing a 'character' object (expected GGG PoE API character response).")
+
+		-- Case A: PoE 2 in-game BuildPlanner `.build` JSON ({ name, ascendancy, passives = [...], skills = [...] })
+		if type(parsed.passives) == "table" and parsed.character == nil and parsed.equipment == nil and (#parsed.passives > 0 or type(parsed.skills) == "table" or parsed.ascendancy ~= nil) then
+			__mainObject__.main:SetMode("BUILD", false, "")
+			runCallback("OnFrame")
+			local bname = tostring(params.name or parsed.name or "Imported .build")
+			build.buildName = bname
+			if BuildExportPoE2 and BuildExportPoE2.ImportTree then
+				BuildExportPoE2.ImportTree(build.spec, parsed)
+			end
+			if BuildExportPoE2 and BuildExportPoE2.ImportSkills and type(parsed.skills) == "table" then
+				local activeId = build.skillsTab.activeSkillSetId or 1
+				local skillSet = build.skillsTab.skillSets[activeId] or build.skillsTab.skillSets[1]
+				if skillSet then
+					BuildExportPoE2.ImportSkills(build.skillsTab, skillSet, parsed)
+					build.skillsTab:SetActiveSkillSet(skillSet.id)
+				end
+			end
+			runRecalc()
+			return extractSnapshot()
 		end
-		loadBuildFromJSON(rawJson)
-		build.buildName = tostring(params.name or (parsed.character.name) or "Imported Character")
+
+		-- Case B: Official GGG PoE 2 API character payload ({ character = { ... } } or unwrapped character object)
+		local charData = parsed.character
+		if type(charData) ~= "table" and type(parsed.passives) == "table" and type(parsed.equipment) == "table" then
+			charData = parsed
+		end
+		if type(charData) ~= "table" then
+			error("JSON is missing a 'character' object (expected GGG PoE 2 character response or PoE 2 .build file).")
+		end
+
+		charData.equipment = type(charData.equipment) == "table" and charData.equipment or {}
+		charData.jewels = type(charData.jewels) == "table" and charData.jewels or {}
+		charData.skills = type(charData.skills) == "table" and charData.skills or {}
+		charData.inventory = type(charData.inventory) == "table" and charData.inventory or {}
+		local p = type(charData.passives) == "table" and charData.passives or {}
+		p.hashes = type(p.hashes) == "table" and p.hashes or {}
+		p.jewel_data = type(p.jewel_data) == "table" and p.jewel_data or {}
+		p.specialisations = type(p.specialisations) == "table" and p.specialisations or {}
+		p.skill_overrides = type(p.skill_overrides) == "table" and p.skill_overrides or {}
+		p.quest_stats = type(p.quest_stats) == "table" and p.quest_stats or {}
+		p.mastery_effects = type(p.mastery_effects) == "table" and p.mastery_effects or {}
+		charData.passives = p
+
+		__mainObject__.main:SetMode("BUILD", false, "")
+		runCallback("OnFrame")
+
+		if charData.class and build.latestTree and build.latestTree.internalAscendNameMap and build.latestTree.internalAscendNameMap[charData.class] then
+			charData.class = build.latestTree.internalAscendNameMap[charData.class].ascendClass.name
+		end
+
+		build.importTab:ImportPassiveTreeAndJewels(charData)
+		build.calcsTab:BuildOutput()
+		build.importTab:ImportItemsAndSkills(charData)
+
+		local chosenName = params.name
+		if not chosenName or chosenName == "" or chosenName == "Imported Character" then
+			chosenName = charData.name and (tostring(charData.name) .. (charData.class and (" (" .. tostring(charData.class) .. ")") or "")) or "Imported Character"
+		end
+		build.buildName = tostring(chosenName)
 		build.itemsTab:PopulateSlots()
 		build.configTab:BuildModList()
 		runRecalc()

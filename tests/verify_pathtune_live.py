@@ -263,9 +263,10 @@ def main():
         assert "Effective Hit Pool" in page.inner_text(".ask-answer")
         print("OK: Quick Ask bar grounded answer verified")
 
-        # 9b. Import & Connect Build modal (invalid URL allowlist rejection + OAuth 2.1 PKCE S256 link)
+        # 9b. Import & Share Build modal (URL allowlist rejection + 1-click OAuth PKCE + custom PKCE)
         page.click("#btn-import-export")
         page.wait_for_selector("#dlg-import-export[open]")
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_import_modal.png"), full_page=False)
         errors_before_neg = len(console_errors)
         page.fill("#ie-import-text", "https://evil.example.com/foo")
         with page.expect_response(lambda r: "/api/build/load-url" in r.url):
@@ -273,11 +274,20 @@ def main():
         page.wait_for_selector("#dlg-import-export .warn-strip", timeout=5000)
         err_txt = page.inner_text("#dlg-import-export .warn-strip")
         assert "Import Error" in err_txt, f"Expected Import Error banner, got: {err_txt}"
-        # Drop strictly the single intentional 400 logged by Chromium for the blocked URL test
         if len(console_errors) > errors_before_neg and "400 (Bad Request)" in console_errors[errors_before_neg]:
             del console_errors[errors_before_neg]
 
+        # Test 1-click PoE 2 OAuth PKCE callback server start/logout without opening a system browser
+        oauth_st = api_json("/api/oauth/start", "POST", {"openBrowser": False})
+        assert oauth_st["pending"] is True and "client_id=pob" in (oauth_st.get("authorizeUrl") or ""), f"Bad oauth start: {oauth_st}"
+        assert "code_challenge_method=S256" in (oauth_st.get("authorizeUrl") or "")
+        assert "localhost%3A4908" in (oauth_st.get("authorizeUrl") or "")
+        oauth_out = api_json("/api/oauth/logout", "POST")
+        assert oauth_out["pending"] is False and oauth_out["authenticated"] is False
+
         page.click('[data-ie-mode="oauth"]')
+        page.wait_for_selector("#btn-oauth-start", timeout=5000)
+        page.click("#dlg-import-export details summary")
         page.wait_for_selector("#oauth-client-id", timeout=5000)
         page.fill("#oauth-client-id", "pathtune-test-client")
         with page.expect_response(lambda r: "/api/oauth/prepare" in r.url and r.status == 200):
@@ -291,14 +301,15 @@ def main():
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_import_oauth.png"), full_page=False)
         page.click('#dlg-import-export form[method="dialog"] button')
         page.wait_for_timeout(150)
-        print("OK: Import URL allowlist error + OAuth 2.1 PKCE S256 link generator verified")
+        print("OK: Import URL allowlist error + 1-click PoE 2 OAuth PKCE (localhost:49082) + custom PKCE verified")
 
-        # 9c. Tree WebP icon sprite manifest check
-        icon_count = page.evaluate(
-            "async () => { const r = await fetch('/tree-assets/1_0/manifest.json'); if (!r.ok) return 0; const m = await r.json(); return m.count || 0; }"
+        # 9c. Tree WebP icon + BC7 ornate frame/portrait sprite manifest check
+        manifest_counts = page.evaluate(
+            "async () => { const r = await fetch('/tree-assets/1_0/manifest.json'); if (!r.ok) return {count:0,framesCount:0}; const m = await r.json(); return {count: m.count || 0, framesCount: m.framesCount || 0}; }"
         )
-        assert icon_count > 600, f"Expected >600 tree icon sprites, got {icon_count}"
-        print(f"OK: Tree WebP icon sprite atlas loaded ({icon_count} icons)")
+        assert manifest_counts["count"] >= 700, f"Expected >=700 tree icon sprites, got {manifest_counts}"
+        assert manifest_counts["framesCount"] >= 300, f"Expected >=300 BC7 frame/portrait/watermark sprites, got {manifest_counts}"
+        print(f"OK: Tree WebP atlases loaded ({manifest_counts['count']} icons + {manifest_counts['framesCount']} BC7 frames/portraits/watermarks)")
 
         # 9d. Calcs tab + SVG mitigation curves + clickable top vital breakdown drawer
         page.click('[data-tab="calcs"]')
