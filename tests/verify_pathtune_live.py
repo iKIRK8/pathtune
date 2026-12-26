@@ -120,14 +120,42 @@ def main():
             page.select_option("#golden-select", "invoker_monk")
         page.wait_for_function("() => document.querySelector('h1')?.textContent?.includes('Invoker')", timeout=15000)
 
-        # 5. Skills tab screenshot
+        # 5. Skills tab: DPS-ranked Gem Picker + Full DPS toggle + screenshot
         page.click('[data-tab="skills"]')
-        page.wait_for_timeout(250)
+        page.wait_for_selector(".btn-sk-add-support", timeout=10000)
+        with page.expect_response(lambda r: "/api/skills/gems-ranked" in r.url and r.status == 200):
+            page.click(".btn-sk-add-support")
+        page.wait_for_selector("#gem-picker-panel .btn-pick-gem", timeout=15000)
+        page.wait_for_timeout(200)
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_skills.png"), full_page=False)
+        page.click("#btn-picker-close")
+        page.wait_for_timeout(150)
+        print("OK: Skills DPS-ranked Gem Picker verified")
 
-        # 6. Gear tab & 3-Second Item Check (cold -> warm <1ms cached -> equip!)
+        # 6. Gear tab: Trade2 Finder + Unique DB + Visual Crafter + 3-Second Item Check
         page.click('[data-tab="gear"]')
-        page.wait_for_timeout(250)
+        page.wait_for_selector("#btn-trade-gen", timeout=10000)
+        with page.expect_response(lambda r: "/api/trade/query" in r.url and r.status == 200):
+            page.click("#btn-trade-gen")
+        page.wait_for_selector("#trade-result-box", timeout=15000)
+        trade_href = page.get_attribute("#trade-result-box a", "href") or ""
+        assert trade_href.startswith("https://www.pathofexile.com/trade2/search/poe2/"), f"Bad trade URL: {trade_href}"
+
+        page.click('[data-gsub="uniques"]')
+        with page.expect_response(lambda r: "/api/items/uniques" in r.url and r.status == 200):
+            page.click("#btn-uniq-search")
+        page.wait_for_selector(".btn-uniq-preview", timeout=15000)
+
+        with page.expect_response(lambda r: "/api/items/crafter-catalog" in r.url and r.status == 200):
+            page.click('[data-gsub="crafter"]')
+        page.wait_for_selector("#btn-craft-preview", timeout=15000)
+        with page.expect_response(lambda r: "/api/items/crafter-build" in r.url and r.status == 200):
+            page.click("#btn-craft-preview")
+        page.wait_for_selector(".craft-preview-box", timeout=15000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_gear_crafter.png"), full_page=False)
+        page.click('[data-gsub="equipped"]')
+        page.wait_for_timeout(200)
+        print("OK: Gear Trade2 URL, Unique DB, and Visual Crafter verified")
         res_pre_ring = api_json("/api/build/snapshot")["vitals"]["LightningResist"]
         life_pre_ring = api_json("/api/build/snapshot")["vitals"]["Life"]
         page.click("#btn-gear-check")
@@ -141,8 +169,9 @@ def main():
         preview_txt = page.inner_text("#item-preview-output")
         assert "cached" in preview_txt.lower(), f"Expected cached badge on repeat preview, got: {preview_txt}"
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_gear_check.png"), full_page=False)
-        page.click("#btn-equip-preview-item")
-        page.wait_for_timeout(500)
+        with page.expect_response(lambda r: "/api/item/equip" in r.url and r.status == 200):
+            page.click("#btn-equip-preview-item")
+        page.wait_for_timeout(200)
         snap_post_ring = api_json("/api/build/snapshot")
         assert snap_post_ring["vitals"]["LightningResist"] > res_pre_ring, "Lightning resist did not rise after equipping ring"
         assert snap_post_ring["vitals"]["Life"] > life_pre_ring, "Life did not rise after equipping ring"
@@ -263,6 +292,58 @@ def main():
         page.click('#dlg-import-export form[method="dialog"] button')
         page.wait_for_timeout(150)
         print("OK: Import URL allowlist error + OAuth 2.1 PKCE S256 link generator verified")
+
+        # 9c. Tree WebP icon sprite manifest check
+        icon_count = page.evaluate(
+            "async () => { const r = await fetch('/tree-assets/1_0/manifest.json'); if (!r.ok) return 0; const m = await r.json(); return m.count || 0; }"
+        )
+        assert icon_count > 600, f"Expected >600 tree icon sprites, got {icon_count}"
+        print(f"OK: Tree WebP icon sprite atlas loaded ({icon_count} icons)")
+
+        # 9d. Calcs tab + SVG mitigation curves + clickable top vital breakdown drawer
+        page.click('[data-tab="calcs"]')
+        page.wait_for_selector(".mitigation-svg", timeout=15000)
+        with page.expect_response(lambda r: "/api/calcs/breakdown" in r.url and r.status == 200):
+            page.click('.calcs-stat-row[data-stat="Life"]')
+        page.wait_for_selector("#calcs-inline-breakdown .bd-buckets-grid", timeout=10000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_calcs.png"), full_page=False)
+
+        with page.expect_response(lambda r: "/api/calcs/breakdown" in r.url and r.status == 200):
+            page.click("#vital-dps")
+        page.wait_for_selector("#dlg-breakdown[open] .bd-final", timeout=10000)
+        page.click('#dlg-breakdown form[method="dialog"] button')
+        page.wait_for_timeout(150)
+        print("OK: Calcs tab, SVG mitigation curves, and clickable vital drawer verified")
+
+        # 9e. Side-by-Side Build Compare + Test Their Item + View Green/Red Tree Diff
+        page.click('[data-tab="compare"]')
+        page.wait_for_selector("#btn-cmp-load", timeout=10000)
+        with page.expect_response(lambda r: "/api/compare/load" in r.url and r.status == 200):
+            page.click("#btn-cmp-load")
+        page.wait_for_selector("#cmp-summary-list li", timeout=20000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_compare.png"), full_page=False)
+        page.click("#btn-cmp-tree-diff")
+        page.wait_for_selector(".tree-diff-banner", timeout=10000)
+        page.wait_for_timeout(250)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_tree_diff.png"), full_page=False)
+        page.click("#btn-clear-tree-diff")
+        page.wait_for_timeout(150)
+        print("OK: Side-by-Side Build Compare and Green/Red Tree Diff verified")
+
+        # 9f. Stages modal + Rich Notes formatted preview + Party drawer
+        page.click("#btn-manage-stages")
+        page.wait_for_selector("#dlg-stages[open]", timeout=5000)
+        page.click('#dlg-stages form[method="dialog"] button')
+        page.wait_for_timeout(150)
+
+        page.click("#btn-open-party")
+        page.wait_for_selector("#dlg-party[open]", timeout=5000)
+        page.click('#dlg-party form[method="dialog"] button')
+        page.wait_for_timeout(150)
+
+        page.click('[data-tab="overview"]')
+        page.wait_for_selector("#build-notes-preview", timeout=5000)
+        print("OK: Stages modal, Party drawer, and Rich Notes panel verified")
 
         # 10. Mobile 390x844 overflow check & screenshot
         page.set_viewport_size({"width": 390, "height": 844})

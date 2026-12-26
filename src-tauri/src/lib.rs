@@ -6,6 +6,7 @@ use tauri::{Manager, State};
 
 struct AppState {
     engine: Arc<EngineSupervisor>,
+    compare: Arc<pathtune_engine::CompareManager>,
 }
 
 fn err_str<E: std::fmt::Display>(e: E) -> String {
@@ -357,6 +358,103 @@ async fn ask(st: State<'_, AppState>, query: String) -> Result<AskResponse, Stri
     run_blocking(st.engine.clone(), move |eng| eng.ask(&query).map_err(err_str)).await
 }
 
+#[tauri::command]
+async fn manage_sets(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.manage_sets(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn share_pobbin(st: State<'_, AppState>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), |eng| eng.share_pobbin().map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn list_gems_ranked(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.list_gems_ranked(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn search_uniques_ranked(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.search_uniques_ranked(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn crafter_catalog(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.crafter_catalog(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn crafter_build_item(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.crafter_build_item(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn item_bench_action(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.item_bench_action(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn get_calcs_overview(st: State<'_, AppState>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), |eng| eng.get_calcs_overview().map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn get_stat_breakdown(st: State<'_, AppState>, stat: String) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.get_stat_breakdown(&stat).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn compare_load(
+    st: State<'_, AppState>,
+    source: String,
+    value: String,
+    name: Option<String>,
+) -> Result<Value, String> {
+    let eng = st.engine.clone();
+    let cmp = st.compare.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        cmp.load_reference(&eng, &source, &value, name.as_deref())
+            .map_err(err_str)
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn compare_current(st: State<'_, AppState>) -> Result<Value, String> {
+    let eng = st.engine.clone();
+    let cmp = st.compare.clone();
+    tauri::async_runtime::spawn_blocking(move || cmp.compare_current(&eng).map_err(err_str))
+        .await
+        .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn compare_clear(st: State<'_, AppState>) -> Result<Value, String> {
+    st.compare.clear();
+    Ok(serde_json::json!({ "ok": true }))
+}
+
+#[tauri::command]
+async fn trade_generate_query(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.trade_generate_query(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn trade_buy_similar(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.trade_buy_similar(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn config_search_mods(st: State<'_, AppState>, query: String) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.config_search_mods(&query).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn party_action(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.party_action(params).map_err(err_str)).await
+}
+
 fn has_worker(dir: &PathBuf) -> bool {
     dir.join("engine").join("pathtune_worker.lua").exists()
 }
@@ -413,10 +511,11 @@ pub fn run() {
                     return Err(Box::new(std::io::Error::new(std::io::ErrorKind::Other, msg)));
                 }
             };
+            let compare = Arc::new(pathtune_engine::CompareManager::new(root.clone()));
             if let Err(err) = engine.load_golden("invoker_monk") {
                 log_startup_error(&format!("Warning: preload invoker_monk failed: {}\n", err));
             }
-            app.manage(AppState { engine });
+            app.manage(AppState { engine, compare });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -430,6 +529,8 @@ pub fn run() {
             new_blank_build,
             set_character,
             set_loadout,
+            manage_sets,
+            share_pobbin,
             build_undo,
             build_redo,
             oauth_prepare,
@@ -439,9 +540,23 @@ pub fn run() {
             export_poe2_planner,
             preview_item,
             equip_item,
+            search_uniques_ranked,
+            crafter_catalog,
+            crafter_build_item,
+            item_bench_action,
             set_weapon_set,
             set_config,
+            config_search_mods,
             skill_action,
+            list_gems_ranked,
+            get_calcs_overview,
+            get_stat_breakdown,
+            compare_load,
+            compare_current,
+            compare_clear,
+            trade_generate_query,
+            trade_buy_similar,
+            party_action,
             get_tree_static,
             tree_preview,
             tree_toggle,

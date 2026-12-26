@@ -55,6 +55,7 @@ export interface GearSlot {
   slotName: string;
   itemId: number;
   empty: boolean;
+  active?: boolean;
   name: string;
   baseName: string;
   rarity: string;
@@ -76,12 +77,15 @@ export interface WeakestSlot {
 
 export interface SkillGem {
   index: number;
+  gemId?: string;
   name: string;
   level: number;
   quality: number;
+  count?: number;
   enabled: boolean;
   isSupport: boolean;
   spiritCost: number;
+  skillMinion?: string;
 }
 
 export interface SkillGroup {
@@ -89,7 +93,12 @@ export interface SkillGroup {
   label: string;
   enabled: boolean;
   slot: string;
+  includeInFullDPS?: boolean;
+  groupCount?: number;
+  weaponSet?: number;
   mainActiveSkill: number;
+  displaySkills?: string[];
+  activeContext?: SkillActiveContext[];
   gems: SkillGem[];
 }
 
@@ -110,6 +119,7 @@ export interface TreeStaticNode {
   isAttribute: boolean;
   isQuestReward: boolean;
   isOnlyWeaponSet: boolean;
+  icon?: string;
   sd: string[];
   options?: TreeNodeOption[] | null;
 }
@@ -234,9 +244,13 @@ export interface BuildSnapshot {
   vitals: Vitals;
   warnings: string[];
   gear: GearSlot[];
+  benchItems?: BenchItem[];
+  jewelSlots?: JewelSlotEntry[];
   weakestSlots: WeakestSlot[];
   skills: {
     mainSocketGroup: number;
+    fullDPS?: number;
+    fullDPSGroupCount?: number;
     groups: SkillGroup[];
   };
   tree: TreeDynamicState;
@@ -244,6 +258,7 @@ export interface BuildSnapshot {
   config: {
     options: ConfigOption[];
     customMods: string;
+    customModsList?: CustomModBlock[];
     enemyIsBoss: string;
     notes: string;
   };
@@ -379,3 +394,227 @@ export interface OAuthAuthorizationRequest {
   codeChallenge: string;
   keychainBackend: string;
 }
+
+export interface BenchItem {
+  id: number;
+  name: string;
+  title: string;
+  baseName: string;
+  rarity: string;
+  type: string;
+  raw: string;
+  mods: string[];
+  resolvedSlot: string;
+  validSlots: string[];
+  equippedIn?: string[];
+}
+
+export interface JewelSlotEntry {
+  nodeId: number;
+  slotName: string;
+  itemId: number;
+  empty: boolean;
+  name: string;
+  baseName: string;
+  rarity: string;
+  raw: string;
+  mods: string[];
+}
+
+export interface CustomModBlock {
+  title: string;
+  text: string;
+  enabled: boolean;
+}
+
+export interface SkillActiveContext {
+  gemIndex: number;
+  name: string;
+  parts: Array<{ index: number; name: string }>;
+  selectedPart: number;
+  statSets: Array<{ index: number; label: string }>;
+  selectedStatSet: number;
+  count: number;
+  hasMinions: boolean;
+  minionName: string;
+}
+
+export interface RankedGemEntry {
+  gemId: string;
+  name: string;
+  isSupport: boolean;
+  dpsDiff: number;
+  dpsPct: number;
+  ehpDiff: number;
+  spiritDelta: number;
+  alreadyIn: "" | "same_group" | "other_group";
+  rank: number;
+}
+
+export interface RankedGemsResponse {
+  groupIndex: number;
+  mode: "support" | "active";
+  totalCompatible: number;
+  gems: RankedGemEntry[];
+}
+
+export interface RankedUniqueEntry {
+  name: string;
+  baseName: string;
+  type: string;
+  slotName: string;
+  rarity: string;
+  raw: string;
+  mods: string[];
+  dpsDiff: number;
+  dpsPct: number;
+  ehpDiff: number;
+  ehpPct: number;
+}
+
+export interface RankedUniquesResponse {
+  totalScanned: number;
+  rollPct: number;
+  uniques: RankedUniqueEntry[];
+}
+
+export interface CrafterBase {
+  name: string;
+  type: string;
+  subType: string;
+  reqLevel: number;
+  socketLimit: number;
+  implicit: string;
+}
+
+export interface CrafterMod {
+  id: string;
+  group: string;
+  affix: string;
+  type: string;
+  level: number;
+  line: string;
+  preview: string;
+}
+
+export interface CrafterRune {
+  name: string;
+  slotType: string;
+  line: string;
+}
+
+export interface CrafterAnoint {
+  nodeId: number;
+  name: string;
+  stats: string;
+  dpsPct: number;
+  ehpPct: number;
+}
+
+export interface CrafterCatalog {
+  slotName: string;
+  bases: CrafterBase[];
+  prefixes: CrafterMod[];
+  suffixes: CrafterMod[];
+  runes: CrafterRune[];
+  corruptions: Array<{ id: string; line: string }>;
+  anoints: CrafterAnoint[];
+}
+
+export interface CalcsRow {
+  stat: string;
+  label: string;
+  value: number;
+  fmt: "num" | "pct" | "dec2";
+}
+
+export interface CalcsOverview {
+  vitals: Vitals;
+  sections: Array<{ title: string; rows: CalcsRow[] }>;
+  mitigationCurves: {
+    armour: { armour: number; baseDR: number; maxDR: number; overwhelm: number; refHit: number };
+    evasion: { evasion: number; cap: number; configAccuracy: number };
+    deflection: { deflection: number; cap: number; configAccuracy: number };
+  };
+}
+
+export interface BreakdownSource {
+  value: number;
+  source: string;
+  name: string;
+}
+
+export interface StatBreakdown {
+  stat: string;
+  value: number;
+  formulaLines: string[];
+  sources: {
+    base: BreakdownSource[];
+    inc: BreakdownSource[];
+    more: BreakdownSource[];
+  };
+}
+
+export interface CompareReport {
+  mineMeta: BuildMeta;
+  refMeta: BuildMeta;
+  summary: string[];
+  vitalsDiff: Array<{
+    key: string;
+    label: string;
+    fmt: "num" | "pct" | "dec";
+    mine: number;
+    reference: number;
+    diff: number;
+    pct: number;
+  }>;
+  treeDiff: {
+    sharedCount: number;
+    onlyInMine: number[];
+    onlyInRef: number[];
+  };
+  gearDiff: Array<{
+    slotName: string;
+    same: boolean;
+    mineName: string;
+    mineRarity: string;
+    mineRaw: string;
+    refName: string;
+    refRarity: string;
+    refRaw: string;
+  }>;
+  skillsDiff: {
+    onlyInMine: string[];
+    onlyInRef: string[];
+  };
+  configDiff: Array<{ key: string; mine: string; reference: string }>;
+}
+
+export interface TradeWeightEntry {
+  id: string;
+  label: string;
+  weight: number;
+  dpsPct: number;
+  ehpPct: number;
+}
+
+export interface TradeQueryResult {
+  slotName: string;
+  league: string;
+  mode: string;
+  url: string;
+  queryJson: string;
+  weights: TradeWeightEntry[];
+}
+
+export interface PartyState {
+  partyMemberStats: string;
+  auras: string;
+  curses: string;
+  warcries: string;
+  links: string;
+  enemyCond: string;
+  enemyMods: string;
+  appendNotReplace: boolean;
+}
+

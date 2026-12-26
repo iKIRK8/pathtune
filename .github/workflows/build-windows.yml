@@ -64,6 +64,12 @@ jobs:
         shell: pwsh
         run: cargo test -p pathtune-engine -- --test-threads=1
 
+      - name: Build PoE 2 tree icon sprite atlas
+        shell: pwsh
+        run: |
+          python -m pip install --quiet zstandard pillow
+          python scripts/build_tree_assets.py
+
       - name: Build frontend UI
         working-directory: ui
         shell: pwsh
@@ -110,12 +116,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v0.2.0-alpha)
+      - name: Publish GitHub Release (v1.0.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v0.2.0-alpha"
+          $tag = "v1.0.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -125,17 +131,18 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Phase 1 Parity Upgrade)**"
+              "**PathTune $tag - Windows Installer (Full PoB 2 Feature Parity Beta)**"
               ""
-              "What's new in ``v0.2.0-alpha``:"
-              "- **Full ~5,400-Node In-Game PoE 2 Passive Tree Replica** — Complete passive wheel with exact curved orbital arcs, cluster rings, Ascendancy wheel focus, Weapon Set I/II split allocation colors, contextual ``+5 STR/DEX/INT`` & Campaign Quest Reward popovers, and a 1-click **Best Upgrades Heatmap** (DPS / eHP / Life)."
-              "- **My Builds Local Library & Profiles** — Save, organize in folders, duplicate, and open standard PoB-compatible ``.xml`` builds locally, with 1-click **Safe Copy Import** from your existing classic PoB 2 ``Builds`` folder + an optional custom/shared folder setting."
-              "- **Editable Character Header, Progression Loadouts & Global Undo/Redo** — Edit Level, Class, and Ascendancy inline, switch multi-stage Loadouts from imported guides, and press ``Ctrl+Z`` / ``Ctrl+Y`` across any build change."
+              "What's new in ``v1.0.0-beta``:"
+              "- **Phase 1 Complete** — Authentic PoE 2 node icon sprites on the full ~5,400-node passive tree, inline build Rename, full Stage/Loadout manager (create, copy, rename, delete), per-build Undo/Redo isolation, and clean state reset on URL/code imports."
+              "- **Phase 2: Skills, Uniques & Visual Crafter** — Full Skill Group CRUD, Combo Full DPS, contextual Minion/Spectre picker, DPS-ranked Active/Support Gem picker with duplicate warnings, searchable 500+ PoE 2 Unique DB, 3-step Visual Rare Item Crafter (prefixes/suffixes, Runes/Soul Cores, Corruption, DPS-ranked Amulet Anointments), Flask/Charm active toggles, and Build Item Bench."
+              "- **Phase 3: Build Compare & Calcs Breakdown** — Side-by-Side Build Compare with plain-English top differences, green/red Passive Tree diff overlay, and 1-click *Test Their Item on My Build*, plus click-any-stat **Calcs** ``Base x % Increased x % More`` breakdown tables and exact PoB 2 SVG mitigation curves."
+              "- **Phase 4: Trade, Sharing, Notes, Smart Config & Party** — Weighted official ``pathofexile.com/trade2`` upgrade finder (no cookies required), 1-click ``pobb.in`` share link upload, ``maxroll.gg/poe2/pob`` import support, rich PoB color-formatted Notes, Smart Config search / named custom mod blocks / modifier browser, and optional Party / Co-op buffs drawer."
               "- **Soft Paper Light Default Theme** (+ Dark Neutral toggle) & **0.0000% PoB 2 Math Parity**."
               ""
               "### How to Install"
-              "1. Download ``PathTune_0.2.0_x64-setup.exe`` below."
-              "2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway** - alpha builds are not code-signed yet)."
+              "1. Download ``PathTune_1.0.0_x64-setup.exe`` below."
+              "2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway** - beta builds are not code-signed yet)."
               "3. Launch **PathTune** from your Start Menu or Desktop."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease

@@ -395,6 +395,174 @@ export const api = {
     });
   },
 
+  async libraryRename(oldRelPath: string, newRelPath: string): Promise<import("./types").LibraryState> {
+    const t = tauriInvoke<import("./types").LibraryState>("library_rename", {
+      oldRelPath,
+      newRelPath,
+    });
+    if (t) return t;
+    return httpJson<import("./types").LibraryState>("/api/library/rename", {
+      method: "POST",
+      body: JSON.stringify({ oldRelPath, newRelPath }),
+    });
+  },
+
+  async manageSets(params: Record<string, unknown>): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("manage_sets", { params });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/manage-sets", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async sharePobbin(): Promise<{ url: string; bytes: number }> {
+    const t = tauriInvoke<{ url: string; bytes: number }>("share_pobbin");
+    if (t) return t;
+    return httpJson<{ url: string; bytes: number }>("/api/build/share-pobbin", {
+      method: "POST",
+    });
+  },
+
+  async listGemsRanked(params: Record<string, unknown>): Promise<import("./types").RankedGemsResponse> {
+    const t = tauriInvoke<import("./types").RankedGemsResponse>("list_gems_ranked", { params });
+    if (t) return t;
+    return httpJson<import("./types").RankedGemsResponse>("/api/skills/gems-ranked", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async searchUniquesRanked(params: Record<string, unknown>): Promise<import("./types").RankedUniquesResponse> {
+    const t = tauriInvoke<import("./types").RankedUniquesResponse>("search_uniques_ranked", { params });
+    if (t) return t;
+    return httpJson<import("./types").RankedUniquesResponse>("/api/items/uniques", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async crafterCatalog(params: Record<string, unknown>): Promise<import("./types").CrafterCatalog> {
+    const t = tauriInvoke<import("./types").CrafterCatalog>("crafter_catalog", { params });
+    if (t) return t;
+    return httpJson<import("./types").CrafterCatalog>("/api/items/crafter-catalog", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async crafterBuildItem(params: Record<string, unknown>): Promise<{
+    rawText: string;
+    item: import("./types").BenchItem;
+    slotName?: string;
+    base?: import("./types").Vitals;
+    preview?: import("./types").Vitals;
+    deltas?: import("./types").Deltas;
+    snapshot?: BuildSnapshot;
+  }> {
+    const t = tauriInvoke<any>("crafter_build_item", { params });
+    if (t) return t;
+    return httpJson("/api/items/crafter-build", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async itemBenchAction(params: Record<string, unknown>): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("item_bench_action", { params });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/items/bench", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async getCalcsOverview(): Promise<import("./types").CalcsOverview> {
+    const t = tauriInvoke<import("./types").CalcsOverview>("get_calcs_overview");
+    if (t) return t;
+    return httpJson<import("./types").CalcsOverview>("/api/calcs/overview");
+  },
+
+  async getStatBreakdown(stat: string): Promise<import("./types").StatBreakdown> {
+    const t = tauriInvoke<import("./types").StatBreakdown>("get_stat_breakdown", { stat });
+    if (t) return t;
+    return httpJson<import("./types").StatBreakdown>("/api/calcs/breakdown", {
+      method: "POST",
+      body: JSON.stringify({ stat }),
+    });
+  },
+
+  async compareLoad(
+    source: string,
+    value: string,
+    name?: string
+  ): Promise<import("./types").CompareReport> {
+    const t = tauriInvoke<import("./types").CompareReport>("compare_load", {
+      source,
+      value,
+      name: name ?? null,
+    });
+    if (t) return t;
+    return httpJson<import("./types").CompareReport>("/api/compare/load", {
+      method: "POST",
+      body: JSON.stringify({ source, value, name }),
+    });
+  },
+
+  async compareCurrent(): Promise<import("./types").CompareReport> {
+    const t = tauriInvoke<import("./types").CompareReport>("compare_current");
+    if (t) return t;
+    return httpJson<import("./types").CompareReport>("/api/compare/current");
+  },
+
+  async compareClear(): Promise<void> {
+    const t = tauriInvoke("compare_clear");
+    if (t) {
+      await t;
+      return;
+    }
+    await httpJson("/api/compare/clear", { method: "POST" });
+  },
+
+  async tradeGenerateQuery(params: Record<string, unknown>): Promise<import("./types").TradeQueryResult> {
+    const t = tauriInvoke<import("./types").TradeQueryResult>("trade_generate_query", { params });
+    if (t) return t;
+    return httpJson<import("./types").TradeQueryResult>("/api/trade/query", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async tradeBuySimilar(params: Record<string, unknown>): Promise<import("./types").TradeQueryResult> {
+    const t = tauriInvoke<import("./types").TradeQueryResult>("trade_buy_similar", { params });
+    if (t) return t;
+    return httpJson<import("./types").TradeQueryResult>("/api/trade/buy-similar", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async configSearchMods(query: string): Promise<{
+    query: string;
+    mods: Array<{ line: string; raw: string; source: string; affixType: string }>;
+  }> {
+    const t = tauriInvoke<any>("config_search_mods", { query });
+    if (t) return t;
+    return httpJson("/api/config/search-mods", {
+      method: "POST",
+      body: JSON.stringify({ query }),
+    });
+  },
+
+  async partyAction(params: Record<string, unknown>): Promise<any> {
+    const t = tauriInvoke<any>("party_action", { params });
+    if (t) return t;
+    return httpJson("/api/party", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
   async ask(query: string): Promise<AskResponse> {
     const t = tauriInvoke<AskResponse>("ask", { query });
     if (t) return t;

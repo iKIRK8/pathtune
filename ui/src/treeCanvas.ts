@@ -22,6 +22,8 @@ export class TreeCanvasController {
   private jewelRadii = new Map<number, number>();
   private heatmapScores: Record<string, number> = {};
   private previewPathIds = new Set<number>();
+  private diffOnlyMine = new Set<number>();
+  private diffOnlyRef = new Set<number>();
   private searchQuery = "";
   private hoveredId: number | null = null;
   private cx = 0;
@@ -33,6 +35,11 @@ export class TreeCanvasController {
   private lastY = 0;
   private opts: TreeCanvasOptions;
   private ro: ResizeObserver;
+  private atlasLoadedVer = "";
+  private atlasTileSize = 64;
+  private atlasIcons = new Map<string, [number, number]>();
+  private atlasIconsLower = new Map<string, [number, number]>();
+  private atlasImg: HTMLImageElement | null = null;
 
   constructor(canvas: HTMLCanvasElement, opts: TreeCanvasOptions) {
     this.canvas = canvas;
@@ -47,12 +54,40 @@ export class TreeCanvasController {
     this.resize();
   }
 
+  private ensureAtlas(treeVersion: string): void {
+    const ver = treeVersion || "1_0";
+    if (this.atlasLoadedVer === ver) return;
+    this.atlasLoadedVer = ver;
+    fetch(`/tree-assets/${ver}/manifest.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((m) => {
+        if (!m || !m.icons || !m.atlas) return;
+        this.atlasTileSize = Number(m.tileSize) || 64;
+        this.atlasIcons.clear();
+        this.atlasIconsLower.clear();
+        for (const [k, coords] of Object.entries(m.icons as Record<string, [number, number]>)) {
+          this.atlasIcons.set(k, coords);
+          this.atlasIconsLower.set(k.toLowerCase(), coords);
+        }
+        const img = new Image();
+        img.onload = () => {
+          this.atlasImg = img;
+          this.draw();
+        };
+        img.src = m.atlas.startsWith("/") ? m.atlas : `/tree-assets/${ver}/${m.atlas}`;
+      })
+      .catch(() => {
+        // Vector fallback remains active if icon atlas is absent
+      });
+  }
+
   public setData(
     staticTree: TreeStaticPayload,
     dynamicTree: TreeDynamicState,
     ascendClassName: string,
     shouldFit = false
   ): void {
+    this.ensureAtlas(staticTree.treeVersion);
     const allocMap = new Map<number, number>();
     for (const a of dynamicTree.allocNodes) {
       allocMap.set(a.id, a.allocMode || 0);
@@ -102,6 +137,12 @@ export class TreeCanvasController {
 
   public setHeatmap(scores: Record<string, number>): void {
     this.heatmapScores = scores || {};
+    this.draw();
+  }
+
+  public setCompareDiff(onlyInMine: number[], onlyInRef: number[]): void {
+    this.diffOnlyMine = new Set(onlyInMine || []);
+    this.diffOnlyRef = new Set(onlyInRef || []);
     this.draw();
   }
 
@@ -429,6 +470,19 @@ export class TreeCanvasController {
         q.length > 0 &&
         (n.name.toLowerCase().includes(q) || n.sd.some((line) => line.toLowerCase().includes(q)));
 
+      // Build Compare tree diff halos (green = only in mine, red = only in reference)
+      const inMineOnly = this.diffOnlyMine.has(n.id);
+      const inRefOnly = this.diffOnlyRef.has(n.id);
+      if (inMineOnly || inRefOnly) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, r + 5.5, 0, Math.PI * 2);
+        ctx.fillStyle = inMineOnly ? "rgba(29, 107, 71, 0.38)" : "rgba(200, 75, 59, 0.42)";
+        ctx.fill();
+        ctx.strokeStyle = inMineOnly ? "#1d6b47" : "#c84b3b";
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+      }
+
       // Heatmap halo for best next upgrades
       if (heat > 0 && !n.alloc) {
         ctx.beginPath();
@@ -479,25 +533,61 @@ export class TreeCanvasController {
       }
       ctx.fill();
 
+      // WebP PoE 2 node icon sprite (clipped circularly inside node when zoomed in)
+      const iconPath = n.icon;
+      let drewIcon = false;
+      if (iconPath && r >= 5.5 && this.atlasImg && this.atlasImg.complete && n.type !== "ClassStart" && n.type !== "AscendClassStart" && n.type !== "Socket") {
+        const coords = this.atlasIcons.get(iconPath) ?? this.atlasIconsLower.get(iconPath.toLowerCase());
+        if (coords) {
+          const [col, row] = coords;
+          const ts = this.atlasTileSize;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(sx, sy, Math.max(2, r - 1.2), 0, Math.PI * 2);
+          ctx.clip();
+          ctx.globalAlpha = n.alloc || inPreview || isHovered ? 1 : 0.62;
+          ctx.drawImage(this.atlasImg, col * ts, row * ts, ts, ts, sx - r, sy - r, r * 2, r * 2);
+          ctx.restore();
+          drewIcon = true;
+        }
+      }
+
       // Frame ring for Notable / Keystone / Socket / Hover / Search
-      if (isHovered || isMatch || n.type === "Keystone" || n.type === "Notable" || n.type === "Socket") {
+      if (isHovered || isMatch || n.type === "Keystone" || n.type === "Notable" || n.type === "Socket" || drewIcon) {
+        ctx.beginPath();
+        if (n.type === "Keystone" || n.isQuestReward) {
+          ctx.moveTo(sx, sy - r * 1.15);
+          ctx.lineTo(sx + r * 1.15, sy);
+          ctx.lineTo(sx, sy + r * 1.15);
+          ctx.lineTo(sx - r * 1.15, sy);
+          ctx.closePath();
+        } else if (n.type === "Socket") {
+          const s = r * 0.95;
+          ctx.rect(sx - s, sy - s, s * 2, s * 2);
+        } else {
+          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+        }
         ctx.strokeStyle = isHovered
           ? pos
           : isMatch
             ? caution
-            : n.alloc
-              ? isDark
-                ? "#fff3d1"
-                : "#4a3308"
-              : isDark
-                ? "#667188"
-                : "#5e687b";
-        ctx.lineWidth = isHovered ? 2.4 : n.type === "Keystone" ? 1.8 : 1.1;
+            : inMineOnly
+              ? "#1d6b47"
+              : inRefOnly
+                ? "#c84b3b"
+                : n.alloc
+                  ? isDark
+                    ? "#fff3d1"
+                    : "#9c6d16"
+                  : isDark
+                    ? "#667188"
+                    : "#5e687b";
+        ctx.lineWidth = isHovered ? 2.4 : n.alloc && drewIcon ? 2.0 : n.type === "Keystone" ? 1.8 : 1.1;
         ctx.stroke();
       }
 
-      // Attribute letter badge (S / D / I) when zoomed in enough
-      if (n.isAttribute && r >= 5.2) {
+      // Attribute letter badge (S / D / I) when zoomed in enough and no sprite icon was drawn
+      if (n.isAttribute && r >= 5.2 && !drewIcon) {
         const nm = n.name.toLowerCase();
         const ch = nm.includes("strength") ? "S" : nm.includes("dexterity") ? "D" : nm.includes("intelligence") ? "I" : "+";
         ctx.fillStyle = n.alloc ? (isDark ? "#111317" : "#ffffff") : textCol;

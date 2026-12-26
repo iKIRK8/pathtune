@@ -1,0 +1,246 @@
+import { api } from "./api";
+import type { BuildSnapshot, CompareReport, GoldenBuildMeta, LibraryState } from "./types";
+
+export interface CompareViewCtx {
+  snapshot: BuildSnapshot;
+  golden: GoldenBuildMeta[];
+  library: LibraryState | null;
+  report: CompareReport | null;
+  esc: (v: unknown) => string;
+  fmtInt: (n: number | undefined) => string;
+  fmtSignedPct: (n: number) => string;
+  deltaClass: (n: number) => string;
+  onReport: (r: CompareReport | null) => void;
+  onShowTreeDiff: (onlyInMine: number[], onlyInRef: number[]) => void;
+  onTestTheirItem: (slotName: string, rawText: string) => void;
+  showToast: (msg: string) => void;
+  rerender: () => void;
+}
+
+const cmpState = {
+  source: "golden" as "golden" | "library" | "loadout" | "code" | "url",
+  loading: false,
+  error: "",
+  textInput: "",
+  selectedGolden: "deadeye_la",
+  selectedLib: "",
+  selectedLoadout: "",
+};
+
+function fmtVal(v: number, fmt: "num" | "pct" | "dec"): string {
+  if (!Number.isFinite(v)) return "0";
+  if (fmt === "pct") return `${v.toFixed(1)}%`;
+  if (fmt === "dec") return v.toFixed(2);
+  return Math.round(v).toLocaleString("en-US");
+}
+
+export function renderCompareView(ctx: CompareViewCtx): string {
+  const { report, golden, library, snapshot, esc, fmtSignedPct, deltaClass } = ctx;
+  const libBuilds = library?.builds || [];
+  const loadouts = snapshot.sets.loadouts || [];
+
+  return `
+    <section class="panel-header-row">
+      <div>
+        <h2>Side-by-Side Build Compare</h2>
+        <p class="muted">Compare your active build against another PoB 2 build, guide URL, saved profile, or stage without altering your current build.</p>
+      </div>
+      ${report ? `<button type="button" id="btn-cmp-clear" class="btn btn-sm">Clear Comparison</button>` : ""}
+    </section>
+
+    <article class="card" style="margin-bottom:14px;">
+      <div class="trade-controls-row">
+        <select id="cmp-source" class="field-select field-xs">
+          <option value="golden" ${cmpState.source === "golden" ? "selected" : ""}>Golden Sample Build</option>
+          <option value="library" ${cmpState.source === "library" ? "selected" : ""}>My Builds Library</option>
+          <option value="loadout" ${cmpState.source === "loadout" ? "selected" : ""}>Another Stage / Loadout</option>
+          <option value="url" ${cmpState.source === "url" ? "selected" : ""}>Build URL (pobb.in / maxroll / ninja)</option>
+          <option value="code" ${cmpState.source === "code" ? "selected" : ""}>PoB 2 Share Code</option>
+        </select>
+
+        ${
+          cmpState.source === "golden"
+            ? `<select id="cmp-golden" class="field-select field-xs">
+                ${golden.map((g) => `<option value="${esc(g.id)}" ${cmpState.selectedGolden === g.id ? "selected" : ""}>${esc(g.name)}</option>`).join("")}
+               </select>`
+            : cmpState.source === "library"
+              ? `<select id="cmp-lib" class="field-select field-xs">
+                  ${libBuilds.length === 0 ? `<option value="">(No saved builds)</option>` : libBuilds.map((b) => `<option value="${esc(b.relPath)}" ${cmpState.selectedLib === b.relPath ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+                 </select>`
+              : cmpState.source === "loadout"
+                ? `<select id="cmp-loadout" class="field-select field-xs">
+                    ${loadouts.length === 0 ? `<option value="Default">Default</option>` : loadouts.map((l) => `<option value="${esc(l.name)}" ${cmpState.selectedLoadout === l.name ? "selected" : ""}>${esc(l.name)}</option>`).join("")}
+                   </select>`
+                : `<input id="cmp-text" type="text" class="field-input field-xs" value="${esc(cmpState.textInput)}" placeholder="${cmpState.source === "url" ? "https://pobb.in/..." : "Paste PoB 2 share code..."}" style="flex:1;min-width:220px;" />`
+        }
+
+        <button type="button" id="btn-cmp-load" class="btn btn-sm btn-primary" ${cmpState.loading ? "disabled" : ""}>${cmpState.loading ? "Loading…" : "Compare"}</button>
+      </div>
+      ${cmpState.error ? `<p class="warn-strip" style="margin-top:8px;">${esc(cmpState.error)}</p>` : ""}
+    </article>
+
+    ${
+      !report
+        ? `<article class="card"><p class="muted">Pick a reference build above and click <strong>Compare</strong> to see plain-English differences, vitals deltas, gear swaps, and a green/red passive tree overlay.</p></article>`
+        : `
+        <article class="card" style="margin-bottom:14px;">
+          <div class="panel-header-row" style="margin-bottom:8px;">
+            <h3>Plain-English Summary</h3>
+            <button type="button" id="btn-cmp-tree-diff" class="btn btn-sm btn-primary">View Green/Red Diff on Passive Tree</button>
+          </div>
+          <ul class="summary-bullets" id="cmp-summary-list">
+            ${report.summary.map((b) => `<li>${esc(b)}</li>`).join("")}
+          </ul>
+          <p class="small-label muted" style="margin-top:8px;">
+            Comparing <strong>${esc(report.mineMeta.name)}</strong> (Lv${report.mineMeta.level} ${esc(report.mineMeta.ascendClassName || report.mineMeta.className)})
+            vs <strong>${esc(report.refMeta.name)}</strong> (Lv${report.refMeta.level} ${esc(report.refMeta.ascendClassName || report.refMeta.className)})
+            &middot; Tree: ${report.treeDiff.sharedCount} shared,
+            <span class="text-pos">+${report.treeDiff.onlyInMine.length} yours</span>,
+            <span class="text-neg">+${report.treeDiff.onlyInRef.length} theirs</span>
+          </p>
+        </article>
+
+        <div class="compare-grid">
+          <article class="card">
+            <h3>Vitals Comparison</h3>
+            <div class="table-wrap" style="max-height:420px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Stat</th><th class="num">Mine</th><th class="num">Reference</th><th class="num">&Delta; %</th></tr></thead>
+                <tbody>
+                  ${report.vitalsDiff
+                    .map(
+                      (row) => `
+                    <tr>
+                      <td>${esc(row.label)}</td>
+                      <td class="num tabular">${fmtVal(row.mine, row.fmt)}</td>
+                      <td class="num tabular muted">${fmtVal(row.reference, row.fmt)}</td>
+                      <td class="num tabular ${deltaClass(row.diff)}">${fmtSignedPct(row.pct)}</td>
+                    </tr>
+                  `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <h3>Gear Differences</h3>
+            <div class="table-wrap" style="max-height:420px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Slot</th><th>Mine</th><th>Reference</th><th>Test</th></tr></thead>
+                <tbody>
+                  ${report.gearDiff
+                    .filter((g) => !g.same)
+                    .map(
+                      (g, idx) => `
+                    <tr>
+                      <td><strong>${esc(g.slotName)}</strong></td>
+                      <td class="rarity-${esc(g.mineRarity.toLowerCase())}">${esc(g.mineName)}</td>
+                      <td class="rarity-${esc(g.refRarity.toLowerCase())}">${esc(g.refName)}</td>
+                      <td>
+                        ${
+                          g.refRaw
+                            ? `<button type="button" class="btn btn-xs btn-primary btn-cmp-test-item" data-idx="${idx}">Test Their Item</button>`
+                            : `<span class="muted">—</span>`
+                        }
+                      </td>
+                    </tr>
+                  `
+                    )
+                    .join("")}
+                </tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+
+        <details class="card" style="margin-top:14px;">
+          <summary style="cursor:pointer;font-weight:600;">Skills &amp; Config Differences (${report.skillsDiff.onlyInMine.length + report.skillsDiff.onlyInRef.length} gems, ${report.configDiff.length} config toggles)</summary>
+          <div class="compare-grid" style="margin-top:10px;">
+            <div>
+              <h4>Gems Only in Yours</h4>
+              <p class="small-label">${report.skillsDiff.onlyInMine.length ? report.skillsDiff.onlyInMine.map(esc).join(", ") : `<span class="muted">None</span>`}</p>
+              <h4 style="margin-top:8px;">Gems Only in Reference</h4>
+              <p class="small-label">${report.skillsDiff.onlyInRef.length ? report.skillsDiff.onlyInRef.map(esc).join(", ") : `<span class="muted">None</span>`}</p>
+            </div>
+            <div>
+              <h4>Config Differences</h4>
+              ${
+                report.configDiff.length === 0
+                  ? `<p class="small-label muted">No config differences detected.</p>`
+                  : `<ul class="mod-list">${report.configDiff.slice(0, 20).map((c) => `<li><code>${esc(c.key)}</code>: <strong>${esc(c.mine)}</strong> vs ${esc(c.reference)}</li>`).join("")}</ul>`
+              }
+            </div>
+          </div>
+        </details>
+      `
+    }
+  `;
+}
+
+export function bindCompareView(ctx: CompareViewCtx): void {
+  document.getElementById("cmp-source")?.addEventListener("change", (e) => {
+    cmpState.source = (e.target as HTMLSelectElement).value as any;
+    ctx.rerender();
+  });
+  document.getElementById("cmp-golden")?.addEventListener("change", (e) => {
+    cmpState.selectedGolden = (e.target as HTMLSelectElement).value;
+  });
+  document.getElementById("cmp-lib")?.addEventListener("change", (e) => {
+    cmpState.selectedLib = (e.target as HTMLSelectElement).value;
+  });
+  document.getElementById("cmp-loadout")?.addEventListener("change", (e) => {
+    cmpState.selectedLoadout = (e.target as HTMLSelectElement).value;
+  });
+  document.getElementById("cmp-text")?.addEventListener("input", (e) => {
+    cmpState.textInput = (e.target as HTMLInputElement).value;
+  });
+
+  document.getElementById("btn-cmp-load")?.addEventListener("click", async () => {
+    let val = "";
+    if (cmpState.source === "golden") val = (document.getElementById("cmp-golden") as HTMLSelectElement)?.value || cmpState.selectedGolden;
+    else if (cmpState.source === "library") val = (document.getElementById("cmp-lib") as HTMLSelectElement)?.value || cmpState.selectedLib;
+    else if (cmpState.source === "loadout") val = (document.getElementById("cmp-loadout") as HTMLSelectElement)?.value || cmpState.selectedLoadout || "Default";
+    else val = (document.getElementById("cmp-text") as HTMLInputElement)?.value.trim() || cmpState.textInput;
+    if (!val) {
+      cmpState.error = "Choose or paste a reference build first.";
+      ctx.rerender();
+      return;
+    }
+    cmpState.loading = true;
+    cmpState.error = "";
+    ctx.rerender();
+    try {
+      const rep = await api.compareLoad(cmpState.source, val);
+      ctx.onReport(rep);
+      ctx.showToast(`Loaded comparison: ${rep.refMeta.name}`);
+    } catch (e) {
+      cmpState.error = (e as Error).message;
+    } finally {
+      cmpState.loading = false;
+      ctx.rerender();
+    }
+  });
+
+  document.getElementById("btn-cmp-clear")?.addEventListener("click", async () => {
+    await api.compareClear().catch(() => {});
+    ctx.onReport(null);
+    ctx.rerender();
+  });
+
+  document.getElementById("btn-cmp-tree-diff")?.addEventListener("click", () => {
+    if (!ctx.report) return;
+    ctx.onShowTreeDiff(ctx.report.treeDiff.onlyInMine, ctx.report.treeDiff.onlyInRef);
+  });
+
+  document.querySelectorAll<HTMLButtonElement>(".btn-cmp-test-item").forEach((el) => {
+    el.addEventListener("click", () => {
+      const diffs = ctx.report?.gearDiff.filter((g) => !g.same) || [];
+      const row = diffs[Number(el.dataset.idx)];
+      if (row && row.refRaw) {
+        ctx.onTestTheirItem(row.slotName, row.refRaw);
+      }
+    });
+  });
+}

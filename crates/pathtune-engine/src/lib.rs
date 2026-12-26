@@ -2,6 +2,7 @@ pub mod ask;
 pub mod builds;
 pub mod cache;
 pub mod clipboard;
+pub mod compare;
 pub mod import_url;
 pub mod oauth;
 pub mod share_code;
@@ -16,7 +17,8 @@ pub use builds::{
 };
 pub use cache::{CacheStats, CalcCache};
 pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher};
-pub use import_url::{fetch_share_code, resolve_build_url};
+pub use compare::{build_compare_report, CompareManager};
+pub use import_url::{fetch_share_code, resolve_build_url, upload_to_pobbin};
 pub use oauth::{
     build_authorization_request, build_pkce_challenge, AuthorizationRequest, PkceChallenge,
     POE_OAUTH_AUTHORIZE_URL, POE_OAUTH_SCOPES,
@@ -181,5 +183,141 @@ Implicits: 1
         delete_build_from(&pt_dir, &dup.rel_path).expect("delete dup");
 
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_undo_cleared_on_build_switch() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+        sup.set_character(serde_json::json!({ "level": 92 })).expect("mutate level");
+        assert!(sup.health().unwrap().can_undo, "expected can_undo after mutation");
+        sup.load_golden("stormweaver_spark").expect("switch build");
+        let h = sup.health().unwrap();
+        assert!(!h.can_undo && !h.can_redo, "undo/redo stacks must clear when loading a different build");
+    }
+
+    #[test]
+    fn test_manage_sets_and_skill_gem_picker() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+
+        let snap = sup
+            .manage_sets(serde_json::json!({ "op": "new_loadout", "name": "Endgame" }))
+            .expect("new_loadout");
+        let loadouts = snap["sets"]["loadouts"].as_array().expect("loadouts array");
+        assert!(
+            loadouts.iter().any(|l| l["name"].as_str() == Some("Endgame")),
+            "Endgame loadout missing: {:?}",
+            loadouts
+        );
+        // Switch back to Default so group 1 exists for gem ranking test
+        sup.set_loadout(serde_json::json!({ "name": "Default" })).expect("switch back to Default");
+
+        let ranked = sup
+            .list_gems_ranked(serde_json::json!({ "groupIndex": 1, "mode": "support", "limit": 10 }))
+            .expect("list_gems_ranked");
+        assert!(ranked["totalCompatible"].as_u64().unwrap_or(0) > 50);
+        assert!(!ranked["gems"].as_array().unwrap().is_empty());
+
+        let snap2 = sup
+            .skill_action(serde_json::json!({ "op": "create_group", "label": "Test Group", "includeInFullDPS": true }))
+            .expect("create_group");
+        let gi = snap2["skills"]["groups"].as_array().unwrap().len();
+        let snap3 = sup
+            .skill_action(serde_json::json!({ "op": "add_gem", "groupIndex": gi, "gemName": "Ice Strike" }))
+            .expect("add_gem");
+        assert_eq!(snap3["skills"]["groups"][gi - 1]["gems"].as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_uniques_crafter_and_bench() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+
+        let uniq = sup
+            .search_uniques_ranked(serde_json::json!({ "slotName": "Ring 1", "search": "", "limit": 5 }))
+            .expect("search_uniques_ranked");
+        assert!(!uniq["uniques"].as_array().unwrap().is_empty());
+
+        let cat = sup
+            .crafter_catalog(serde_json::json!({ "slotName": "Amulet" }))
+            .expect("crafter_catalog");
+        assert!(!cat["bases"].as_array().unwrap().is_empty());
+        assert!(!cat["anoints"].as_array().unwrap().is_empty());
+
+        let preview = sup
+            .crafter_build_item(serde_json::json!({
+                "action": "preview",
+                "slotName": "Amulet",
+                "baseName": "Crimson Amulet",
+                "name": "Test Amulet",
+                "prefixes": ["+80 to maximum Life"],
+                "suffixes": ["+40% to Lightning Resistance"],
+            }))
+            .expect("craft preview");
+        assert!(preview["deltas"]["ehpPct"].is_number());
+
+        let benched = sup
+            .crafter_build_item(serde_json::json!({
+                "action": "bench",
+                "slotName": "Amulet",
+                "baseName": "Crimson Amulet",
+                "name": "Bench Test Amulet",
+                "prefixes": ["+70 to maximum Life"],
+            }))
+            .expect("craft bench");
+        let bench_items = benched["snapshot"]["benchItems"].as_array().unwrap();
+        let added = bench_items
+            .iter()
+            .find(|i| i["name"].as_str().unwrap_or("").contains("Bench Test Amulet"))
+            .expect("benched item should appear in benchItems");
+        let item_id = added["id"].as_u64().unwrap();
+        let after_del = sup
+            .item_bench_action(serde_json::json!({ "op": "delete_item", "itemId": item_id }))
+            .expect("delete bench item");
+        assert!(!after_del["benchItems"].as_array().unwrap().iter().any(|i| i["id"].as_u64() == Some(item_id)));
+    }
+
+    #[test]
+    fn test_compare_calcs_trade_party() {
+        let root = repo_root();
+        let sup = EngineSupervisor::discover(&root).expect("main worker");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+
+        let cmp = CompareManager::new(root);
+        let report = cmp
+            .load_reference(&sup, "golden", "deadeye_la", None)
+            .expect("compare load");
+        assert!(!report["summary"].as_array().unwrap().is_empty());
+        assert!(!report["vitalsDiff"].as_array().unwrap().is_empty());
+        assert!(
+            !report["treeDiff"]["onlyInMine"].as_array().unwrap().is_empty()
+                || !report["treeDiff"]["onlyInRef"].as_array().unwrap().is_empty()
+        );
+
+        let overview = sup.get_calcs_overview().expect("calcs overview");
+        assert_eq!(overview["sections"].as_array().unwrap().len(), 5);
+        let bd = sup.get_stat_breakdown("Life").expect("breakdown Life");
+        assert!(!bd["sources"]["base"].as_array().unwrap().is_empty());
+
+        let trade = sup
+            .trade_generate_query(serde_json::json!({ "slotName": "Ring 1", "mode": "balanced" }))
+            .expect("trade query");
+        assert!(trade["url"].as_str().unwrap().starts_with("https://www.pathofexile.com/trade2/search/poe2/"));
+
+        let mods = sup.config_search_mods("lightning resistance").expect("search mods");
+        assert!(!mods["mods"].as_array().unwrap().is_empty());
+
+        let p0 = sup.party_action(serde_json::json!({ "op": "get" })).expect("party get");
+        assert!(p0.is_object());
+        sup.party_action(serde_json::json!({ "op": "set", "enemyCond": "Condition:Blinded" }))
+            .expect("party set");
+        let p_clr = sup.party_action(serde_json::json!({ "op": "clear" })).expect("party clear");
+        assert_eq!(p_clr["party"]["enemyCond"].as_str(), Some(""));
+
+        assert_eq!(
+            resolve_build_url("https://maxroll.gg/poe2/pob/abc123"),
+            Some(("https://maxroll.gg/poe2/api/pob/abc123".into(), "maxroll.gg"))
+        );
     }
 }

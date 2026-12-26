@@ -331,7 +331,11 @@ impl EngineSupervisor {
     }
 
     fn call_worker(&self, cmd: &str, params: Value, mutates: bool) -> Result<(Value, f64), EngineError> {
-        self.call_worker_inner(cmd, params, mutates, mutates)
+        self.call_worker_inner(cmd, params, mutates, mutates, false)
+    }
+
+    fn call_worker_load(&self, cmd: &str, params: Value) -> Result<(Value, f64), EngineError> {
+        self.call_worker_inner(cmd, params, true, false, true)
     }
 
     fn call_worker_inner(
@@ -340,9 +344,10 @@ impl EngineSupervisor {
         params: Value,
         mutates: bool,
         record_undo: bool,
+        clear_history: bool,
     ) -> Result<(Value, f64), EngineError> {
         let mut st = self.state.lock().unwrap();
-        let prev_xml = if mutates && record_undo {
+        let prev_xml = if mutates && record_undo && !clear_history {
             st.active_xml.clone()
         } else {
             None
@@ -404,7 +409,10 @@ impl EngineSupervisor {
                                 }
                             }
                         }
-                        if record_undo {
+                        if clear_history {
+                            st.undo_stack.clear();
+                            st.redo_stack.clear();
+                        } else if record_undo {
                             if let Some(prev) = prev_xml {
                                 if st.active_xml.as_ref() != Some(&prev) {
                                     if st.undo_stack.len() >= 40 {
@@ -472,7 +480,7 @@ impl EngineSupervisor {
     }
 
     pub fn load_xml(&self, xml: &str, name: &str) -> Result<Value, EngineError> {
-        let (snap, _) = self.call_worker("load_xml", json!({ "xml": xml, "name": name }), true)?;
+        let (snap, _) = self.call_worker_load("load_xml", json!({ "xml": xml, "name": name }))?;
         Ok(snap)
     }
 
@@ -495,10 +503,9 @@ impl EngineSupervisor {
     }
 
     pub fn load_character_json(&self, json_text: &str, name: &str) -> Result<Value, EngineError> {
-        let (snap, _) = self.call_worker(
+        let (snap, _) = self.call_worker_load(
             "load_json",
             json!({ "json": json_text, "name": name }),
-            true,
         )?;
         Ok(snap)
     }
@@ -723,10 +730,9 @@ impl EngineSupervisor {
     }
 
     pub fn new_blank_build(&self, class_id: u32, name: &str) -> Result<Value, EngineError> {
-        let (snap, _) = self.call_worker(
+        let (snap, _) = self.call_worker_load(
             "new_blank_build",
             json!({ "classId": class_id, "name": name }),
-            true,
         )?;
         Ok(snap)
     }
@@ -739,6 +745,106 @@ impl EngineSupervisor {
     pub fn set_loadout(&self, params: Value) -> Result<Value, EngineError> {
         let (snap, _) = self.call_worker("set_loadout", params, true)?;
         Ok(snap)
+    }
+
+    pub fn manage_sets(&self, params: Value) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("manage_sets", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn item_bench_action(&self, params: Value) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("item_bench_action", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn list_gems_ranked(&self, params: Value) -> Result<Value, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, "gems_ranked", &params.to_string());
+        if let Some((data, _)) = self.cache.get(&key) {
+            return Ok(data);
+        }
+        let (data, _) = self.call_worker("list_gems_ranked", params, false)?;
+        self.cache.insert(key, data.clone());
+        Ok(data)
+    }
+
+    pub fn search_uniques_ranked(&self, params: Value) -> Result<Value, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, "uniques_ranked", &params.to_string());
+        if let Some((data, _)) = self.cache.get(&key) {
+            return Ok(data);
+        }
+        let (data, _) = self.call_worker("search_uniques_ranked", params, false)?;
+        self.cache.insert(key, data.clone());
+        Ok(data)
+    }
+
+    pub fn crafter_catalog(&self, params: Value) -> Result<Value, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, "crafter_cat", &params.to_string());
+        if let Some((data, _)) = self.cache.get(&key) {
+            return Ok(data);
+        }
+        let (data, _) = self.call_worker("crafter_catalog", params, false)?;
+        self.cache.insert(key, data.clone());
+        Ok(data)
+    }
+
+    pub fn crafter_build_item(&self, params: Value) -> Result<Value, EngineError> {
+        let action = params.get("action").and_then(|v| v.as_str()).unwrap_or("preview");
+        let mutates = action != "preview";
+        let (data, _) = self.call_worker("crafter_build_item", params, mutates)?;
+        Ok(data)
+    }
+
+    pub fn get_calcs_overview(&self) -> Result<Value, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, "calcs_overview", "all");
+        if let Some((data, _)) = self.cache.get(&key) {
+            return Ok(data);
+        }
+        let (data, _) = self.call_worker("get_calcs_overview", json!({}), false)?;
+        self.cache.insert(key, data.clone());
+        Ok(data)
+    }
+
+    pub fn get_stat_breakdown(&self, stat: &str) -> Result<Value, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, "calcs_bd", stat);
+        if let Some((data, _)) = self.cache.get(&key) {
+            return Ok(data);
+        }
+        let (data, _) = self.call_worker("get_stat_breakdown", json!({ "stat": stat }), false)?;
+        self.cache.insert(key, data.clone());
+        Ok(data)
+    }
+
+    pub fn trade_generate_query(&self, params: Value) -> Result<Value, EngineError> {
+        let (data, _) = self.call_worker("trade_generate_query", params, false)?;
+        Ok(data)
+    }
+
+    pub fn trade_buy_similar(&self, params: Value) -> Result<Value, EngineError> {
+        let (data, _) = self.call_worker("trade_buy_similar", params, false)?;
+        Ok(data)
+    }
+
+    pub fn config_search_mods(&self, query: &str) -> Result<Value, EngineError> {
+        let (data, _) = self.call_worker("config_search_mods", json!({ "query": query }), false)?;
+        Ok(data)
+    }
+
+    pub fn party_action(&self, params: Value) -> Result<Value, EngineError> {
+        let op = params.get("op").and_then(|v| v.as_str()).unwrap_or("get");
+        let mutates = op != "get";
+        let (data, _) = self.call_worker("party_action", params, mutates)?;
+        Ok(data)
+    }
+
+    pub fn share_pobbin(&self) -> Result<Value, EngineError> {
+        let (code, bytes) = self.export_share_code()?;
+        let url = crate::import_url::upload_to_pobbin(&code)?;
+        Ok(json!({ "url": url, "bytes": bytes }))
     }
 
     pub fn undo(&self) -> Result<Value, EngineError> {
@@ -756,6 +862,7 @@ impl EngineSupervisor {
             "load_xml",
             json!({ "xml": target.0, "name": target.1 }),
             true,
+            false,
             false,
         )?;
         Ok(snap)
@@ -776,6 +883,7 @@ impl EngineSupervisor {
             "load_xml",
             json!({ "xml": target.0, "name": target.1 }),
             true,
+            false,
             false,
         )?;
         Ok(snap)

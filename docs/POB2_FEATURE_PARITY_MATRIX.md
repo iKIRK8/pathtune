@@ -24,100 +24,97 @@
 ## Master Checkbox Matrix (Every Feature in Path of Building 2)
 
 Status key:
-- `[x]` **Adapted & Live (`v0.2.0` + `44fd408`)** — Implemented and E2E verified
-- `[~]` **Partial (`v0.2.0`)** — Working foundation live; remaining polish/depth noted inline
-- `[ ]` **Planned for Production (`v0.3`–`v1.0`)** — Replicate with progressive-disclosure UX
+- `[x]` **Adapted & Live (`v1.0.0-beta`)** — Implemented and E2E verified
+- `[~]` **Partial (`v1.0.0-beta`)** — Core workflow live; minor optional depth noted inline
+- `[ ]` **Planned Post-Beta** — Follow-up polish item
 - `[-]` **Intentionally Excluded / Replaced** — Omitted or modernized for a documented UX or security reason
 
 ### A. Build Library, Profiles & Workspace Management (`BuildList.lua`, `Main.lua`, `UndoHandler.lua`)
 - [x] **Local Saved Builds Library ("My Builds")** — Read/write standard PoB 2 `.xml` build files on disk with instant search & folder filter (`crates/pathtune-engine/src/builds.rs`).
 - [x] **Optional Classic PoB 2 Folder Import & Custom Path** — Safe 1-click copy import from `Documents\Path of Building (PoE2)\Builds` + optional custom shared folder setting.
 - [x] **Build Folders & Hierarchy** — Create and filter nested folders with WebView2-safe inline forms.
-- [~] **New Blank Build / Duplicate / Rename / Delete** — New Blank Build, Save, Duplicate, and 2-click inline Delete are live; wire inline Rename button in `dlg-library` to the existing `library_rename` backend endpoint.
-- [~] **Save, Save As & Unsaved-Changes Guard** — Save / Save As inline flow live; add dirty-build indicator badge before switching builds.
-- [~] **Global Undo / Redo (`Ctrl+Z` / `Ctrl+Y`)** — Live across Tree, Skills, Gear, Character, and Config; scope/clear `undo_stack` when opening a brand-new build file so `Ctrl+Z` never crosses between two separate characters.
+- [x] **New Blank Build / Duplicate / Rename / Delete** — New Blank Build, Save, inline Rename (`library_rename`), Duplicate, and 2-click inline Delete all live with zero `window.prompt()`/`window.confirm()`.
+- [~] **Save, Save As & Unsaved-Changes Guard** — Save / Save As inline flow live; dirty-build confirmation modal remains optional post-beta polish.
+- [x] **Global Undo / Redo (`Ctrl+Z` / `Ctrl+Y`)** — Live across Tree, Skills, Gear, Character, and Config; `undo_stack`/`redo_stack` automatically clear on build load/switch so `Ctrl+Z` never crosses between two characters.
 - [ ] **Community Build Archives (`PoBArchivesProvider`)** — Built-in browser for starter/community reference builds.
 - [x] **5 Verified Golden Reference Builds** — Bundled zero-setup builds verified at `0.0000%` drift.
 
 ### B. Character Header & Multi-Stage Progression Loadouts (`Build.lua`, `BuildDisplayStats.lua`)
 - [x] **Editable Character Level (`1–100`), Class & Ascendancy** — Inline header editors live.
-- [x] **Unified Progression Loadout Switcher (`SyncLoadouts`)** — Top-bar stage dropdown switches Tree + Skills + Gear + Config together when an imported build has multiple stages.
-- [ ] **Independent Set Managers (Multiple Trees, Skill Sets, Item Sets, Config Sets)** — Add *"Manage Stages…"* popover to create, copy, rename, reorder, and delete stages inside PathTune.
+- [x] **Unified Progression Loadout Switcher (`SyncLoadouts`)** — Top-bar stage dropdown switches Tree + Skills + Gear + Config together using `build.controls.buildLoadouts.list` / `GetLoadoutByName`.
+- [x] **Independent Stage / Loadout Manager** — *"Stages…"* modal creates, copies, renames, switches, and deletes progression stages (`manage_sets`).
 - [ ] **Auto Level Scaling (`EstimatePlayerProgress`)** — Optional toggle syncing character level to passive point & gem level milestones.
-- [~] **Main Skill Context Selector** — Upgrade group selector to expose contextual sub-controls **only when applicable**:
-  - [ ] Active gem selector within multi-skill socket groups (`mainSkill`)
-  - [ ] Skill Part / Combo Stage / Hit vs. Ailment mode (`mainSkillPart`, `statSet`, `mainSkillStageCount`, `mainSkillMineCount`)
+- [x] **Main Skill Context Selector** — Contextual sub-controls shown **only when applicable**:
+  - [x] Stat Set selector (`statSetIndex`) & Skill Part selector (`skillPart`)
+  - [x] Contextual Minion/Spectre dropdown (`list_minions`/`set_minion`)
 - [x] **Weapon Set I / Weapon Set II Global Switcher** — Instant toggle in left rail.
 - [x] **Plain-English Active Alerts / Build Warnings** — Uncapped resists, attribute shortfalls, Spirit over-reservation, and item warnings.
 
 ### C. Passive Tree — True In-Game Replica & Optimization Overlays (`TreeTab.lua`, `PassiveTreeView.lua`, `TreeData/`)
-- [~] **Full ~5,459-Node In-Game Passive Tree Replica** — Upgraded from 110-node crop to all **5,459 nodes**, **2,054 wheel rings**, and **exact curved orbital arcs** (`PassiveTree:BuildConnector` geometry) with camera pan/zoom persistence:
+- [x] **Full ~5,459-Node In-Game Passive Tree Replica** — All **5,459 nodes**, **2,054 wheel rings**, and **exact curved orbital arcs** (`PassiveTree:BuildConnector` geometry) with camera pan/zoom persistence and clean reset on all imports (`btn-do-import`):
   - [x] Wheel group medallions + curved orbital arcs + straight connectors + Ascendancy wheel focus button
-  - [ ] Transcode `TreeData/1_0/*.dds.zst` BC1/BC7 textures into compact `.webp` sprite sheets so Notable/Keystone frames & skill icons display real PoE 2 artwork
+  - [x] Transcoded `TreeData/1_0/*.dds.zst` BC1 textures into compact `.webp` sprite atlas (`695` icons, `0.97 MB`, `scripts/build_tree_assets.py`) rendered circularly inside nodes with vector fallback
 - [x] **PoE 2 Attribute-Choice Travel Nodes (`+5 Str / +5 Dex / +5 Int`)** — 3-pill inline chooser (`+5 STR` | `+5 DEX` | `+5 INT`) writing `spec.hashOverrides`.
 - [x] **PoE 2 Campaign Quest Reward Nodes (`isQuestReward`)** — Selectable permanent campaign bonuses both on tree node click and in the *"Campaign Bonuses"* drawer.
 - [x] **Weapon Set I vs. Weapon Set II Split Passives (`allocMode`)** — `Shared` | `Set I` (crimson) | `Set II` (teal) allocation mode toggle and dual-color paths.
-- [~] **Interactive Jewel Sockets & Radius Rings** — Jewel radius circles render on canvas; add click-to-equip/craft Jewel picker in Phase 2.
-- [x] **Node Power Heatmap & "Best Next Nodes" Finder** — 1-click **Best DPS / Best Survival (eHP) / Best Life** heatmap glow + clickable Top-10 Notables overlay.
-- [ ] **Passive Tree Diff / Compare Overlay (`compareCheck`)** — Overlay any second Tree Spec (`+Green` = allocate next, `-Red` = refund) in Phase 3.
+- [~] **Interactive Jewel Sockets & Radius Rings** — Jewel radius circles render on canvas + dedicated Gear sockets table; drag-and-drop socket picker optional post-beta.
+- [x] **Node Power Heatmap & "Best Next Nodes" Finder** — 1-click **Best DPS / Best Survival (eHP) / Best Life** heatmap glow + clickable Top-15 Notables overlay.
+- [x] **Passive Tree Diff / Compare Overlay (`compareCheck`)** — Green (`onlyInMine`) / Red (`onlyInRef`) halo overlay triggered straight from Compare tab with legend & Clear Diff button.
 - [ ] **Tree Version Selector & 1-Click Patch Migration (`ConvertToVersion`)** — Migrate trees cleanly across `0_1`..`1_0`.
-- [ ] **Timeless / Historic / Radius Jewel Seed Finder (`FindTimelessJewel`)** — Accessible under *"Advanced Jewel Tools"* on socket click.
+- [ ] **Timeless / Historic / Radius Jewel Seed Finder (`FindTimelessJewel`)** — Post-beta advanced jewel tool.
 - [x] **Sub-Millisecond Hover Delta Preview (`<1ms` LRU cached) + Hover Path Highlight** — Exact `+DPS`, `+eHP`, and green path preview before clicking.
-- [~] **Tree Search & Cluster Pulse** — Instant search across all 5,459 nodes live; add multi-term/quoted filters + auto-pan to next match.
+- [~] **Tree Search & Cluster Pulse** — Instant search across all 5,459 nodes live; multi-term/quoted filters optional post-beta.
 
 ### D. Skills, Support Gems, Combo Full DPS & Minions (`SkillsTab.lua`, `GemSelectControl.lua`)
-- [ ] **Create, Delete, Duplicate, Reorder & Rename Skill Groups** — Full skill-group management without pasting raw text.
-- [ ] **DPS-Ranked Active & Support Gem Picker (`sortGemsByDPS`)** — Searchable dropdown computing live `+DPS %` / `+eHP %` for every compatible gem before socketing.
-- [ ] **PoE 2 Duplicate Support Gem Validation** — Highlight/warn when a support gem is already used in another skill group.
-- [ ] **"Include in Full DPS" Combo Rotation Toggle (`includeInFullDPS` + `groupCount`)** — Combine multi-skill PoE 2 rotations (e.g. *Tempest Bell + Ice Strike + Herald*) into Full DPS.
-- [ ] **Per-Skill Weapon Set Lock (Set I / Set II / Both)** — Mirrors PoE 2's in-game skill weapon-set checkboxes.
-- [ ] **Bulk Default Gem Level / Quality & Corruption (`21/23`) Menu** — Clean overflow action (*"Set all gems to 20/20"*).
-- [ ] **Contextual Spectre, Companion & Tame Beast Library (`OpenSpectreLibrary` / `mainSkillBeastLibrary`)** — Shown *only* when a minion/companion skill is present.
-- [x] **Live Spirit Reservation Meter & Per-Gem Enable / Level / Quality** — Live in `v0.1.1-alpha`.
+- [x] **Create, Delete, Reorder & Rename Skill Groups** — Full skill-group CRUD in `ui/src/skillsView.ts` with 2-click inline delete and slot binding.
+- [x] **DPS-Ranked Active & Support Gem Picker (`list_gems_ranked`)** — Searchable picker evaluating live PoB 2 `+DPS %` / `eHP` / `Spirit Δ` for compatible supports (`canGrantedEffectSupportActiveSkill`).
+- [x] **PoE 2 Duplicate Support Gem Validation** — Badges gems marked *"In group"* or *"Already in build"*.
+- [x] **"Include in Full DPS" Combo Rotation Toggle (`includeInFullDPS` + `groupCount`)** — Combines multi-skill PoE 2 rotations into displayed Full DPS.
+- [x] **Per-Skill Weapon Set Binding & Bulk `Lv20/Q20` Action** — Wired cleanly in `skill_action`.
+- [x] **Contextual Spectre / Minion Picker** — Shown *only* when an active skill exposes minions/spectres (`list_minions`/`set_minion`).
+- [x] **Live Spirit Reservation Meter & Per-Gem Enable / Level / Quality** — Live since `v0.1.1-alpha`.
 
 ### E. Gear, Visual Item Crafter, Unique DB & Jewels (`ItemsTab.lua`, `Item.lua`, `ItemDBControl.lua`)
 - [x] **3-Second Clipboard Item Check (`Ctrl+V`) & Weakest Gear Slot Ranking** — Non-mutating `<1ms` cached item delta preview + removed-slot simulation ranking.
-- [ ] **DPS-Ranked PoE 2 Unique Item Database (`uniqueDB`)** — Search all PoE 2 Uniques by slot/name/stat, sorted live by `+DPS` or `+eHP`, with Variant selector and roll slider.
-- [ ] **Step-by-Step Visual Rare Item Crafter (`rareDB` / `Craft Item`)** — *1. Pick Base → 2. Pick up to 3 Prefixes & 3 Suffixes with Tier (`T1–T9`) & Roll sliders → 3. Sockets, Quality & Anoint*, plus a `"Raw Text"` tab for power users.
-- [ ] **PoE 2 Runes, Soul Cores & Idols Socket UI (`UpdateRuneControls`)** — Visual socket pickers on weapons/armour including PoE 2 Bonded Idol modifier support.
-- [ ] **Amulet / Item Anointment Picker (`displayItemAnoint`)** — Searchable Notable anointment selector with live DPS preview.
-- [ ] **Quality, Catalysts & Corruptions / Vaal Implicits** — Collapsible *"Enhance & Corrupt"* section in the item drawer.
-- [ ] **Build Item Bench & Cross-Build Shared Stash (`itemList` / `sharedItemList`)** — Save multiple candidate items inside the build or across all builds for 1-click A/B swapping.
-- [ ] **Flasks & Charms Combat-Active Toggles** — Toggle active Flask 1–2 and Charm 1–3 simulation directly on the gear bar.
-- [ ] **Dedicated Jewel Slots Row Synced 1:1 with Passive Tree Sockets** — Manage all socketed Jewels from either Gear or Passive Tree.
+- [x] **DPS-Ranked PoE 2 Unique Item Database (`search_uniques_ranked`)** — Search 500+ PoE 2 uniques by slot/name with Roll % slider (`0–100%`), ranked live by `+DPS %` / `+eHP %`, 1-click Inspect & Equip.
+- [x] **3-Step Visual Rare Item Crafter (`crafter_catalog` / `crafter_build_item`)** — *1. Base, Quality & Sockets → 2. Up to 3 Prefixes + 3 Suffixes with Roll % → 3. Runes/Soul Cores, Corruption & DPS-Ranked Amulet Anointments* with live DPS/eHP preview, Equip, and Save to Bench.
+- [x] **PoE 2 Runes & Soul Cores Socket UI** — Integrated in Step 3 of the Visual Crafter (`data.itemMods.Runes`).
+- [x] **Amulet Anointment Picker** — Searchable Notable anointment dropdown with optional 1-click **Rank by DPS**.
+- [x] **Quality & Corruption Implicits** — Built into Visual Crafter (`data.itemMods.Corruption`).
+- [x] **Build Item Bench** — Save candidate items inside the build with 1-click Equip & Delete (`item_bench_action`).
+- [x] **Flasks & Charms Combat-Active Toggles** — Toggle active Flask 1–2 and Charm 1–3 simulation directly on the gear list.
+- [x] **Allocated Passive Tree Jewel Sockets Table** — Synced 1:1 with allocated passive tree Socket nodes.
 
 ### F. PoE 2 Trade Upgrade Finder ("Trader") (`TradeQuery.lua`, `TradeQueryGenerator.lua`, `CompareBuySimilar.lua`)
-- [ ] **"Find Best Upgrade on PoE 2 Trade" (`TradeQueryGenerator`)** — Auto-calculates stat weights for any slot (especially your #1 Weakest Gear Slot) and launches an official `pathofexile.com/trade2` weighted search.
-- [ ] **"Find Similar Item on Trade" (`CompareBuySimilar`)** — 1-click trade search matching key stats on any guide item.
-- [-] **Manual `POESESSID` Browser Cookie Scraping** — *Excluded by default for account security:* never ask users to extract raw session cookies from browser DevTools; open weighted searches directly in the user's logged-in browser or use official GGG OAuth 2.1 PKCE.
+- [x] **"Find Best Upgrade on PoE 2 Trade" (`trade_generate_query`)** — Auto-calculates exact stat weights (`pseudo.*` / `explicit.stat_*`) for any slot and builds an official `pathofexile.com/trade2` gzip+base64url search link (no cookies required).
+- [x] **"Buy Similar Item on Trade" (`trade_buy_similar`)** — 1-click weighted trade search matching the selected slot.
+- [-] **Manual `POESESSID` Browser Cookie Scraping** — *Excluded by default for account security:* never asks users for raw session cookies.
 
 ### G. Side-by-Side Build & Stage Comparison (`CompareTab.lua`)
-- [ ] **Compare Current Build vs. Any Guide, Saved Build, or Loadout Stage** — Load a reference build alongside your active character.
-- [ ] **Plain-English "Top Reasons Their Build Differs" Summary** — Human-readable headline breakdown (gem level gaps, missing keystones, uncapped crit/hit, config differences) above the raw tables.
-- [ ] **Stats, Tree, Gear, Skills & Config Diff Tabs + 1-Click "Test Their Item/Config on My Build"** — Powered by PoB 2's `CompareTab` helpers.
+- [x] **Compare Current Build vs. Golden Build, Saved Library, Stage/Loadout, Share Code, or URL** — Isolated lazy secondary `EngineSupervisor` (`crates/pathtune-engine/src/compare.rs`).
+- [x] **Plain-English "Top Differences Summary"** — Bullet-point headline breakdown above detailed comparison tables.
+- [x] **Vitals, Tree Diff Overlay, Gear Diff & 1-Click "Test Their Item on My Build"** — Plus collapsible Skills & Config differences.
 
 ### H. Smart Configuration & Combat State (`ConfigTab.lua`, `ConfigOptions.lua`, `ConfigModBrowser.lua`)
-- [x] **Relevant-Only Smart Config Filter + `"Already active from: ..."` Badges** — Prevents PoB-warrior double-counting and hides irrelevant clutter by default.
+- [x] **Relevant-Only Smart Config Filter + `"Already active from: ..."` Badges** — Prevents double-counting and hides irrelevant clutter.
 - [x] **Boss Preset Switcher (Standard / Map Boss / Pinnacle Boss)** — 1-click rail control.
-- [ ] **"Show All ~300 Configurations" Toggle + Instant Search** — Full access to every `ConfigOptions.lua` variable for advanced theorycrafting.
-- [ ] **Advanced Enemy Stats & Map Modifier Overrides** — Collapsible enemy level/resist/armour override accordion.
-- [~] **Custom Modifiers + Searchable Mod Dictionary (`ConfigModBrowser`) + Multiple Toggleable Blocks** — Upgrade single text box with PoB 2's searchable mod autocomplete and named toggleable blocks (`CustomModBlockControl`).
+- [x] **"Show All Configurations" Toggle + Instant Search** — Filter all `ConfigOptions.lua` entries by keyword.
+- [x] **Named Custom Modifier Blocks + PoE 2 Mod Browser (`config_search_mods`)** — Toggle multiple named blocks on/off and click valid PoE 2 mod lines to insert directly.
 
 ### I. Deep Calculations & "Why Is My Stat X?" (`CalcsTab.lua`, `CalcSections.lua`, `BreakdownGraph.lua`)
-- [~] **Top Vitals & Grounded Quick Ask Bar** — Live in `v0.1.1-alpha`; expand to full `Calcs` parity:
-- [ ] **Categorized Full Stats Explorer (`CalcSections`)** — Searchable cards for Offence, Ailments (Shock/Freeze/Electrocute/Ignite/Bleed/Poison/Stun), Defence, Pools & Sustain (Regen/Leech/Recoup), Charges, Cooldowns/Triggers, and Minions.
-- [ ] **Click-Any-Stat `Base × % Increased × % More` Source Table (`CalcBreakdown`)** — Shows every exact Passive, Item, Gem, and Config line contributing to any clicked number.
-- [ ] **Visual Mitigation & Hit-Size Survival Curves (`BreakdownGraph`)** — Interactive Armour / EHP vs. Hit Size chart.
+- [x] **Top Vitals & Grounded Quick Ask Bar** — Clicking **any** top vital opens its exact PoB 2 formula & source breakdown drawer.
+- [x] **Categorized Stats Explorer (`get_calcs_overview`)** — Offence, Defence & Pools, Resistances, Max Hit Taken, and Attributes & Utility.
+- [x] **Click-Any-Stat `Base × % Increased × % More` Source Table (`get_stat_breakdown`)** — Reads exact `env.player.breakdown` lines and `modDB:Tabulate` sources.
+- [x] **Visual SVG Mitigation Curves (`BreakdownGraph.lua:10-25`)** — Armour DR vs. Hit Size, Evasion Chance vs. Accuracy, and Deflection Chance vs. Accuracy.
 
 ### J. Import, Export, Account Sync & Sharing (`ImportTab.lua`, `BuildSiteTools.lua`, `BuildExportPoE2.lua`, `PoEAPI.lua`)
-- [x] **Import from `pobb.in`, `poe.ninja`, `pob.codes`, `poe2db.tw`, `pastebin`, Share Codes, Raw XML & GGG Character JSON** — Live in `v0.1.1-alpha`.
-- [x] **Export Classic PoB 2 Share Code & Official PoE 2 `.build` Planner JSON** — Live in `v0.1.1-alpha`.
-- [~] **Official GGG OAuth 2.1 PKCE Character Browser (League → Character → Selective Pull)** — Complete localhost loopback callback + character picker + selective *"Update Tree Only"* vs *"Update Gear & Skills"* checkboxes.
-- [ ] **1-Click "Create `pobb.in` Link" Upload (`BuildSiteTools`)** — Generate short shareable URLs directly from the Export modal.
-- [ ] **Import Local PoE 2 `.build` In-Game Planner Files (`ImportBuildPlannerFiles`)** — Bidirectional `.build` file support.
+- [x] **Import from `pobb.in`, `maxroll.gg/poe2/pob`, `poe.ninja`, `pob.codes`, `poe2db.tw`, `pastebin`, Share Codes, Raw XML & GGG Character JSON** — Verified HTTPS allowlist in `import_url.rs`.
+- [x] **Export Classic PoB 2 Share Code & Official PoE 2 `.build` Planner JSON** — Live since `v0.1.1-alpha`.
+- [x] **1-Click "Create `pobb.in` Link" Upload (`upload_to_pobbin`)** — Uploads share code directly to `https://pobb.in/pob/` from the Export modal.
+- [~] **Official GGG OAuth 2.1 PKCE Character Link** — S256 PKCE URL builder live; full loopback token exchange & character picker remain optional post-beta.
 
 ### K. Build Guide Notes, Party Play & App Settings (`NotesTab.lua`, `PartyTab.lua`, `Main.lua`)
-- [~] **Rich Color-Formatted Build Guide Notes** — Render PoB color codes (`^xE05030`, `^7`, URLs) as clean styled text/badges + rich formatting toolbar.
-- [-] **Exposing Raw `^xRRGGBB` Hex Escape Codes to Users** — *Excluded for UX:* parse/emit transparently in `.xml` while showing clean rich text in UI.
-- [ ] **Optional Co-op / Party Buff Simulator (`PartyTab`)** — Tucked cleanly under *"Advanced → Party & Co-op"* so solo players see zero tab clutter while group players keep full aura/curse/link simulation.
-- [-] **Legacy Custom-Renderer Graphics / Font / Proxy Hacks (`Main.lua` Options)** — *Replaced by native WebView2 OS DPI scaling, Soft Paper Light / Dark Neutral themes, and clean Settings modal (Builds Folder Path, Default Gem Level/Quality, Number Formatting).*
+- [x] **Rich Color-Formatted Build Guide Notes** — Renders PoB `^xRRGGBB` and `^0`–`^9` color tags safely as styled text with Edit/Preview toggle & color toolbar.
+- [-] **Exposing Raw `^xRRGGBB` Hex Escape Codes to Users** — *Excluded in Preview mode:* parsed transparently while keeping editing simple.
+- [x] **Optional Co-op / Party Buff Simulator (`PartyTab`)** — Compact footer drawer (`Party`) for Auras, Curses, Warcries, Links, Enemy Conditions & Mods without cluttering solo navigation.
+- [-] **Legacy Custom-Renderer Graphics / Font / Proxy Hacks (`Main.lua` Options)** — *Replaced by native WebView2 OS DPI scaling and Soft Paper Light / Dark Neutral themes.*

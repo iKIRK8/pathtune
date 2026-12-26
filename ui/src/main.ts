@@ -1,22 +1,31 @@
 import { api } from "./api";
+import { bindCalcsView, loadStatBreakdown, renderBreakdownContent, renderCalcsView } from "./calcsView";
+import { bindCompareView, renderCompareView } from "./compareView";
+import { bindGearCrafterView, renderGearCrafterView } from "./gearCrafter";
+import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog } from "./notesParty";
+import { bindSkillsView, renderSkillsView } from "./skillsView";
 import { TreeCanvasController } from "./treeCanvas";
 import type {
   AskResponse,
   BuildSnapshot,
   CachedResponse,
+  CalcsOverview,
+  CompareReport,
+  CustomModBlock,
   Deltas,
-  GearSlot,
   GoldenBuildMeta,
   HealthStatus,
   ItemPreviewPayload,
   LibraryState,
+  PartyState,
+  StatBreakdown,
   TreeNode,
   TreePowerReport,
   TreePreviewPayload,
   TreeStaticPayload,
 } from "./types";
 
-type TabId = "overview" | "skills" | "gear" | "tree" | "config";
+type TabId = "overview" | "skills" | "gear" | "tree" | "config" | "calcs" | "compare";
 
 const SAMPLE_UPGRADE_RING = `Item Class: Rings
 Rarity: Rare
@@ -40,10 +49,16 @@ const state: {
   selectedSlot: string;
   askAnswer: AskResponse | null;
   showAllConfig: boolean;
+  configSearch: string;
+  configModQuery: string;
+  configModResults: Array<{ line: string; raw: string; source: string; affixType: string }>;
+  notesEditing: boolean;
+  partyState: PartyState | null;
   treeStatic: TreeStaticPayload | null;
   treeAllocMode: number;
   treeHeatmapStat: "off" | "CombinedDPS" | "TotalEHP" | "Life";
   treePowerReport: TreePowerReport | null;
+  treeCompareDiff: { onlyInMine: number[]; onlyInRef: number[] } | null;
   treePickerNode: TreeNode | null;
   showQuestDrawer: boolean;
   treeSearch: string;
@@ -51,6 +66,11 @@ const state: {
   treePreview: CachedResponse<TreePreviewPayload> | null;
   treeController: TreeCanvasController | null;
   treeCamera: { cx: number; cy: number; scale: number } | null;
+  calcsOverview: CalcsOverview | null;
+  calcsBreakdown: StatBreakdown | null;
+  calcsLoading: boolean;
+  drawerBreakdown: StatBreakdown | null;
+  compareReport: CompareReport | null;
   library: LibraryState | null;
   activeSavedPath: string | null;
   libSearch: string;
@@ -59,6 +79,9 @@ const state: {
   showLibSettings: boolean;
   libActionMode: "none" | "save" | "new" | "folder";
   libPendingDelete: string | null;
+  libPendingRename: string | null;
+  stageErr: string;
+  stageRenameTarget: string | null;
   itemCheckText: string;
   itemCheckSlot: string;
   itemPreview: CachedResponse<ItemPreviewPayload> | null;
@@ -69,6 +92,8 @@ const state: {
   oauthResult: import("./types").OAuthAuthorizationRequest | null;
   oauthErr: string;
   exportCodeText: string;
+  pobbinUrl: string;
+  pobbinLoading: boolean;
   plannerJsonText: string;
   toast: string;
   loading: boolean;
@@ -83,10 +108,16 @@ const state: {
   selectedSlot: "Weapon 1",
   askAnswer: null,
   showAllConfig: false,
+  configSearch: "",
+  configModQuery: "",
+  configModResults: [],
+  notesEditing: false,
+  partyState: null,
   treeStatic: null,
   treeAllocMode: 0,
   treeHeatmapStat: "off",
   treePowerReport: null,
+  treeCompareDiff: null,
   treePickerNode: null,
   showQuestDrawer: false,
   treeSearch: "",
@@ -94,6 +125,11 @@ const state: {
   treePreview: null,
   treeController: null,
   treeCamera: null,
+  calcsOverview: null,
+  calcsBreakdown: null,
+  calcsLoading: false,
+  drawerBreakdown: null,
+  compareReport: null,
   library: null,
   activeSavedPath: null,
   libSearch: "",
@@ -102,6 +138,9 @@ const state: {
   showLibSettings: false,
   libActionMode: "none",
   libPendingDelete: null,
+  libPendingRename: null,
+  stageErr: "",
+  stageRenameTarget: null,
   itemCheckText: "",
   itemCheckSlot: "",
   itemPreview: null,
@@ -112,6 +151,8 @@ const state: {
   oauthResult: null,
   oauthErr: "",
   exportCodeText: "",
+  pobbinUrl: "",
+  pobbinLoading: false,
   plannerJsonText: "",
   toast: "",
   loading: false,
@@ -128,6 +169,25 @@ async function ensureTreeStatic(version?: string): Promise<void> {
   } catch {
     // ignore transient static tree fetch failure
   }
+}
+
+async function resetBuildViewState(snap: BuildSnapshot, savedPath: string | null = null): Promise<void> {
+  state.snapshot = snap;
+  state.activeSavedPath = savedPath;
+  state.treePowerReport = null;
+  state.treeHeatmapStat = "off";
+  state.treeCompareDiff = null;
+  state.treePickerNode = null;
+  state.treeCamera = null;
+  state.calcsOverview = null;
+  state.calcsBreakdown = null;
+  state.drawerBreakdown = null;
+  state.exportCodeText = "";
+  state.pobbinUrl = "";
+  state.plannerJsonText = "";
+  state.askAnswer = null;
+  await ensureTreeStatic(snap.tree.treeVersion);
+  await refreshHealth();
 }
 
 async function refreshLibrary(): Promise<void> {
@@ -266,10 +326,6 @@ function warningCount(): number {
   return n;
 }
 
-function getSlot(slotName: string): GearSlot | undefined {
-  return state.snapshot?.gear.find((g) => g.slotName === slotName);
-}
-
 function render(): void {
   const app = document.getElementById("app");
   if (!app) return;
@@ -349,9 +405,11 @@ function render(): void {
         <ul>
           <li><button type="button" class="nav-btn" data-tab="overview" ${state.tab === "overview" ? 'aria-current="page"' : ""}><span>Overview</span>${wCount > 0 ? `<span class="badge badge-warn">${wCount}</span>` : ""}</button></li>
           <li><button type="button" class="nav-btn" data-tab="skills" ${state.tab === "skills" ? 'aria-current="page"' : ""}><span>Skills &amp; Spirit</span><span class="badge badge-neutral">${s.skills.groups.length}</span></button></li>
-          <li><button type="button" class="nav-btn" data-tab="gear" ${state.tab === "gear" ? 'aria-current="page"' : ""}><span>Gear</span>${resShortfalls > 0 ? `<span class="badge badge-caution">${resShortfalls}</span>` : ""}</button></li>
+          <li><button type="button" class="nav-btn" data-tab="gear" ${state.tab === "gear" ? 'aria-current="page"' : ""}><span>Gear &amp; Craft</span>${resShortfalls > 0 ? `<span class="badge badge-caution">${resShortfalls}</span>` : ""}</button></li>
           <li><button type="button" class="nav-btn" data-tab="tree" ${state.tab === "tree" ? 'aria-current="page"' : ""}><span>Passive Tree</span><span class="badge badge-neutral tabular">${s.meta.pointsUsed}</span></button></li>
           <li><button type="button" class="nav-btn" data-tab="config" ${state.tab === "config" ? 'aria-current="page"' : ""}><span>Smart Config</span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="calcs" ${state.tab === "calcs" ? 'aria-current="page"' : ""}><span>Calcs</span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="compare" ${state.tab === "compare" ? 'aria-current="page"' : ""}><span>Compare</span>${state.compareReport ? `<span class="badge badge-accent">1</span>` : ""}</button></li>
         </ul>
       </nav>
 
@@ -374,7 +432,10 @@ function render(): void {
 
       <div class="rail-footer">
         <button type="button" id="btn-check-item" class="btn btn-primary">Check Item (Ctrl+V)</button>
-        <button type="button" id="btn-inspect-math" class="btn btn-sm">Inspect Math</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
+          <button type="button" id="btn-open-party" class="btn btn-sm">Party${partyActiveCount(state.partyState) > 0 ? ` (${partyActiveCount(state.partyState)})` : ""}</button>
+          <button type="button" id="btn-inspect-math" class="btn btn-sm">Inspect Math</button>
+        </div>
       </div>
     </aside>
 
@@ -408,42 +469,39 @@ function render(): void {
               }
               <span>· Weapon Set ${s.meta.weaponSet === 2 ? "II" : "I"} · ${s.meta.pointsUsed} passives, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
             </div>
-            ${
-              (s.sets?.loadouts?.length || 0) > 1 || (s.sets?.treeSpecs?.length || 0) > 1
-                ? `<div class="loadout-bar">
-                    <span class="text-muted" style="font-size:11.5px;font-weight:600">Stage / Loadout:</span>
-                    ${
-                      (s.sets?.loadouts?.length || 0) > 1
-                        ? `<select id="loadout-select" class="char-select" aria-label="Progression Loadout">
-                            ${s.sets.loadouts
-                              .map((lo) => `<option value="${esc(lo.name)}" ${lo.active ? "selected" : ""}>${esc(lo.name)}</option>`)
-                              .join("")}
-                          </select>`
-                        : `<select id="spec-select" class="char-select" aria-label="Passive Tree Spec">
-                            ${s.sets.treeSpecs
-                              .map((sp) => `<option value="${sp.index}" ${sp.active ? "selected" : ""}>${esc(sp.title)}</option>`)
-                              .join("")}
-                          </select>`
-                    }
-                  </div>`
-                : ""
-            }
+            <div class="loadout-bar">
+              <span class="text-muted" style="font-size:11.5px;font-weight:600">Stage / Loadout:</span>
+              ${
+                (s.sets?.loadouts?.length || 0) >= 1
+                  ? `<select id="loadout-select" class="char-select" aria-label="Progression Loadout">
+                      ${s.sets.loadouts
+                        .map((lo) => `<option value="${esc(lo.name)}" ${lo.active ? "selected" : ""}>${esc(lo.name)}</option>`)
+                        .join("")}
+                    </select>`
+                  : `<select id="spec-select" class="char-select" aria-label="Passive Tree Spec">
+                      ${s.sets.treeSpecs
+                        .map((sp) => `<option value="${sp.index}" ${sp.active ? "selected" : ""}>${esc(sp.title)}</option>`)
+                        .join("")}
+                    </select>`
+              }
+              <button type="button" id="btn-manage-stages" class="btn btn-xs">Stages…</button>
+            </div>
           </div>
           ${state.loading ? `<span class="badge badge-neutral">Recalculating…</span>` : ""}
         </div>
 
         <div class="ledger" aria-label="Vital build metrics">
-          <div class="ledger-chunk">
+          <button type="button" class="ledger-chunk ledger-btn" data-bd-stat="CombinedDPS" title="Click for exact PoB 2 formula & source breakdown">
             <span class="ledger-label">Offence</span>
             <span class="ledger-value tabular" id="vital-dps">${fmtInt(dps)} <span class="ledger-label">DPS</span></span>
             <span class="ledger-sub tabular">Crit ${v.CritChance.toFixed(1)}% · ${v.Speed.toFixed(2)}/s · Hit ${v.HitChance.toFixed(0)}%</span>
-          </div>
-          <div class="ledger-chunk">
+          </button>
+          <button type="button" class="ledger-chunk ledger-btn" data-bd-stat="TotalEHP" title="Click for exact PoB 2 eHP breakdown">
             <span class="ledger-label">Survival</span>
             <span class="ledger-value tabular" id="vital-ehp">${fmtInt(v.TotalEHP)} <span class="ledger-label">eHP</span></span>
             <span class="ledger-sub tabular">Life ${fmtInt(v.Life)} · ES ${fmtInt(v.EnergyShield)}</span>
-          </div>
-          <div class="ledger-chunk">
+          </button>
+          <button type="button" class="ledger-chunk ledger-btn" data-bd-stat="LightningResist" title="Click for Resistance breakdown">
             <span class="ledger-label">Resistances</span>
             <div class="res-strip tabular" id="vital-res">
               <span class="res-item ${resClass(v.FireResist)}"><span class="res-tag">F</span>${Math.round(v.FireResist)}%</span>
@@ -452,12 +510,12 @@ function render(): void {
               <span class="res-item"><span class="res-tag">Ch</span>${Math.round(v.ChaosResist)}%</span>
             </div>
             <span class="ledger-sub">${resShortfalls > 0 ? `<span class="text-neg">${resShortfalls} elemental below 75%</span>` : `<span class="text-pos">Elemental capped</span>`}</span>
-          </div>
-          <div class="ledger-chunk">
+          </button>
+          <button type="button" class="ledger-chunk ledger-btn" data-bd-stat="Spirit" title="Click for Spirit breakdown">
             <span class="ledger-label">Spirit &amp; Stats</span>
             <span class="ledger-value tabular" id="vital-spirit">${fmtInt(v.SpiritUnreserved)} / ${fmtInt(v.Spirit)}</span>
             <span class="ledger-sub tabular">STR ${fmtInt(v.Str)} · DEX ${fmtInt(v.Dex)} · INT ${fmtInt(v.Int)}</span>
-          </div>
+          </button>
         </div>
 
         <div class="ask-row">
@@ -514,8 +572,131 @@ function render(): void {
       if (state.treeHeatmapStat !== "off" && state.treePowerReport) {
         state.treeController.setHeatmap(state.treePowerReport.scores);
       }
+      if (state.treeCompareDiff) {
+        state.treeController.setCompareDiff(state.treeCompareDiff.onlyInMine, state.treeCompareDiff.onlyInRef);
+      }
     }
   }
+}
+
+function getSkillsCtx(s: BuildSnapshot) {
+  return {
+    snapshot: s,
+    esc,
+    fmtInt,
+    fmtSignedPct,
+    deltaClass,
+    onSnapshot: async (snap: BuildSnapshot) => {
+      state.snapshot = snap;
+      state.calcsOverview = null;
+      await refreshHealth();
+      render();
+    },
+    showToast,
+    rerender: () => render(),
+  };
+}
+
+function getGearCtx(s: BuildSnapshot) {
+  return {
+    snapshot: s,
+    selectedSlot: state.selectedSlot,
+    esc,
+    fmtInt,
+    fmtSigned,
+    fmtSignedPct,
+    deltaClass,
+    onSelectSlot: (slot: string) => {
+      state.selectedSlot = slot;
+      render();
+    },
+    onOpenItemCheck: (slot: string, rawText?: string) => {
+      state.itemCheckSlot = slot;
+      if (rawText !== undefined) state.itemCheckText = rawText;
+      openDialog("dlg-item-check");
+      const sel = document.getElementById("item-slot-select") as HTMLSelectElement | null;
+      if (sel) sel.value = slot;
+      const ta = document.getElementById("item-raw-input") as HTMLTextAreaElement | null;
+      if (ta && rawText !== undefined) {
+        ta.value = rawText;
+        void runItemPreview();
+      }
+    },
+    onSnapshot: async (snap: BuildSnapshot) => {
+      state.snapshot = snap;
+      state.calcsOverview = null;
+      await refreshHealth();
+      render();
+    },
+    showToast,
+    rerender: () => render(),
+  };
+}
+
+function getCalcsCtx() {
+  return {
+    overview: state.calcsOverview,
+    breakdown: state.calcsBreakdown,
+    loading: state.calcsLoading,
+    esc,
+    fmtInt,
+    onSelectStat: async (stat: string) => {
+      try {
+        state.calcsBreakdown = await loadStatBreakdown(stat);
+        render();
+      } catch (e) {
+        showToast((e as Error).message);
+      }
+    },
+    onRefresh: async () => {
+      state.calcsLoading = true;
+      render();
+      try {
+        state.calcsOverview = await api.getCalcsOverview();
+      } catch (e) {
+        showToast((e as Error).message);
+      } finally {
+        state.calcsLoading = false;
+        render();
+      }
+    },
+  };
+}
+
+function getCompareCtx(s: BuildSnapshot) {
+  return {
+    snapshot: s,
+    golden: state.golden,
+    library: state.library,
+    report: state.compareReport,
+    esc,
+    fmtInt,
+    fmtSignedPct,
+    deltaClass,
+    onReport: (r: CompareReport | null) => {
+      state.compareReport = r;
+    },
+    onShowTreeDiff: (onlyInMine: number[], onlyInRef: number[]) => {
+      state.treeCompareDiff = { onlyInMine, onlyInRef };
+      state.tab = "tree";
+      render();
+      state.treeController?.fitWholeTree();
+    },
+    onTestTheirItem: (slotName: string, rawText: string) => {
+      state.itemCheckSlot = slotName;
+      state.itemCheckText = rawText;
+      openDialog("dlg-item-check");
+      const sel = document.getElementById("item-slot-select") as HTMLSelectElement | null;
+      if (sel) sel.value = slotName;
+      const ta = document.getElementById("item-raw-input") as HTMLTextAreaElement | null;
+      if (ta) {
+        ta.value = rawText;
+        void runItemPreview();
+      }
+    },
+    showToast,
+    rerender: () => render(),
+  };
 }
 
 function renderTabBody(s: BuildSnapshot): string {
@@ -523,13 +704,17 @@ function renderTabBody(s: BuildSnapshot): string {
     case "overview":
       return renderOverview(s);
     case "skills":
-      return renderSkills(s);
+      return renderSkillsView(getSkillsCtx(s));
     case "gear":
-      return renderGear(s);
+      return renderGearCrafterView(getGearCtx(s));
     case "tree":
       return renderTree(s);
     case "config":
       return renderConfig(s);
+    case "calcs":
+      return renderCalcsView(getCalcsCtx());
+    case "compare":
+      return renderCompareView(getCompareCtx(s));
   }
 }
 
@@ -607,157 +792,7 @@ function renderOverview(s: BuildSnapshot): string {
       </section>
     </div>
 
-    <section class="section-card">
-      <h2>
-        <span>Build Notes</span>
-        <button type="button" id="btn-save-notes" class="btn btn-sm">Save Notes</button>
-      </h2>
-      <label for="build-notes" class="visually-hidden">Build Notes</label>
-      <textarea id="build-notes" class="textarea-control" style="min-height:76px;font-family:var(--font-sans)">${esc(s.config.notes)}</textarea>
-    </section>
-  `;
-}
-
-function renderSkills(s: BuildSnapshot): string {
-  const v = s.vitals;
-  return `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <div>
-        <h2 style="margin:0;font-size:15px">Skills &amp; Spirit</h2>
-        <div class="text-muted" style="font-size:12.5px">Unreserved Spirit: <strong class="tabular">${fmtInt(v.SpiritUnreserved)} / ${fmtInt(v.Spirit)}</strong> · Main group #${s.skills.mainSocketGroup}</div>
-      </div>
-      <button type="button" id="btn-paste-skill" class="btn btn-primary btn-sm">Paste Socket Group</button>
-    </div>
-
-    <div style="display:flex;flex-direction:column;gap:12px">
-      ${s.skills.groups
-        .map((g) => {
-          const isMain = g.index === s.skills.mainSocketGroup;
-          const title = g.label || (g.gems[0]?.name ?? `Group ${g.index}`);
-          return `
-          <section class="skill-card">
-            <div class="skill-card-head">
-              <div style="display:flex;align-items:center;gap:8px">
-                <input type="checkbox" data-toggle-group="${g.index}" ${g.enabled ? "checked" : ""} aria-label="Enable ${esc(title)}" />
-                <strong>${esc(title)}</strong>
-                ${isMain ? `<span class="badge badge-ok">Main Skill</span>` : ""}
-              </div>
-              <div style="display:flex;gap:6px">
-                ${!isMain ? `<button type="button" class="btn btn-sm" data-set-main="${g.index}">Set Main</button>` : ""}
-              </div>
-            </div>
-            <div>
-              ${g.gems
-                .map(
-                  (gem) => `
-                <div class="gem-row">
-                  <input type="checkbox" data-toggle-gem="${g.index}:${gem.index}" ${gem.enabled ? "checked" : ""} aria-label="Enable ${esc(gem.name)}" />
-                  <span>
-                    <strong>${esc(gem.name)}</strong>
-                    ${gem.isSupport ? `<span class="badge badge-neutral" style="margin-left:6px">Support</span>` : ""}
-                    ${gem.spiritCost > 0 ? `<span class="badge badge-caution tabular" style="margin-left:6px">${gem.spiritCost} Spirit</span>` : ""}
-                  </span>
-                  <label class="text-muted" style="font-size:11.5px;display:flex;align-items:center;gap:4px">
-                    Lvl
-                    <input type="number" min="1" max="20" value="${gem.level}" class="num-input" data-gem-lvl="${g.index}:${gem.index}" aria-label="${esc(gem.name)} level" />
-                  </label>
-                  <label class="text-muted" style="font-size:11.5px;display:flex;align-items:center;gap:4px">
-                    Q%
-                    <input type="number" min="0" max="23" value="${gem.quality}" class="num-input" data-gem-qual="${g.index}:${gem.index}" aria-label="${esc(gem.name)} quality" />
-                  </label>
-                </div>`
-                )
-                .join("")}
-            </div>
-          </section>`;
-        })
-        .join("")}
-    </div>
-  `;
-}
-
-function renderGear(s: BuildSnapshot): string {
-  const ws = s.meta.weaponSet;
-  const w1 = ws === 2 ? "Weapon 1 Swap" : "Weapon 1";
-  const w2 = ws === 2 ? "Weapon 2 Swap" : "Weapon 2";
-  const paperSlots = [w1, "Helmet", w2, "Gloves", "Body Armour", "Boots", "Ring 1", "Amulet", "Ring 2", "Belt"];
-  const utilitySlots = ["Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3"];
-  const weakestRank = new Map<string, number>();
-  s.weakestSlots.forEach((w, i) => weakestRank.set(w.slotName, i));
-
-  const selected = getSlot(state.selectedSlot) || getSlot(w1);
-
-  return `
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
-      <div>
-        <h2 style="margin:0;font-size:15px">Gear — Weapon Set ${ws === 2 ? "II" : "I"}</h2>
-        <div class="text-muted" style="font-size:12.5px">Select any slot to inspect its exact PoB 2 modifiers, or paste a PoE 2 item for a non-mutating preview.</div>
-      </div>
-      <button type="button" id="btn-gear-check" class="btn btn-primary btn-sm">Check Item (Ctrl+V)</button>
-    </div>
-
-    <div class="gear-layout">
-      <div style="display:flex;flex-direction:column;gap:12px">
-        <div class="paper-doll">
-          ${paperSlots
-            .map((sn) => {
-              const slot = getSlot(sn);
-              const isWeak = (weakestRank.get(sn) ?? 99) < 2;
-              const isSel = selected?.slotName === sn;
-              return `
-              <button type="button" class="slot-tile ${slot?.empty ? "empty" : `rarity-${slot?.rarity || "NORMAL"}`}" data-slot="${esc(sn)}" aria-pressed="${isSel}">
-                <span class="slot-tile-head">
-                  <span>${esc(sn.replace(" Swap", " (II)"))}</span>
-                  ${isWeak ? `<span class="badge badge-caution">Weak</span>` : ""}
-                </span>
-                <span class="slot-item-name">${esc(slot?.empty ? "Empty" : slot?.name || slot?.baseName)}</span>
-                <span class="slot-item-base">${esc(slot?.empty ? "Click Check Item" : slot?.baseName || "")}</span>
-              </button>`;
-            })
-            .join("")}
-        </div>
-
-        <section class="section-card" style="padding:12px 14px">
-          <span class="rail-label">Flasks &amp; Charms</span>
-          <div class="belt-strip">
-            ${utilitySlots
-              .map((sn) => {
-                const slot = getSlot(sn);
-                const isSel = selected?.slotName === sn;
-                return `
-                <button type="button" class="slot-tile ${slot?.empty ? "empty" : `rarity-${slot?.rarity || "NORMAL"}`}" style="min-height:60px" data-slot="${esc(sn)}" aria-pressed="${isSel}">
-                  <span class="slot-tile-head"><span>${esc(sn)}</span></span>
-                  <span class="slot-item-name" style="font-size:11.5px">${esc(slot?.empty ? "Empty" : slot?.name || slot?.baseName)}</span>
-                </button>`;
-              })
-              .join("")}
-          </div>
-        </section>
-      </div>
-
-      <section class="section-card">
-        <h2>
-          <span>${esc(selected?.slotName ?? "Slot")}</span>
-          ${selected ? `<span class="badge badge-neutral">${esc(selected.rarity)}</span>` : ""}
-        </h2>
-        ${
-          selected && !selected.empty
-            ? `
-              <div>
-                <div style="font-size:15px;font-weight:650">${esc(selected.name)}</div>
-                <div class="text-muted" style="font-size:12px">${esc(selected.baseName)} · ${esc(selected.type)}</div>
-              </div>
-              <ul class="mod-list">
-                ${selected.mods.length ? selected.mods.map((m) => `<li>${esc(m)}</li>`).join("") : `<li class="text-muted">Base item stats only</li>`}
-              </ul>
-              <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;gap:8px">
-                <button type="button" class="btn btn-sm btn-primary" data-check-for-slot="${esc(selected.slotName)}">Compare Replacement…</button>
-              </div>`
-            : `<p class="text-muted" style="margin:0">No item equipped in this slot.</p>
-               <button type="button" class="btn btn-sm btn-primary" data-check-for-slot="${esc(selected?.slotName || "Ring 1")}">Paste Item for Slot…</button>`
-        }
-      </section>
-    </div>
+    ${renderNotesPanel(s.config.notes || "", state.notesEditing, esc)}
   `;
 }
 
@@ -798,6 +833,18 @@ function renderTree(s: BuildSnapshot): string {
         ${questNodes.length > 0 ? `<button type="button" id="tree-toggle-quests" class="btn btn-sm" aria-pressed="${state.showQuestDrawer}">Campaign Bonuses</button>` : ""}
       </div>
     </div>
+
+    ${
+      state.treeCompareDiff
+        ? `<div class="tree-diff-banner" role="status">
+            <span><strong>Build Compare Tree Diff Active:</strong>
+              <span class="diff-dot-mine"></span> ${state.treeCompareDiff.onlyInMine.length} nodes only in yours &nbsp;&middot;&nbsp;
+              <span class="diff-dot-ref"></span> ${state.treeCompareDiff.onlyInRef.length} nodes only in reference
+            </span>
+            <button type="button" id="btn-clear-tree-diff" class="btn btn-xs">Clear Diff</button>
+          </div>`
+        : ""
+    }
 
     ${
       state.showQuestDrawer && questNodes.length > 0
@@ -924,15 +971,23 @@ function renderTreeTooltipInner(
 }
 
 function renderConfig(s: BuildSnapshot): string {
-  const visibleOpts = s.config.options.filter(
-    (o) => state.showAllConfig || o.shown || Boolean(o.alreadyActiveFrom)
-  );
+  const q = state.configSearch.trim().toLowerCase();
+  const visibleOpts = s.config.options.filter((o) => {
+    const baseOk = state.showAllConfig || o.shown || Boolean(o.alreadyActiveFrom);
+    if (!baseOk) return false;
+    if (!q) return true;
+    return o.label.toLowerCase().includes(q) || o.var.toLowerCase().includes(q) || o.section.toLowerCase().includes(q);
+  });
   const grouped = new Map<string, typeof visibleOpts>();
   for (const o of visibleOpts) {
     const arr = grouped.get(o.section) || [];
     arr.push(o);
     grouped.set(o.section, arr);
   }
+  const blocks: CustomModBlock[] =
+    s.config.customModsList && s.config.customModsList.length > 0
+      ? s.config.customModsList
+      : [{ title: "Custom", text: s.config.customMods || "", enabled: true }];
 
   return `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
@@ -940,20 +995,59 @@ function renderConfig(s: BuildSnapshot): string {
         <h2 style="margin:0;font-size:15px">Smart Config</h2>
         <div class="text-muted" style="font-size:12px">Filtered directly from unmodified PoB 2 <code>varControls</code> relevance and active-source detection.</div>
       </div>
-      <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer">
-        <input type="checkbox" id="toggle-all-cfg" ${state.showAllConfig ? "checked" : ""} />
-        Show All Options (${s.config.options.length})
-      </label>
+      <div class="btn-row">
+        <input id="cfg-search-input" type="search" class="ask-input" style="width:190px;flex:none" placeholder="Filter options…" value="${esc(state.configSearch)}" />
+        <label style="display:flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer">
+          <input type="checkbox" id="toggle-all-cfg" ${state.showAllConfig ? "checked" : ""} />
+          Show All (${s.config.options.length})
+        </label>
+      </div>
     </div>
 
     <section class="section-card">
       <h2>
-        <span>Custom Modifiers</span>
-        <button type="button" id="btn-apply-custom-mods" class="btn btn-primary btn-sm">Apply Modifiers</button>
+        <span>Custom Modifiers &amp; Named Blocks</span>
+        <div class="btn-row">
+          <button type="button" id="btn-add-mod-block" class="btn btn-sm">+ Add Block</button>
+          <button type="button" id="btn-apply-custom-mods" class="btn btn-primary btn-sm">Apply Modifiers</button>
+        </div>
       </h2>
-      <p class="text-muted" style="margin:0;font-size:12px">One modifier per line (e.g. <code>+50% to Lightning Resistance</code>). Passed directly into PoB 2 <code>configTab.input.customMods</code>.</p>
-      <label for="custom-mods-input" class="visually-hidden">Custom Modifiers</label>
-      <textarea id="custom-mods-input" class="textarea-control" placeholder="+50% to Lightning Resistance">${esc(s.config.customMods)}</textarea>
+      <p class="text-muted" style="margin:0;font-size:12px">One modifier per line (e.g. <code>+50% to Lightning Resistance</code>). Toggle named blocks on/off or search real PoE 2 modifiers below.</p>
+      <div class="stack-gap" style="margin-top:8px">
+        ${blocks
+          .map(
+            (blk, i) => `
+          <div class="mod-block-row" data-block-idx="${i}">
+            <div class="btn-row" style="justify-content:space-between;margin-bottom:4px">
+              <div class="btn-row">
+                <input type="checkbox" class="cfg-blk-enabled" data-idx="${i}" ${blk.enabled ? "checked" : ""} aria-label="Enable block ${i + 1}" />
+                <input type="text" class="field-input field-xs cfg-blk-title" data-idx="${i}" value="${esc(blk.title)}" placeholder="Block title" style="width:160px" />
+              </div>
+              ${blocks.length > 1 ? `<button type="button" class="btn btn-xs btn-cfg-blk-del" data-idx="${i}">Remove</button>` : ""}
+            </div>
+            <textarea ${i === 0 ? 'id="custom-mods-input"' : ""} class="textarea-control cfg-blk-text" data-idx="${i}" style="min-height:58px" placeholder="+50% to Lightning Resistance">${esc(blk.text)}</textarea>
+          </div>`
+          )
+          .join("")}
+      </div>
+
+      <div class="divider-line"></div>
+      <div class="btn-row" style="margin-bottom:6px">
+        <input id="cfg-mod-search" type="search" class="ask-input" style="flex:1;min-width:200px" value="${esc(state.configModQuery)}" placeholder="Search PoE 2 modifier browser (e.g. lightning resistance, spirit)…" />
+        <button type="button" id="btn-cfg-mod-search" class="btn btn-sm">Find Mods</button>
+      </div>
+      ${
+        state.configModResults.length > 0
+          ? `<div class="mod-browser-list">
+              ${state.configModResults
+                .slice(0, 15)
+                .map(
+                  (m) => `<button type="button" class="chip cfg-insert-mod" data-mod-line="${esc(m.line)}" title="${esc(m.source)}">+ ${esc(m.line)}</button>`
+                )
+                .join("")}
+             </div>`
+          : ""
+      }
     </section>
 
     ${Array.from(grouped.entries())
@@ -1131,10 +1225,19 @@ function renderDialogs(s: BuildSnapshot): string {
               : state.importMode === "share"
                 ? `<p class="text-muted" style="margin:0 0 6px;font-size:12px">100% compatible with classic Path of Building 2 (zlib + URL-safe Base64):</p>
                    <textarea id="ie-export-code" class="textarea-control" readonly>${esc(state.exportCodeText)}</textarea>
-                   <div style="display:flex;gap:8px;margin-top:8px">
+                   <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
                      <button type="button" id="btn-gen-code" class="btn btn-primary">Generate Code</button>
-                     <button type="button" id="btn-copy-code" class="btn" ${state.exportCodeText ? "" : "disabled"}>Copy</button>
-                   </div>`
+                     <button type="button" id="btn-copy-code" class="btn" ${state.exportCodeText ? "" : "disabled"}>Copy Code</button>
+                     <button type="button" id="btn-share-pobbin" class="btn" ${state.pobbinLoading ? "disabled" : ""}>${state.pobbinLoading ? "Uploading…" : "Create pobb.in Link"}</button>
+                   </div>
+                   ${
+                     state.pobbinUrl
+                       ? `<div class="pobbin-result" style="margin-top:10px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                            <a href="${esc(state.pobbinUrl)}" target="_blank" rel="noopener noreferrer"><strong>${esc(state.pobbinUrl)}</strong> &nearr;</a>
+                            <button type="button" id="btn-copy-pobbin" class="btn btn-xs">Copy Link</button>
+                          </div>`
+                       : ""
+                   }`
                 : `<p class="text-muted" style="margin:0 0 6px;font-size:12px">Generated directly by PoB 2's <code>Modules/BuildExportPoE2.lua</code> for PoE 2's in-game Build Planner:</p>
                    <textarea id="ie-planner-json" class="textarea-control" readonly>${esc(state.plannerJsonText)}</textarea>
                    <div style="display:flex;gap:8px;margin-top:8px">
@@ -1259,23 +1362,85 @@ function renderDialogs(s: BuildSnapshot): string {
           }
           return rows
             .map(
-              (b) => `
-              <div class="lib-row">
-                <div style="min-width:0">
-                  <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.name)}</div>
-                  <div class="text-muted" style="font-size:11.5px">Lv ${b.level} ${esc(b.ascendClassName && b.ascendClassName !== "None" ? b.ascendClassName : b.className || "Character")}${b.folder ? ` · ${esc(b.folder)}` : ""}</div>
-                </div>
-                <div style="display:flex;gap:5px;flex-shrink:0">
-                  <button type="button" class="btn btn-sm btn-primary" data-lib-open="${esc(b.relPath)}">Open</button>
-                  <button type="button" class="btn btn-sm" data-lib-dup="${esc(b.relPath)}">Duplicate</button>
-                  <button type="button" class="btn btn-sm" data-lib-del="${esc(b.relPath)}">${state.libPendingDelete === b.relPath ? "Confirm?" : "Delete"}</button>
-                </div>
-              </div>`
+              (b) =>
+                state.libPendingRename === b.relPath
+                  ? `<form class="lib-row lib-rename-form" data-old-path="${esc(b.relPath)}" style="gap:6px;flex-wrap:wrap">
+                      <input type="text" class="ask-input lib-rename-input" value="${esc(b.name)}" style="flex:1 1 180px" aria-label="New build name" />
+                      <div style="display:flex;gap:5px">
+                        <button type="submit" class="btn btn-sm btn-primary">Save Name</button>
+                        <button type="button" class="btn btn-sm btn-lib-rename-cancel">Cancel</button>
+                      </div>
+                    </form>`
+                  : `<div class="lib-row">
+                      <div style="min-width:0">
+                        <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.name)}</div>
+                        <div class="text-muted" style="font-size:11.5px">Lv ${b.level} ${esc(b.ascendClassName && b.ascendClassName !== "None" ? b.ascendClassName : b.className || "Character")}${b.folder ? ` · ${esc(b.folder)}` : ""}</div>
+                      </div>
+                      <div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">
+                        <button type="button" class="btn btn-sm btn-primary" data-lib-open="${esc(b.relPath)}">Open</button>
+                        <button type="button" class="btn btn-sm" data-lib-rename="${esc(b.relPath)}">Rename</button>
+                        <button type="button" class="btn btn-sm" data-lib-dup="${esc(b.relPath)}">Duplicate</button>
+                        <button type="button" class="btn btn-sm" data-lib-del="${esc(b.relPath)}">${state.libPendingDelete === b.relPath ? "Confirm?" : "Delete"}</button>
+                      </div>
+                    </div>`
             )
             .join("");
         })()}
       </div>
     </dialog>
+
+    <dialog id="dlg-stages" closedby="any" aria-labelledby="dlg-stages-title">
+      <div class="dialog-head">
+        <h1 id="dlg-stages-title">Manage Stages / Loadouts</h1>
+        <form method="dialog"><button class="btn btn-sm" value="close">Close</button></form>
+      </div>
+      <p class="text-muted" style="margin:0 0 8px;font-size:12px">Create separate progression snapshots (e.g. Leveling, Mapping, Bossing) inside this single build file.</p>
+      ${state.stageErr ? `<div class="warn-strip" style="margin-bottom:8px"><span>${esc(state.stageErr)}</span></div>` : ""}
+      <form id="stage-new-form" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+        <input id="stage-new-name" class="ask-input" style="flex:1 1 180px" placeholder="Stage name (e.g. Endgame)" required />
+        <button type="submit" id="btn-stage-new" class="btn btn-primary btn-sm">+ Blank Stage</button>
+        <button type="button" id="btn-stage-copy" class="btn btn-sm">Copy Current</button>
+      </form>
+      <div style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto">
+        ${(s.sets?.loadouts || [])
+          .map((lo) =>
+            state.stageRenameTarget === lo.name
+              ? `<form class="lib-row stage-rename-form" data-old-name="${esc(lo.name)}" style="gap:6px">
+                  <input type="text" class="ask-input stage-rename-input" value="${esc(lo.name)}" style="flex:1" />
+                  <button type="submit" class="btn btn-xs btn-primary">Save</button>
+                  <button type="button" class="btn btn-xs btn-stage-rename-cancel">Cancel</button>
+                </form>`
+              : `<div class="lib-row">
+                  <div>
+                    <strong>${esc(lo.name)}</strong>
+                    ${lo.active ? `<span class="badge badge-accent" style="margin-left:6px">Active</span>` : ""}
+                  </div>
+                  <div style="display:flex;gap:5px">
+                    ${!lo.active ? `<button type="button" class="btn btn-xs btn-primary" data-stage-switch="${esc(lo.name)}">Switch</button>` : ""}
+                    <button type="button" class="btn btn-xs" data-stage-rename="${esc(lo.name)}">Rename</button>
+                    ${(s.sets?.loadouts?.length || 0) > 1 ? `<button type="button" class="btn btn-xs" data-stage-del="${esc(lo.name)}">Delete</button>` : ""}
+                  </div>
+                </div>`
+          )
+          .join("")}
+      </div>
+    </dialog>
+
+    <dialog id="dlg-breakdown" closedby="any" aria-labelledby="dlg-bd-title" class="wide-dialog">
+      <div class="dialog-head">
+        <h1 id="dlg-bd-title">Stat Calculation Breakdown</h1>
+        <form method="dialog"><button class="btn btn-sm" value="close">Close</button></form>
+      </div>
+      <div id="dlg-breakdown-body">
+        ${
+          state.drawerBreakdown
+            ? renderBreakdownContent(state.drawerBreakdown, esc, fmtInt)
+            : `<p class="muted">Loading exact PoB 2 breakdown…</p>`
+        }
+      </div>
+    </dialog>
+
+    ${renderPartyDialog(state.partyState, esc)}
   `;
 }
 
@@ -1425,21 +1590,20 @@ function bindEvents(s: BuildSnapshot): void {
     if (!raw) return;
     try {
       state.importErr = "";
+      let snap: BuildSnapshot;
       if (/^https?:\/\//i.test(raw)) {
         showToast("Fetching build link…");
-        state.snapshot = await api.loadUrl(raw);
+        snap = await api.loadUrl(raw);
       } else if (raw.startsWith("{")) {
-        state.snapshot = await api.loadCharacterJson(raw, "Imported Character");
+        snap = await api.loadCharacterJson(raw, "Imported Character");
       } else if (raw.startsWith("<")) {
-        state.snapshot = await api.loadXml(raw, "Imported XML");
+        snap = await api.loadXml(raw, "Imported XML");
       } else {
-        state.snapshot = await api.loadCode(raw, "Imported Share Code");
+        snap = await api.loadCode(raw, "Imported Share Code");
       }
-      state.exportCodeText = "";
-      state.plannerJsonText = "";
-      await refreshHealth();
+      await resetBuildViewState(snap, null);
       (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
-      showToast(`Loaded ${state.snapshot.meta.name}`);
+      showToast(`Loaded ${snap.meta.name}`);
       render();
     } catch (e) {
       state.importErr = (e as Error).message;
@@ -1481,6 +1645,29 @@ function bindEvents(s: BuildSnapshot): void {
     showToast("Share code copied");
   });
 
+  document.getElementById("btn-share-pobbin")?.addEventListener("click", async () => {
+    state.pobbinLoading = true;
+    render();
+    openDialog("dlg-import-export");
+    try {
+      const res = await api.sharePobbin();
+      state.pobbinUrl = res.url;
+      showToast("Uploaded build to pobb.in");
+    } catch (e) {
+      showToast(`pobb.in upload failed: ${(e as Error).message}`);
+    } finally {
+      state.pobbinLoading = false;
+      render();
+      openDialog("dlg-import-export");
+    }
+  });
+
+  document.getElementById("btn-copy-pobbin")?.addEventListener("click", async () => {
+    if (!state.pobbinUrl) return;
+    await navigator.clipboard.writeText(state.pobbinUrl);
+    showToast("pobb.in link copied");
+  });
+
   document.getElementById("btn-gen-planner")?.addEventListener("click", async () => {
     const res = await api.exportPoe2Planner();
     state.plannerJsonText = res.json;
@@ -1502,19 +1689,10 @@ function bindEvents(s: BuildSnapshot): void {
     try {
       state.loading = true;
       state.activeGoldenId = id;
-      state.snapshot = await api.loadGolden(id);
-      state.activeSavedPath = null;
-      state.treePowerReport = null;
-      state.treeHeatmapStat = "off";
-      state.treePickerNode = null;
-      state.treeCamera = null;
-      state.exportCodeText = "";
-      state.plannerJsonText = "";
-      state.askAnswer = null;
-      await ensureTreeStatic(state.snapshot.tree.treeVersion);
+      const snap = await api.loadGolden(id);
+      await resetBuildViewState(snap, null);
       state.loading = false;
-      await refreshHealth();
-      showToast(`Loaded ${state.snapshot.meta.name}`);
+      showToast(`Loaded ${snap.meta.name}`);
       render();
     } catch (err) {
       state.loading = false;
@@ -1523,8 +1701,20 @@ function bindEvents(s: BuildSnapshot): void {
   });
 
   document.querySelectorAll<HTMLButtonElement>(".nav-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.tab = btn.dataset.tab as TabId;
+    btn.addEventListener("click", async () => {
+      const nextTab = btn.dataset.tab as TabId;
+      state.tab = nextTab;
+      if (nextTab === "calcs" && !state.calcsOverview) {
+        state.calcsLoading = true;
+        render();
+        try {
+          state.calcsOverview = await api.getCalcsOverview();
+        } catch (err) {
+          showToast((err as Error).message);
+        } finally {
+          state.calcsLoading = false;
+        }
+      }
       render();
     });
   });
@@ -1620,10 +1810,28 @@ function bindEvents(s: BuildSnapshot): void {
     });
   });
 
-  document.getElementById("btn-save-notes")?.addEventListener("click", async () => {
-    const notes = (document.getElementById("build-notes") as HTMLTextAreaElement | null)?.value || "";
+  document.getElementById("btn-notes-mode")?.addEventListener("click", () => {
+    state.notesEditing = !state.notesEditing;
+    render();
+  });
+  document.querySelectorAll<HTMLButtonElement>(".btn-note-tag").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const ta = document.getElementById("build-notes-input") as HTMLTextAreaElement | null;
+      if (!ta) return;
+      const tag = btn.dataset.tag || "";
+      const start = ta.selectionStart ?? ta.value.length;
+      const end = ta.selectionEnd ?? ta.value.length;
+      ta.value = ta.value.slice(0, start) + tag + ta.value.slice(end);
+      ta.focus();
+      ta.setSelectionRange(start + tag.length, start + tag.length);
+    });
+  });
+  document.getElementById("btn-notes-save")?.addEventListener("click", async () => {
+    const notes = (document.getElementById("build-notes-input") as HTMLTextAreaElement | null)?.value || "";
     state.snapshot = await api.setConfig({ notes });
+    state.notesEditing = false;
     showToast("Notes saved");
+    render();
   });
 
   // Skills
@@ -1941,15 +2149,9 @@ function bindEvents(s: BuildSnapshot): void {
         render();
         openDialog("dlg-library");
       } else if (state.libActionMode === "new") {
-        state.snapshot = await api.newBlankBuild(s.tree.classId || 0, val);
-        state.activeSavedPath = null;
-        state.treePowerReport = null;
-        state.treeHeatmapStat = "off";
-        state.treePickerNode = null;
-        state.treeCamera = null;
+        const snap = await api.newBlankBuild(s.tree.classId || 0, val);
         state.libActionMode = "none";
-        await ensureTreeStatic(state.snapshot.tree.treeVersion);
-        await refreshHealth();
+        await resetBuildViewState(snap, null);
         (document.getElementById("dlg-library") as HTMLDialogElement | null)?.close();
         showToast(`Created blank build: ${val}`);
         render();
@@ -2027,17 +2229,52 @@ function bindEvents(s: BuildSnapshot): void {
     btn.addEventListener("click", async () => {
       const rel = btn.dataset.libOpen!;
       try {
-        state.snapshot = await api.libraryOpen(rel);
-        state.activeSavedPath = rel;
-        state.treePowerReport = null;
-        state.treeHeatmapStat = "off";
-        state.treePickerNode = null;
-        state.treeCamera = null;
-        await ensureTreeStatic(state.snapshot.tree.treeVersion);
-        await refreshHealth();
+        const snap = await api.libraryOpen(rel);
+        await resetBuildViewState(snap, rel);
         (document.getElementById("dlg-library") as HTMLDialogElement | null)?.close();
-        showToast(`Opened ${state.snapshot.meta.name}`);
+        showToast(`Opened ${snap.meta.name}`);
         render();
+      } catch (err) {
+        state.libErr = (err as Error).message;
+        render();
+        openDialog("dlg-library");
+      }
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-lib-rename]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.libPendingRename = btn.dataset.libRename!;
+      state.libErr = "";
+      render();
+      openDialog("dlg-library");
+      (document.querySelector(".lib-rename-input") as HTMLInputElement | null)?.focus();
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>(".btn-lib-rename-cancel").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.libPendingRename = null;
+      render();
+      openDialog("dlg-library");
+    });
+  });
+  document.querySelectorAll<HTMLFormElement>(".lib-rename-form").forEach((form) => {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const oldPath = form.dataset.oldPath || "";
+      const newName = (form.querySelector(".lib-rename-input") as HTMLInputElement | null)?.value.trim() || "";
+      if (!oldPath || !newName) return;
+      const parts = oldPath.split("/");
+      const filePart = newName.endsWith(".xml") ? newName : `${newName}.xml`;
+      parts[parts.length - 1] = filePart;
+      const newPath = parts.join("/");
+      try {
+        state.library = await api.libraryRename(oldPath, newPath);
+        if (state.activeSavedPath === oldPath) state.activeSavedPath = newPath;
+        state.libPendingRename = null;
+        state.libErr = "";
+        showToast(`Renamed to ${newName}`);
+        render();
+        openDialog("dlg-library");
       } catch (err) {
         state.libErr = (err as Error).message;
         render();
@@ -2081,18 +2318,245 @@ function bindEvents(s: BuildSnapshot): void {
     });
   });
 
-  // Smart Config
+  // Stages / Loadouts Manager
+  document.getElementById("btn-manage-stages")?.addEventListener("click", () => {
+    state.stageErr = "";
+    state.stageRenameTarget = null;
+    openDialog("dlg-stages");
+  });
+  document.getElementById("stage-new-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const name = (document.getElementById("stage-new-name") as HTMLInputElement | null)?.value.trim() || "";
+    if (!name) return;
+    try {
+      state.snapshot = await api.manageSets({ op: "new_loadout", name });
+      state.stageErr = "";
+      state.calcsOverview = null;
+      await refreshHealth();
+      showToast(`Created stage: ${name}`);
+      render();
+      openDialog("dlg-stages");
+    } catch (err) {
+      state.stageErr = (err as Error).message;
+      render();
+      openDialog("dlg-stages");
+    }
+  });
+  document.getElementById("btn-stage-copy")?.addEventListener("click", async () => {
+    const name = (document.getElementById("stage-new-name") as HTMLInputElement | null)?.value.trim() || "";
+    const active = s.sets?.loadouts?.find((l) => l.active)?.name || "Default";
+    try {
+      state.snapshot = await api.manageSets({ op: "copy_loadout", sourceName: active, name: name || `${active} Copy` });
+      state.stageErr = "";
+      state.calcsOverview = null;
+      await refreshHealth();
+      showToast(`Copied stage "${active}"`);
+      render();
+      openDialog("dlg-stages");
+    } catch (err) {
+      state.stageErr = (err as Error).message;
+      render();
+      openDialog("dlg-stages");
+    }
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-stage-switch]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.stageSwitch!;
+      try {
+        state.snapshot = await api.setLoadout({ name });
+        state.calcsOverview = null;
+        await ensureTreeStatic(state.snapshot.tree.treeVersion);
+        await refreshHealth();
+        showToast(`Switched stage: ${name}`);
+        render();
+        openDialog("dlg-stages");
+      } catch (err) {
+        state.stageErr = (err as Error).message;
+        render();
+        openDialog("dlg-stages");
+      }
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-stage-rename]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.stageRenameTarget = btn.dataset.stageRename!;
+      render();
+      openDialog("dlg-stages");
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>(".btn-stage-rename-cancel").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.stageRenameTarget = null;
+      render();
+      openDialog("dlg-stages");
+    });
+  });
+  document.querySelectorAll<HTMLFormElement>(".stage-rename-form").forEach((form) => {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const oldName = form.dataset.oldName || "";
+      const name = (form.querySelector(".stage-rename-input") as HTMLInputElement | null)?.value.trim() || "";
+      if (!oldName || !name) return;
+      try {
+        state.snapshot = await api.manageSets({ op: "rename_loadout", oldName, name });
+        state.stageRenameTarget = null;
+        state.stageErr = "";
+        await refreshHealth();
+        showToast(`Renamed stage to ${name}`);
+        render();
+        openDialog("dlg-stages");
+      } catch (err) {
+        state.stageErr = (err as Error).message;
+        render();
+        openDialog("dlg-stages");
+      }
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-stage-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.stageDel!;
+      try {
+        state.snapshot = await api.manageSets({ op: "delete_loadout", name });
+        state.stageErr = "";
+        state.calcsOverview = null;
+        await refreshHealth();
+        showToast(`Deleted stage ${name}`);
+        render();
+        openDialog("dlg-stages");
+      } catch (err) {
+        state.stageErr = (err as Error).message;
+        render();
+        openDialog("dlg-stages");
+      }
+    });
+  });
+
+  // Clickable Top Vitals -> Stat Breakdown Drawer
+  document.querySelectorAll<HTMLButtonElement>("[data-bd-stat]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const stat = btn.dataset.bdStat || "CombinedDPS";
+      state.drawerBreakdown = null;
+      openDialog("dlg-breakdown");
+      const body = document.getElementById("dlg-breakdown-body");
+      if (body) body.innerHTML = `<p class="muted">Calculating exact PoB 2 breakdown for ${esc(stat)}…</p>`;
+      try {
+        state.drawerBreakdown = await loadStatBreakdown(stat);
+        render();
+        openDialog("dlg-breakdown");
+      } catch (err) {
+        showToast((err as Error).message);
+      }
+    });
+  });
+
+  // Tree Compare Diff Clear
+  document.getElementById("btn-clear-tree-diff")?.addEventListener("click", () => {
+    state.treeCompareDiff = null;
+    state.treeController?.setCompareDiff([], []);
+    render();
+  });
+
+  // Party / Co-op Drawer
+  document.getElementById("btn-open-party")?.addEventListener("click", async () => {
+    try {
+      if (!state.partyState) {
+        state.partyState = await api.partyAction({ op: "get" });
+        render();
+      }
+      openDialog("dlg-party");
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  });
+  bindPartyDialog(async (party, snap) => {
+    state.partyState = party;
+    state.snapshot = snap;
+    state.calcsOverview = null;
+    await refreshHealth();
+    render();
+  }, showToast);
+
+  // Smart Config (search + named custom mod blocks + mod browser)
+  const readCustomModBlocks = (): CustomModBlock[] => {
+    const rows = Array.from(document.querySelectorAll<HTMLElement>(".mod-block-row"));
+    if (rows.length === 0) {
+      const txt = (document.getElementById("custom-mods-input") as HTMLTextAreaElement | null)?.value || "";
+      return [{ title: "Custom", text: txt, enabled: true }];
+    }
+    return rows.map((row, idx) => ({
+      title: (row.querySelector(".cfg-blk-title") as HTMLInputElement | null)?.value.trim() || `Block ${idx + 1}`,
+      text: (row.querySelector(".cfg-blk-text") as HTMLTextAreaElement | null)?.value || "",
+      enabled: (row.querySelector(".cfg-blk-enabled") as HTMLInputElement | null)?.checked !== false,
+    }));
+  };
+
+  document.getElementById("cfg-search-input")?.addEventListener("input", (e) => {
+    state.configSearch = (e.target as HTMLInputElement).value;
+    render();
+    const inp = document.getElementById("cfg-search-input") as HTMLInputElement | null;
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  });
   document.getElementById("toggle-all-cfg")?.addEventListener("change", (e) => {
     state.showAllConfig = (e.target as HTMLInputElement).checked;
     render();
   });
-
+  document.getElementById("btn-add-mod-block")?.addEventListener("click", async () => {
+    const blocks = readCustomModBlocks();
+    blocks.push({ title: `Block ${blocks.length + 1}`, text: "", enabled: true });
+    state.snapshot = await api.setConfig({ customModsList: blocks });
+    await refreshHealth();
+    render();
+  });
+  document.querySelectorAll<HTMLButtonElement>(".btn-cfg-blk-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const idx = Number(btn.dataset.idx);
+      const blocks = readCustomModBlocks().filter((_, i) => i !== idx);
+      state.snapshot = await api.setConfig({ customModsList: blocks });
+      await refreshHealth();
+      render();
+    });
+  });
   document.getElementById("btn-apply-custom-mods")?.addEventListener("click", async () => {
-    const customMods = (document.getElementById("custom-mods-input") as HTMLTextAreaElement | null)?.value || "";
-    state.snapshot = await api.setConfig({ customMods });
+    const customModsList = readCustomModBlocks();
+    state.snapshot = await api.setConfig({ customModsList });
+    state.calcsOverview = null;
     await refreshHealth();
     showToast("Custom modifiers applied");
     render();
+  });
+  const runModSearch = async () => {
+    const q = (document.getElementById("cfg-mod-search") as HTMLInputElement | null)?.value.trim() || "";
+    state.configModQuery = q;
+    try {
+      const res = await api.configSearchMods(q);
+      state.configModResults = res.mods || [];
+      render();
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  };
+  document.getElementById("btn-cfg-mod-search")?.addEventListener("click", () => void runModSearch());
+  document.getElementById("cfg-mod-search")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      void runModSearch();
+    }
+  });
+  document.querySelectorAll<HTMLButtonElement>(".cfg-insert-mod").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const line = btn.dataset.modLine || "";
+      if (!line) return;
+      const blocks = readCustomModBlocks();
+      blocks[0].text = blocks[0].text.trim() ? `${blocks[0].text.trim()}\n${line}` : line;
+      state.snapshot = await api.setConfig({ customModsList: blocks });
+      state.calcsOverview = null;
+      await refreshHealth();
+      showToast(`Added mod: ${line}`);
+      render();
+    });
   });
 
   document.querySelectorAll<HTMLElement>("[data-cfg-var]").forEach((el) => {
@@ -2107,10 +2571,17 @@ function bindEvents(s: BuildSnapshot): void {
         val = /^-?\d+(\.\d+)?$/.test(sVal) ? Number(sVal) : sVal;
       }
       state.snapshot = await api.setConfig({ key, value: val });
+      state.calcsOverview = null;
       await refreshHealth();
       render();
     });
   });
+
+  // Delegate active tab bindings to modular views
+  if (state.tab === "skills") bindSkillsView(getSkillsCtx(s));
+  if (state.tab === "gear") bindGearCrafterView(getGearCtx(s));
+  if (state.tab === "calcs") bindCalcsView(getCalcsCtx());
+  if (state.tab === "compare") bindCompareView(getCompareCtx(s));
 }
 
 // Global keyboard shortcuts: Ctrl+K (Ask), Ctrl+Z/Ctrl+Y (Undo/Redo), Ctrl+V (Check Item outside inputs)

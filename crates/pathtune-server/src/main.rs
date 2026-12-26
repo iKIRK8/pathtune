@@ -16,6 +16,7 @@ use tower_http::services::{ServeDir, ServeFile};
 
 struct AppState {
     engine: Arc<EngineSupervisor>,
+    compare: Arc<pathtune_engine::CompareManager>,
 }
 
 struct ApiErr(EngineError);
@@ -554,6 +555,150 @@ async fn ask(State(st): State<Arc<AppState>>, Json(req): Json<AskReq>) -> ApiRes
     Ok(Json(serde_json::to_value(ans).unwrap()))
 }
 
+async fn manage_sets(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.manage_sets(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn share_pobbin(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.share_pobbin())
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn list_gems_ranked(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.list_gems_ranked(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn search_uniques_ranked(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.search_uniques_ranked(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn crafter_catalog(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.crafter_catalog(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn crafter_build_item(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.crafter_build_item(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn item_bench_action(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.item_bench_action(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn get_calcs_overview(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.get_calcs_overview())
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+#[derive(Deserialize)]
+struct BreakdownReq {
+    stat: String,
+}
+
+async fn get_stat_breakdown(State(st): State<Arc<AppState>>, Json(req): Json<BreakdownReq>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.get_stat_breakdown(&req.stat))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+#[derive(Deserialize)]
+struct CompareLoadReq {
+    source: String,
+    value: String,
+    name: Option<String>,
+}
+
+async fn compare_load(State(st): State<Arc<AppState>>, Json(req): Json<CompareLoadReq>) -> ApiResult {
+    let eng = st.engine.clone();
+    let cmp = st.compare.clone();
+    let data = tokio::task::spawn_blocking(move || cmp.load_reference(&eng, &req.source, &req.value, req.name.as_deref()))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn compare_current(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let cmp = st.compare.clone();
+    let data = tokio::task::spawn_blocking(move || cmp.compare_current(&eng))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn compare_clear(State(st): State<Arc<AppState>>) -> ApiResult {
+    st.compare.clear();
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn trade_generate_query(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.trade_generate_query(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn trade_buy_similar(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.trade_buy_similar(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+#[derive(Deserialize)]
+struct ConfigSearchReq {
+    query: String,
+}
+
+async fn config_search_mods(State(st): State<Arc<AppState>>, Json(req): Json<ConfigSearchReq>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.config_search_mods(&req.query))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn party_action(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.party_action(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
 fn find_root() -> PathBuf {
     if let Ok(env_root) = std::env::var("PATHTUNE_ROOT") {
         return PathBuf::from(env_root);
@@ -583,12 +728,13 @@ async fn main() {
     let root = find_root();
     tracing::info!("PathTune root: {}", root.display());
     let engine = Arc::new(EngineSupervisor::discover(&root).expect("failed to start PoB 2 LuaJIT worker"));
+    let compare = Arc::new(pathtune_engine::CompareManager::new(root.clone()));
     // Pre-load the first Golden Build so initial page load is instant
     if let Err(e) = engine.load_golden("invoker_monk") {
         tracing::warn!("Could not preload invoker_monk: {}", e);
     }
 
-    let state = Arc::new(AppState { engine });
+    let state = Arc::new(AppState { engine, compare });
     let ui_dist = root.join("ui").join("dist");
     let serve_dir = ServeDir::new(&ui_dist).not_found_service(ServeFile::new(ui_dist.join("index.html")));
 
@@ -603,6 +749,8 @@ async fn main() {
         .route("/api/build/new", post(new_blank_build))
         .route("/api/build/character", post(set_character))
         .route("/api/build/loadout", post(set_loadout))
+        .route("/api/build/manage-sets", post(manage_sets))
+        .route("/api/build/share-pobbin", post(share_pobbin))
         .route("/api/build/undo", post(build_undo))
         .route("/api/build/redo", post(build_redo))
         .route("/api/oauth/prepare", post(oauth_prepare))
@@ -612,9 +760,23 @@ async fn main() {
         .route("/api/build/export-poe2-planner", get(export_poe2_planner))
         .route("/api/item/preview", post(preview_item))
         .route("/api/item/equip", post(equip_item))
+        .route("/api/items/uniques", post(search_uniques_ranked))
+        .route("/api/items/crafter-catalog", post(crafter_catalog))
+        .route("/api/items/crafter-build", post(crafter_build_item))
+        .route("/api/items/bench", post(item_bench_action))
         .route("/api/weapon-set", post(set_weapon_set))
         .route("/api/config", post(set_config))
+        .route("/api/config/search-mods", post(config_search_mods))
         .route("/api/skill", post(skill_action))
+        .route("/api/skills/gems-ranked", post(list_gems_ranked))
+        .route("/api/calcs/overview", get(get_calcs_overview))
+        .route("/api/calcs/breakdown", post(get_stat_breakdown))
+        .route("/api/compare/load", post(compare_load))
+        .route("/api/compare/current", get(compare_current))
+        .route("/api/compare/clear", post(compare_clear))
+        .route("/api/trade/query", post(trade_generate_query))
+        .route("/api/trade/buy-similar", post(trade_buy_similar))
+        .route("/api/party", post(party_action))
         .route("/api/tree/static", get(tree_static))
         .route("/api/tree/preview", post(tree_preview))
         .route("/api/tree/toggle", post(tree_toggle))

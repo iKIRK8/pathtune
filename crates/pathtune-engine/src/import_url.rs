@@ -43,6 +43,13 @@ pub fn resolve_build_url(input: &str) -> Option<(String, &'static str)> {
         }
     }
 
+    if let Some(rest) = url.strip_prefix("maxroll.gg/poe2/pob/") {
+        let clean = rest.trim_matches('/');
+        if is_safe_id(clean) {
+            return Some((format!("https://maxroll.gg/poe2/api/pob/{}", clean), "maxroll.gg"));
+        }
+    }
+
     if let Some(rest) = url.strip_prefix("pastebin.com/") {
         let clean = rest.trim_start_matches("raw/").trim_matches('/');
         if is_safe_id(clean) {
@@ -66,14 +73,14 @@ fn is_safe_id(id: &str) -> bool {
 pub fn fetch_share_code(url: &str) -> Result<(String, &'static str), EngineError> {
     let (download_url, site_label) = resolve_build_url(url).ok_or_else(|| {
         EngineError::Lua(
-            "Unsupported URL. Paste a pobb.in, poe.ninja/poe2/pob, pob.codes, poe2db.tw/pob, or pastebin.com link."
+            "Unsupported URL. Paste a pobb.in, maxroll.gg/poe2/pob, poe.ninja/poe2/pob, pob.codes, poe2db.tw/pob, or pastebin.com link."
                 .into(),
         )
     })?;
 
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
-        .user_agent("PathTune/0.1 (PoE2 Build Workbench)")
+        .user_agent("PathTune/1.0 (PoE2 Build Workbench)")
         .build();
 
     let resp = agent
@@ -90,4 +97,37 @@ pub fn fetch_share_code(url: &str) -> Result<(String, &'static str), EngineError
         return Err(EngineError::Lua(format!("{} returned an empty build response.", site_label)));
     }
     Ok((trimmed, site_label))
+}
+
+/// Uploads a PoB 2 base64url share code directly to pobb.in and returns the public URL.
+pub fn upload_to_pobbin(share_code: &str) -> Result<String, EngineError> {
+    let code = share_code.trim();
+    if code.is_empty() {
+        return Err(EngineError::Lua("Cannot upload an empty share code.".into()));
+    }
+    let agent = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(20))
+        .user_agent("PathTune/1.0 (PoE2 Build Workbench)")
+        .build();
+
+    let resp = agent
+        .post("https://pobb.in/pob/")
+        .set("Content-Type", "text/plain")
+        .send_string(code)
+        .map_err(|e| EngineError::Lua(format!("Failed to upload build to pobb.in: {}", e)))?;
+
+    let id = resp
+        .into_string()
+        .map_err(|e| EngineError::Lua(format!("Could not read pobb.in response: {}", e)))?
+        .trim()
+        .trim_matches('/')
+        .to_string();
+
+    if !is_safe_id(&id) {
+        return Err(EngineError::Lua(format!(
+            "pobb.in returned an unexpected ID: {}",
+            &id[..id.len().min(60)]
+        )));
+    }
+    Ok(format!("https://pobb.in/{}", id))
 }
