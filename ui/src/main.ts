@@ -50,12 +50,15 @@ const state: {
   treeHoverNode: TreeNode | null;
   treePreview: CachedResponse<TreePreviewPayload> | null;
   treeController: TreeCanvasController | null;
+  treeCamera: { cx: number; cy: number; scale: number } | null;
   library: LibraryState | null;
   activeSavedPath: string | null;
   libSearch: string;
   libFolder: string;
   libErr: string;
   showLibSettings: boolean;
+  libActionMode: "none" | "save" | "new" | "folder";
+  libPendingDelete: string | null;
   itemCheckText: string;
   itemCheckSlot: string;
   itemPreview: CachedResponse<ItemPreviewPayload> | null;
@@ -90,12 +93,15 @@ const state: {
   treeHoverNode: null,
   treePreview: null,
   treeController: null,
+  treeCamera: null,
   library: null,
   activeSavedPath: null,
   libSearch: "",
   libFolder: "",
   libErr: "",
   showLibSettings: false,
+  libActionMode: "none",
+  libPendingDelete: null,
   itemCheckText: "",
   itemCheckSlot: "",
   itemPreview: null,
@@ -269,6 +275,7 @@ function render(): void {
   if (!app) return;
 
   if (state.treeController) {
+    state.treeCamera = state.treeController.getCamera();
     state.treeController.destroy();
     state.treeController = null;
   }
@@ -499,7 +506,10 @@ function render(): void {
         onHoverNode: handleTreeHover,
         onClickNode: handleTreeClick,
       });
-      state.treeController.setData(state.treeStatic, s.tree, s.meta.ascendClassName, true);
+      state.treeController.setData(state.treeStatic, s.tree, s.meta.ascendClassName, !state.treeCamera);
+      if (state.treeCamera) {
+        state.treeController.setCamera(state.treeCamera);
+      }
       state.treeController.setSearch(state.treeSearch);
       if (state.treeHeatmapStat !== "off" && state.treePowerReport) {
         state.treeController.setHeatmap(state.treePowerReport.scores);
@@ -1176,17 +1186,45 @@ function renderDialogs(s: BuildSnapshot): string {
           : ""
       }
       <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
-        <input id="lib-search-input" class="ask-input" style="flex:1 1 160px" type="search" placeholder="Search saved builds…" value="${esc(state.libSearch)}" />
-        <select id="lib-folder-filter" class="select-control" style="width:auto;min-width:120px" aria-label="Filter by folder">
+        <input id="lib-search-input" class="ask-input" style="flex:1 1 150px" type="search" placeholder="Search saved builds…" value="${esc(state.libSearch)}" />
+        <select id="lib-folder-filter" class="select-control" style="width:auto;min-width:110px" aria-label="Filter by folder">
           <option value="">All Folders</option>
           ${(state.library?.folders || [])
             .map((f) => `<option value="${esc(f)}" ${f === state.libFolder ? "selected" : ""}>${esc(f)}</option>`)
             .join("")}
         </select>
-        <button type="button" id="btn-lib-new-blank" class="btn btn-sm">+ New Blank Build</button>
-        <button type="button" id="btn-lib-new-folder" class="btn btn-sm">+ Folder</button>
-        <button type="button" id="btn-lib-toggle-settings" class="btn btn-sm">${state.showLibSettings ? "Hide Storage" : "Storage Settings"}</button>
+        <button type="button" id="btn-lib-save-mode" class="btn btn-sm btn-primary" aria-pressed="${state.libActionMode === "save"}">Save Current</button>
+        <button type="button" id="btn-lib-new-blank" class="btn btn-sm" aria-pressed="${state.libActionMode === "new"}">+ New Blank</button>
+        <button type="button" id="btn-lib-new-folder" class="btn btn-sm" aria-pressed="${state.libActionMode === "folder"}">+ Folder</button>
+        <button type="button" id="btn-lib-toggle-settings" class="btn btn-sm">${state.showLibSettings ? "Hide Storage" : "Storage"}</button>
       </div>
+      ${
+        state.libActionMode !== "none"
+          ? `<form id="lib-action-form" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:8px 10px">
+               <input id="lib-action-input" class="ask-input" style="flex:1 1 200px" value="${esc(
+                 state.libActionMode === "save"
+                   ? state.activeSavedPath || `${s.meta.name}.xml`
+                   : state.libActionMode === "new"
+                     ? "My PoE 2 Build"
+                     : ""
+               )}" placeholder="${
+                 state.libActionMode === "save"
+                   ? "Folder/BuildName.xml"
+                   : state.libActionMode === "new"
+                     ? "New blank build name…"
+                     : "New folder name (e.g. League Starters)…"
+               }" />
+               <button type="submit" id="btn-lib-action-confirm" class="btn btn-primary btn-sm">${
+                 state.libActionMode === "save"
+                   ? "Save Build"
+                   : state.libActionMode === "new"
+                     ? "Create Build"
+                     : "Create Folder"
+               }</button>
+               <button type="button" id="btn-lib-action-cancel" class="btn btn-sm">Cancel</button>
+             </form>`
+          : ""
+      }
       ${state.libErr ? `<div class="warn-strip"><strong>Library Error</strong><span>${esc(state.libErr)}</span></div>` : ""}
       ${
         state.showLibSettings && state.library
@@ -1217,7 +1255,7 @@ function renderDialogs(s: BuildSnapshot): string {
             return true;
           });
           if (rows.length === 0) {
-            return `<div class="text-muted" style="font-size:12.5px;padding:14px 6px">No saved builds yet. Click <strong>Save</strong> in the left rail to save your current build as a PoB-compatible <code>.xml</code> file, or click <strong>+ New Blank Build</strong>.</div>`;
+            return `<div class="text-muted" style="font-size:12.5px;padding:14px 6px">No saved builds yet. Click <strong>Save Current</strong> above to save your active build as a PoB-compatible <code>.xml</code> file, or click <strong>+ New Blank</strong>.</div>`;
           }
           return rows
             .map(
@@ -1230,7 +1268,7 @@ function renderDialogs(s: BuildSnapshot): string {
                 <div style="display:flex;gap:5px;flex-shrink:0">
                   <button type="button" class="btn btn-sm btn-primary" data-lib-open="${esc(b.relPath)}">Open</button>
                   <button type="button" class="btn btn-sm" data-lib-dup="${esc(b.relPath)}">Duplicate</button>
-                  <button type="button" class="btn btn-sm" data-lib-del="${esc(b.relPath)}">Delete</button>
+                  <button type="button" class="btn btn-sm" data-lib-del="${esc(b.relPath)}">${state.libPendingDelete === b.relPath ? "Confirm?" : "Delete"}</button>
                 </div>
               </div>`
             )
@@ -1465,9 +1503,15 @@ function bindEvents(s: BuildSnapshot): void {
       state.loading = true;
       state.activeGoldenId = id;
       state.snapshot = await api.loadGolden(id);
+      state.activeSavedPath = null;
+      state.treePowerReport = null;
+      state.treeHeatmapStat = "off";
+      state.treePickerNode = null;
+      state.treeCamera = null;
       state.exportCodeText = "";
       state.plannerJsonText = "";
       state.askAnswer = null;
+      await ensureTreeStatic(state.snapshot.tree.treeVersion);
       state.loading = false;
       await refreshHealth();
       showToast(`Loaded ${state.snapshot.meta.name}`);
@@ -1818,23 +1862,18 @@ function bindEvents(s: BuildSnapshot): void {
     }
   });
   document.getElementById("btn-save-build")?.addEventListener("click", async () => {
-    const defaultName = state.activeSavedPath || `${s.meta.name}.xml`;
-    const target = window.prompt("Save build as (use Folder/Name for folders):", defaultName);
-    if (!target || !target.trim()) return;
-    try {
-      const cleanName = target.trim().replace(/\.xml$/i, "").split("/").pop() || s.meta.name;
-      const res = await api.librarySave(target.trim(), cleanName);
-      state.library = res.library;
-      state.activeSavedPath = res.saved.relPath;
-      state.snapshot = await api.getSnapshot();
-      showToast(`Saved ${res.saved.name}`);
-      render();
-    } catch (err) {
-      showToast(`Save failed: ${(err as Error).message}`);
-    }
+    state.libErr = "";
+    state.libPendingDelete = null;
+    state.libActionMode = "save";
+    await refreshLibrary();
+    render();
+    openDialog("dlg-library");
+    document.getElementById("lib-action-input")?.focus();
   });
   document.getElementById("btn-my-builds")?.addEventListener("click", async () => {
     state.libErr = "";
+    state.libPendingDelete = null;
+    state.libActionMode = "none";
     await refreshLibrary();
     render();
     openDialog("dlg-library");
@@ -1859,31 +1898,69 @@ function bindEvents(s: BuildSnapshot): void {
     render();
     openDialog("dlg-library");
   });
-  document.getElementById("btn-lib-new-blank")?.addEventListener("click", async () => {
-    const name = window.prompt("New blank build name:", "My PoE 2 Build");
-    if (!name || !name.trim()) return;
-    try {
-      state.snapshot = await api.newBlankBuild(s.tree.classId || 0, name.trim());
-      state.activeSavedPath = null;
-      await ensureTreeStatic(state.snapshot.tree.treeVersion);
-      await refreshHealth();
-      (document.getElementById("dlg-library") as HTMLDialogElement | null)?.close();
-      showToast(`Created blank build: ${name.trim()}`);
-      render();
-    } catch (err) {
-      state.libErr = (err as Error).message;
-      render();
-      openDialog("dlg-library");
-    }
+  document.getElementById("btn-lib-save-mode")?.addEventListener("click", () => {
+    state.libActionMode = state.libActionMode === "save" ? "none" : "save";
+    state.libErr = "";
+    render();
+    openDialog("dlg-library");
+    document.getElementById("lib-action-input")?.focus();
   });
-  document.getElementById("btn-lib-new-folder")?.addEventListener("click", async () => {
-    const folder = window.prompt("New folder name (e.g. League Starters):");
-    if (!folder || !folder.trim()) return;
+  document.getElementById("btn-lib-new-blank")?.addEventListener("click", () => {
+    state.libActionMode = state.libActionMode === "new" ? "none" : "new";
+    state.libErr = "";
+    render();
+    openDialog("dlg-library");
+    document.getElementById("lib-action-input")?.focus();
+  });
+  document.getElementById("btn-lib-new-folder")?.addEventListener("click", () => {
+    state.libActionMode = state.libActionMode === "folder" ? "none" : "folder";
+    state.libErr = "";
+    render();
+    openDialog("dlg-library");
+    document.getElementById("lib-action-input")?.focus();
+  });
+  document.getElementById("btn-lib-action-cancel")?.addEventListener("click", () => {
+    state.libActionMode = "none";
+    render();
+    openDialog("dlg-library");
+  });
+  document.getElementById("lib-action-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const val = (document.getElementById("lib-action-input") as HTMLInputElement | null)?.value.trim() || "";
+    if (!val) return;
     try {
-      state.library = await api.libraryCreateFolder(folder.trim());
-      state.libErr = "";
-      render();
-      openDialog("dlg-library");
+      if (state.libActionMode === "save") {
+        const cleanName = val.replace(/\.xml$/i, "").split("/").pop() || s.meta.name;
+        const res = await api.librarySave(val, cleanName);
+        state.library = res.library;
+        state.activeSavedPath = res.saved.relPath;
+        state.snapshot = await api.getSnapshot();
+        state.libActionMode = "none";
+        state.libErr = "";
+        showToast(`Saved ${res.saved.name}`);
+        render();
+        openDialog("dlg-library");
+      } else if (state.libActionMode === "new") {
+        state.snapshot = await api.newBlankBuild(s.tree.classId || 0, val);
+        state.activeSavedPath = null;
+        state.treePowerReport = null;
+        state.treeHeatmapStat = "off";
+        state.treePickerNode = null;
+        state.treeCamera = null;
+        state.libActionMode = "none";
+        await ensureTreeStatic(state.snapshot.tree.treeVersion);
+        await refreshHealth();
+        (document.getElementById("dlg-library") as HTMLDialogElement | null)?.close();
+        showToast(`Created blank build: ${val}`);
+        render();
+      } else if (state.libActionMode === "folder") {
+        state.library = await api.libraryCreateFolder(val);
+        state.libActionMode = "none";
+        state.libErr = "";
+        showToast(`Created folder: ${val}`);
+        render();
+        openDialog("dlg-library");
+      }
     } catch (err) {
       state.libErr = (err as Error).message;
       render();
@@ -1952,6 +2029,10 @@ function bindEvents(s: BuildSnapshot): void {
       try {
         state.snapshot = await api.libraryOpen(rel);
         state.activeSavedPath = rel;
+        state.treePowerReport = null;
+        state.treeHeatmapStat = "off";
+        state.treePickerNode = null;
+        state.treeCamera = null;
         await ensureTreeStatic(state.snapshot.tree.treeVersion);
         await refreshHealth();
         (document.getElementById("dlg-library") as HTMLDialogElement | null)?.close();
@@ -1980,9 +2061,16 @@ function bindEvents(s: BuildSnapshot): void {
   document.querySelectorAll<HTMLButtonElement>("[data-lib-del]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const rel = btn.dataset.libDel!;
-      if (!window.confirm(`Delete saved build "${rel}"?`)) return;
+      if (state.libPendingDelete !== rel) {
+        state.libPendingDelete = rel;
+        render();
+        openDialog("dlg-library");
+        return;
+      }
       try {
+        state.libPendingDelete = null;
         state.library = await api.libraryDelete(rel);
+        showToast(`Deleted ${rel}`);
         render();
         openDialog("dlg-library");
       } catch (err) {

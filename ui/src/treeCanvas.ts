@@ -179,6 +179,17 @@ export class TreeCanvasController {
     this.draw();
   }
 
+  public getCamera(): { cx: number; cy: number; scale: number } {
+    return { cx: this.cx, cy: this.cy, scale: this.scale };
+  }
+
+  public setCamera(cam: { cx: number; cy: number; scale: number }): void {
+    this.cx = cam.cx;
+    this.cy = cam.cy;
+    this.scale = cam.scale;
+    this.draw();
+  }
+
   public destroy(): void {
     this.ro.disconnect();
   }
