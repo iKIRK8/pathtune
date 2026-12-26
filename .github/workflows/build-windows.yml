@@ -65,10 +65,13 @@ jobs:
         run: cargo test -p pathtune-engine -- --test-threads=1
 
       - name: Build frontend UI
+        working-directory: ui
         shell: pwsh
         run: |
-          npm --prefix ui install
-          npm --prefix ui run build
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Stage lean headless PoB 2 resources
         shell: pwsh
@@ -117,19 +120,19 @@ jobs:
             $tag = $env:GITHUB_REF.Substring(10)
           }
           $files = (Get-ChildItem dist-release/*.exe).FullName
-          $exists = gh release view $tag 2>$null
+          $null = gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag $files --clobber
           } else {
-            $notes = @"
-          **PathTune v0.1.0-alpha — Windows Installer**
-
-          Calm, neutral Path of Exile 2 desktop build workbench powered by the unmodified **PathOfBuilding-PoE2** (`cce19dd`) LuaJIT engine (`0.0000%` drift verified across 5 Golden Builds).
-
-          ### How to Install
-          1. Download the `*-setup.exe` file below.
-          2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info → Run anyway** — v0.1 alpha is not code-signed yet).
-          3. Launch **PathTune** from your Start Menu or Desktop.
-          "@
-            gh release create $tag $files --title "PathTune $tag" --notes $notes --prerelease
+            @(
+              "**PathTune $tag - Windows Installer**"
+              ""
+              "Calm, neutral Path of Exile 2 desktop build workbench powered by the unmodified **PathOfBuilding-PoE2** (``cce19dd``) LuaJIT engine (``0.0000%`` drift verified across 5 Golden Builds)."
+              ""
+              "### How to Install"
+              "1. Download the ``*-setup.exe`` file below."
+              "2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway** - v0.1 alpha is not code-signed yet)."
+              "3. Launch **PathTune** from your Start Menu or Desktop."
+            ) | Set-Content -Path release-notes.md -Encoding utf8
+            gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }
