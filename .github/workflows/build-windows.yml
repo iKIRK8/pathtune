@@ -110,12 +110,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v0.1.0-alpha)
+      - name: Publish GitHub Release (v0.1.1-alpha)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v0.1.0-alpha"
+          $tag = "v0.1.1-alpha"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -127,11 +127,15 @@ jobs:
             @(
               "**PathTune $tag - Windows Installer**"
               ""
-              "Calm, neutral Path of Exile 2 desktop build workbench powered by the unmodified **PathOfBuilding-PoE2** (``cce19dd``) LuaJIT engine (``0.0000%`` drift verified across 5 Golden Builds)."
+              "What's new in ``v0.1.1-alpha``:"
+              "- **Soft Paper Light default theme** (easy-on-the-eyes muted stone/paper palette replacing harsh bright white, plus Dark Neutral toggle)."
+              "- **Direct build URL import** — paste a ``pobb.in``, ``poe.ninja/poe2/pob``, ``pob.codes``, ``poe2db.tw/pob``, or ``pastebin.com`` link straight into **Import / Export**."
+              "- **PoE character JSON import** — paste GGG character JSON directly into PoB 2's built-in ``loadBuildFromJSON``."
+              "- **Connect PoE Account (OAuth 2.1 PKCE)** tab ready for read-only sign-in once you supply a GGG-approved ``client_id``."
               ""
               "### How to Install"
               "1. Download the ``*-setup.exe`` file below."
-              "2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway** - v0.1 alpha is not code-signed yet)."
+              "2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway** - alpha builds are not code-signed yet)."
               "3. Launch **PathTune** from your Start Menu or Desktop."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease

@@ -35,30 +35,30 @@
 :root:has(> head > meta[name="color-scheme"][content="light"]),
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg-canvas: #f7f8fa;
-  --bg-surface: #ffffff;
-  --bg-elevated: #eef0f4;
-  --bg-hover: #e5e8ee;
-  --border: #d8dde6;
-  --border-strong: #bec6d4;
-  --text-primary: #14171f;
-  --text-secondary: #4e586a;
-  --text-muted: #697386;
-  --accent-neutral: #14171f;
-  --accent-neutral-fg: #ffffff;
-  --positive: #1a7f52;
-  --positive-bg: rgba(26, 127, 82, 0.10);
-  --negative: #c63636;
-  --negative-bg: rgba(198, 54, 54, 0.09);
-  --caution: #9e6508;
-  --caution-bg: rgba(158, 101, 8, 0.10);
-  --tree-bg: #f1f3f6;
-  --tree-edge: #cbd2de;
-  --tree-edge-alloc: #2c3545;
-  --tree-node: #a6b0c0;
-  --tree-node-alloc: #1c222d;
-  --focus-ring: #2f558c;
-  --shadow-modal: 0 20px 52px rgba(15, 23, 42, 0.18);
+  --bg-canvas: #e1e4e9;
+  --bg-surface: #ebedf1;
+  --bg-elevated: #dadee5;
+  --bg-hover: #d1d6df;
+  --border: #c2c8d4;
+  --border-strong: #a7b0c0;
+  --text-primary: #21252e;
+  --text-secondary: #465061;
+  --text-muted: #5d677a;
+  --accent-neutral: #2b313e;
+  --accent-neutral-fg: #ebedf1;
+  --positive: #1d6b47;
+  --positive-bg: rgba(29, 107, 71, 0.10);
+  --negative: #a83333;
+  --negative-bg: rgba(168, 51, 51, 0.09);
+  --caution: #8a5809;
+  --caution-bg: rgba(138, 88, 9, 0.10);
+  --tree-bg: #dcdfe6;
+  --tree-edge: #bcc3d0;
+  --tree-edge-alloc: #2f3848;
+  --tree-node: #98a2b3;
+  --tree-node-alloc: #222834;
+  --focus-ring: #35588a;
+  --shadow-modal: 0 20px 48px rgba(15, 23, 42, 0.16);
 }
 
 *, *::before, *::after {
@@ -957,6 +957,12 @@ dialog[open] {
   border-bottom: 1px solid var(--border);
   padding-bottom: 8px;
   flex-wrap: wrap;
+}
+
+.dialog-tabs .btn[aria-pressed="true"] {
+  background: var(--accent-neutral);
+  color: var(--accent-neutral-fg);
+  border-color: var(--accent-neutral);
 }
 
 .delta-grid {

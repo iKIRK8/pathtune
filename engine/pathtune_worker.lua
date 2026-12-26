@@ -685,6 +685,24 @@ local function dispatch(cmd, params)
 		loadBuildFromXML(xml, params.name or "Imported Build")
 		runRecalc()
 		return extractSnapshot()
+	elseif cmd == "load_json" then
+		local rawJson = params.json
+		if type(rawJson) ~= "string" or rawJson == "" then
+			error("missing json parameter")
+		end
+		local parsed, _, errDecode = dkjson.decode(rawJson)
+		if errDecode or type(parsed) ~= "table" then
+			error("Invalid character JSON: " .. tostring(errDecode or "expected JSON object"))
+		end
+		if not parsed.character then
+			error("JSON is missing a 'character' object (expected GGG PoE API character response).")
+		end
+		loadBuildFromJSON(rawJson)
+		build.buildName = tostring(params.name or (parsed.character.name) or "Imported Character")
+		build.itemsTab:PopulateSlots()
+		build.configTab:BuildModList()
+		runRecalc()
+		return extractSnapshot()
 	elseif cmd == "get_snapshot" then
 		return extractSnapshot()
 	elseif cmd == "preview_item" then

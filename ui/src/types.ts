@@ -237,3 +237,12 @@ export interface AskResponse {
   groundedFacts: string[];
   suggestedTab: string | null;
 }
+
+export interface OAuthAuthorizationRequest {
+  authorizeUrl: string;
+  state: string;
+  redirectUri: string;
+  scope: string;
+  codeChallenge: string;
+  keychainBackend: string;
+}

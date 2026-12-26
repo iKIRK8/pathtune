@@ -1,6 +1,7 @@
 pub mod ask;
 pub mod cache;
 pub mod clipboard;
+pub mod import_url;
 pub mod oauth;
 pub mod share_code;
 pub mod worker;
@@ -8,7 +9,11 @@ pub mod worker;
 pub use ask::AskResponse;
 pub use cache::{CacheStats, CalcCache};
 pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher};
-pub use oauth::{build_pkce_challenge, PkceChallenge, POE_OAUTH_SCOPES};
+pub use import_url::{fetch_share_code, resolve_build_url};
+pub use oauth::{
+    build_authorization_request, build_pkce_challenge, AuthorizationRequest, PkceChallenge,
+    POE_OAUTH_AUTHORIZE_URL, POE_OAUTH_SCOPES,
+};
 pub use share_code::{decode_share_code, encode_share_code, ShareCodeError};
 pub use worker::{CachedResult, EngineError, EngineSupervisor, GoldenBuildMeta, HealthStatus, GOLDEN_BUILDS};
 
@@ -87,5 +92,33 @@ Implicits: 1
         let warm = sup.preview_item(sample_ring, Some("Ring 1")).expect("warm preview ok");
         assert!(warm.cached, "second preview should be cache hit");
         assert!(warm.elapsed_us < 1000, "warm cache hit took {}us (expected <1000us)", warm.elapsed_us);
+    }
+
+    #[test]
+    fn test_resolve_build_url() {
+        assert_eq!(
+            resolve_build_url("https://pobb.in/AbC123_-x"),
+            Some(("https://pobb.in/pob/AbC123_-x".into(), "pobb.in"))
+        );
+        assert_eq!(
+            resolve_build_url("https://poe.ninja/poe2/pob/77xYz?tab=tree"),
+            Some(("https://poe.ninja/poe2/pob/raw/77xYz".into(), "poe.ninja"))
+        );
+        assert_eq!(
+            resolve_build_url("https://pastebin.com/AbCd1234"),
+            Some(("https://pastebin.com/raw/AbCd1234".into(), "pastebin.com"))
+        );
+        assert!(resolve_build_url("https://evil.example.com/pob/123").is_none());
+        assert!(resolve_build_url("https://pobb.in/../../etc/passwd").is_none());
+    }
+
+    #[test]
+    fn test_oauth_authorization_request() {
+        let req = build_authorization_request("pathtune-demo", "http://127.0.0.1:1420/oauth/callback")
+            .expect("should build PKCE URL");
+        assert!(req.authorize_url.starts_with(POE_OAUTH_AUTHORIZE_URL));
+        assert!(req.authorize_url.contains("code_challenge_method=S256"));
+        assert!(req.authorize_url.contains("account%3Acharacters"));
+        assert!(build_authorization_request("   ", "http://127.0.0.1:1420").is_err());
     }
 }

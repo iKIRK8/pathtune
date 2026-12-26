@@ -94,6 +94,51 @@ async fn load_xml(State(st): State<Arc<AppState>>, Json(req): Json<LoadXmlReq>) 
     Ok(Json(snap))
 }
 
+#[derive(Deserialize)]
+struct LoadUrlReq {
+    url: String,
+    name: Option<String>,
+}
+
+async fn load_url(State(st): State<Arc<AppState>>, Json(req): Json<LoadUrlReq>) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || eng.load_url(&req.url, req.name.as_deref()))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+struct LoadJsonReq {
+    json: String,
+    name: Option<String>,
+}
+
+async fn load_json(State(st): State<Arc<AppState>>, Json(req): Json<LoadJsonReq>) -> ApiResult {
+    let eng = st.engine.clone();
+    let name = req.name.unwrap_or_else(|| "Imported Character".into());
+    let snap = tokio::task::spawn_blocking(move || eng.load_character_json(&req.json, &name))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OAuthPrepareReq {
+    client_id: String,
+    redirect_uri: Option<String>,
+}
+
+async fn oauth_prepare(Json(req): Json<OAuthPrepareReq>) -> ApiResult {
+    let redirect = req
+        .redirect_uri
+        .unwrap_or_else(|| "http://127.0.0.1:1420/oauth/callback".into());
+    let auth = pathtune_engine::build_authorization_request(&req.client_id, &redirect)
+        .map_err(EngineError::Lua)?;
+    Ok(Json(serde_json::to_value(auth).unwrap()))
+}
+
 async fn get_snapshot(State(st): State<Arc<AppState>>) -> ApiResult {
     let eng = st.engine.clone();
     let snap = tokio::task::spawn_blocking(move || eng.get_snapshot())
@@ -261,6 +306,9 @@ async fn main() {
         .route("/api/build/load-golden", post(load_golden))
         .route("/api/build/load-code", post(load_code))
         .route("/api/build/load-xml", post(load_xml))
+        .route("/api/build/load-url", post(load_url))
+        .route("/api/build/load-json", post(load_json))
+        .route("/api/oauth/prepare", post(oauth_prepare))
         .route("/api/build/snapshot", get(get_snapshot))
         .route("/api/build/export-code", get(export_code))
         .route("/api/build/export-xml", get(export_xml))

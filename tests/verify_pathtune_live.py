@@ -42,22 +42,23 @@ def main():
         page.wait_for_selector("#vital-dps", timeout=15000)
         page.wait_for_timeout(300)
 
-        # 1. Desktop Dark Neutral Overview screenshot & overflow check
+        # 1. Desktop Soft Paper Light Overview screenshot & overflow check
         overflow_dt = page.evaluate("document.documentElement.scrollWidth - window.innerWidth")
         assert overflow_dt <= 0, f"Desktop horizontal overflow: {overflow_dt}px"
-        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_dark_overview.png"), full_page=False)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_light_overview.png"), full_page=False)
 
-        # 2. Check initial theme is dark, toggle to light, verify, screenshot, toggle back
+        # 2. Check initial theme is light (Soft Paper Light), toggle to dark, verify, screenshot, toggle back
         meta_initial = page.evaluate("document.querySelector('meta[name=\"color-scheme\"]').content")
-        assert meta_initial == "dark", f"Expected dark default, got {meta_initial}"
-        bg_dark = page.evaluate("getComputedStyle(document.body).backgroundColor")
+        assert meta_initial == "light", f"Expected Soft Paper Light default, got {meta_initial}"
+        bg_light = page.evaluate("getComputedStyle(document.body).backgroundColor")
+        assert bg_light != "rgb(255, 255, 255)", f"Light theme must not be harsh pure white: {bg_light}"
         page.click("#theme-toggle")
         page.wait_for_timeout(150)
-        meta_light = page.evaluate("document.querySelector('meta[name=\"color-scheme\"]').content")
-        assert meta_light == "light", f"Expected light after toggle, got {meta_light}"
-        bg_light = page.evaluate("getComputedStyle(document.body).backgroundColor")
-        assert bg_dark != bg_light, f"Background color did not change on theme toggle: {bg_dark}"
-        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_light_overview.png"), full_page=False)
+        meta_dark = page.evaluate("document.querySelector('meta[name=\"color-scheme\"]').content")
+        assert meta_dark == "dark", f"Expected dark after toggle, got {meta_dark}"
+        bg_dark = page.evaluate("getComputedStyle(document.body).backgroundColor")
+        assert bg_dark != bg_light, f"Background color did not change on theme toggle: {bg_light}"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_dark_overview.png"), full_page=False)
         page.click("#theme-toggle")
         page.wait_for_timeout(150)
 
@@ -203,6 +204,36 @@ def main():
         page.wait_for_selector(".ask-answer")
         assert "Effective Hit Pool" in page.inner_text(".ask-answer")
         print("OK: Quick Ask bar grounded answer verified")
+
+        # 9b. Import & Connect Build modal (invalid URL allowlist rejection + OAuth 2.1 PKCE S256 link)
+        page.click("#btn-import-export")
+        page.wait_for_selector("#dlg-import-export[open]")
+        errors_before_neg = len(console_errors)
+        page.fill("#ie-import-text", "https://evil.example.com/foo")
+        with page.expect_response(lambda r: "/api/build/load-url" in r.url):
+            page.click("#btn-do-import")
+        page.wait_for_selector("#dlg-import-export .warn-strip", timeout=5000)
+        err_txt = page.inner_text("#dlg-import-export .warn-strip")
+        assert "Import Error" in err_txt, f"Expected Import Error banner, got: {err_txt}"
+        # Drop strictly the single intentional 400 logged by Chromium for the blocked URL test
+        if len(console_errors) > errors_before_neg and "400 (Bad Request)" in console_errors[errors_before_neg]:
+            del console_errors[errors_before_neg]
+
+        page.click('[data-ie-mode="oauth"]')
+        page.wait_for_selector("#oauth-client-id", timeout=5000)
+        page.fill("#oauth-client-id", "pathtune-test-client")
+        with page.expect_response(lambda r: "/api/oauth/prepare" in r.url and r.status == 200):
+            page.click("#btn-oauth-gen")
+        page.wait_for_selector("#btn-oauth-copy", timeout=5000)
+        oauth_txt = page.inner_text("#dlg-import-export")
+        oauth_url = page.input_value("#dlg-import-export textarea[readonly]")
+        assert "https://www.pathofexile.com/oauth/authorize" in oauth_url, f"Unexpected OAuth URL: {oauth_url}"
+        assert "code_challenge_method=S256" in oauth_url, f"Missing S256 PKCE in OAuth URL: {oauth_url}"
+        assert "PKCE S256 Ready" in oauth_txt
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_import_oauth.png"), full_page=False)
+        page.click('#dlg-import-export form[method="dialog"] button')
+        page.wait_for_timeout(150)
+        print("OK: Import URL allowlist error + OAuth 2.1 PKCE S256 link generator verified")
 
         # 10. Mobile 390x844 overflow check & screenshot
         page.set_viewport_size({"width": 390, "height": 844})

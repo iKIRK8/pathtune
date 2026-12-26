@@ -445,6 +445,28 @@ impl EngineSupervisor {
         self.load_xml(&xml, name)
     }
 
+    pub fn load_url(&self, url: &str, name: Option<&str>) -> Result<Value, EngineError> {
+        let (code, source) = crate::import_url::fetch_share_code(url)?;
+        let label = name
+            .filter(|s| !s.trim().is_empty())
+            .map(String::from)
+            .unwrap_or_else(|| format!("Imported from {}", source));
+        if code.starts_with('<') {
+            self.load_xml(&code, &label)
+        } else {
+            self.load_share_code(&code, &label)
+        }
+    }
+
+    pub fn load_character_json(&self, json_text: &str, name: &str) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker(
+            "load_json",
+            json!({ "json": json_text, "name": name }),
+            true,
+        )?;
+        Ok(snap)
+    }
+
     pub fn get_snapshot(&self) -> Result<Value, EngineError> {
         let (snap, _) = self.call_worker("get_snapshot", json!({}), false)?;
         Ok(snap)

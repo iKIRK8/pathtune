@@ -56,6 +56,29 @@ async fn load_xml(st: State<'_, AppState>, xml: String, name: Option<String>) ->
 }
 
 #[tauri::command]
+async fn load_url(st: State<'_, AppState>, url: String, name: Option<String>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.load_url(&url, name.as_deref()).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn load_character_json(st: State<'_, AppState>, json: String, name: Option<String>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.load_character_json(&json, name.as_deref().unwrap_or("Imported Character"))
+            .map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn oauth_prepare(client_id: String, redirect_uri: Option<String>) -> Result<pathtune_engine::AuthorizationRequest, String> {
+    let redirect = redirect_uri.unwrap_or_else(|| "http://127.0.0.1:1420/oauth/callback".into());
+    pathtune_engine::build_authorization_request(&client_id, &redirect)
+}
+
+#[tauri::command]
 async fn get_snapshot(st: State<'_, AppState>) -> Result<Value, String> {
     run_blocking(st.engine.clone(), |eng| eng.get_snapshot().map_err(err_str)).await
 }
@@ -197,6 +220,9 @@ pub fn run() {
             load_golden,
             load_code,
             load_xml,
+            load_url,
+            load_character_json,
+            oauth_prepare,
             get_snapshot,
             export_code,
             export_xml,

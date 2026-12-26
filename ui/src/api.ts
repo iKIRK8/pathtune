@@ -82,6 +82,36 @@ export const api = {
     });
   },
 
+  async loadUrl(url: string, name?: string): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("load_url", { url, name });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/load-url", {
+      method: "POST",
+      body: JSON.stringify({ url, name }),
+    });
+  },
+
+  async loadCharacterJson(json: string, name?: string): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("load_character_json", { json, name });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/load-json", {
+      method: "POST",
+      body: JSON.stringify({ json, name }),
+    });
+  },
+
+  async oauthPrepare(clientId: string, redirectUri?: string): Promise<import("./types").OAuthAuthorizationRequest> {
+    const t = tauriInvoke<import("./types").OAuthAuthorizationRequest>("oauth_prepare", {
+      clientId,
+      redirectUri: redirectUri || null,
+    });
+    if (t) return t;
+    return httpJson<import("./types").OAuthAuthorizationRequest>("/api/oauth/prepare", {
+      method: "POST",
+      body: JSON.stringify({ clientId, redirectUri: redirectUri || undefined }),
+    });
+  },
+
   async getSnapshot(): Promise<BuildSnapshot> {
     const t = tauriInvoke<BuildSnapshot>("get_snapshot");
     if (t) return t;
