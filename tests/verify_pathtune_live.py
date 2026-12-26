@@ -150,10 +150,10 @@ def main():
             f"OK: Item Check cached + equipped (LRes {res_pre_ring:.0f}% -> {snap_post_ring['vitals']['LightningResist']:.0f}%, Life {life_pre_ring:.0f} -> {snap_post_ring['vitals']['Life']:.0f})"
         )
 
-        # 7. Passive Tree canvas + hover preview + click toggle
+        # 7. Full ~5,400-node In-Game Passive Tree canvas + frontier preview + toggle + Heatmap
         page.click('[data-tab="tree"]')
         page.wait_for_selector("#tree-canvas", timeout=10000)
-        page.wait_for_timeout(400)
+        page.wait_for_timeout(450)
         non_empty = page.evaluate(
             """() => {
               const c = document.getElementById('tree-canvas');
@@ -167,14 +167,27 @@ def main():
             }"""
         )
         assert non_empty > 5, f"Passive tree canvas appeared blank (diff pixels={non_empty})"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_tree.png"), full_page=False)
+
+        # Verify Full Tree view + Best DPS Nodes Heatmap
+        page.click("#tree-fit-all")
+        page.wait_for_timeout(200)
+        with page.expect_response(lambda r: "/api/tree/power-report" in r.url and r.status == 200):
+            page.select_option("#tree-heatmap-select", "CombinedDPS")
+        page.wait_for_selector(".tree-heatmap-panel", timeout=15000)
+        page.wait_for_timeout(250)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_tree_full_heatmap.png"), full_page=False)
+        page.select_option("#tree-heatmap-select", "off")
+        page.wait_for_timeout(150)
+
         # Exercise real 1-hop unallocated passive node preview (cold + warm <1ms) and toggle allocate/refund
         snap_tree = api_json("/api/build/snapshot")
         pts_before = snap_tree["meta"]["pointsUsed"]
         candidate = next(
-            (n for n in snap_tree["tree"]["nodes"] if not n["alloc"] and n["pathLen"] == 1 and not n["isAscendancy"] and n["type"] not in ("ClassStart", "AscendClassStart", "Mastery")),
+            (n for n in snap_tree["tree"]["frontier"] if n["pathLen"] == 1 and not n["isAscendancy"] and n["type"] not in ("ClassStart", "AscendClassStart", "Mastery")),
             None,
         )
-        assert candidate is not None, "Expected at least one 1-hop unallocated passive node"
+        assert candidate is not None, "Expected at least one 1-hop unallocated passive node in frontier"
         p_cold = api_json("/api/tree/preview", "POST", {"nodeId": candidate["id"]})
         p_warm = api_json("/api/tree/preview", "POST", {"nodeId": candidate["id"]})
         assert not p_cold["cached"], "Expected cold tree preview miss"
@@ -183,8 +196,24 @@ def main():
         assert snap_alloc["meta"]["pointsUsed"] == pts_before + 1, f"Expected +1 point after alloc ({pts_before} -> {snap_alloc['meta']['pointsUsed']})"
         snap_revert = api_json("/api/tree/toggle", "POST", {"nodeId": candidate["id"]})
         assert snap_revert["meta"]["pointsUsed"] == pts_before, f"Expected revert to {pts_before} after refund"
-        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_tree.png"), full_page=False)
-        print(f"OK: Passive tree rendered (diff={non_empty}), preview cached ({p_warm['elapsedUs']}us), alloc/refund ({candidate['name']}: {pts_before}->{pts_before+1}->{pts_before})")
+        print(f"OK: Full Passive Tree rendered (diff={non_empty}), Heatmap verified, preview cached ({p_warm['elapsedUs']}us), alloc/refund ({candidate['name']}: {pts_before}->{pts_before+1}->{pts_before})")
+
+        # 7b. Editable Character Level + Undo / Redo + My Builds Library modal
+        with page.expect_response(lambda r: "/api/build/character" in r.url and r.status == 200):
+            page.fill("#char-level-input", "94")
+            page.locator("#char-level-input").dispatch_event("change")
+        page.wait_for_function("() => document.querySelector('#char-level-input')?.value === '94'", timeout=10000)
+        with page.expect_response(lambda r: "/api/build/undo" in r.url and r.status == 200):
+            page.click("#btn-undo")
+        page.wait_for_function("() => document.querySelector('#char-level-input')?.value === '88'", timeout=10000)
+        page.click("#btn-my-builds")
+        page.wait_for_selector("#dlg-library[open]", timeout=5000)
+        page.click("#btn-lib-toggle-settings")
+        page.wait_for_selector("#lib-custom-dir-input", timeout=5000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_library.png"), full_page=False)
+        page.click('#dlg-library form[method="dialog"] button')
+        page.wait_for_timeout(150)
+        print("OK: Editable Character Level, Undo/Redo, and My Builds Library modal verified")
 
         # 8. Classic PoB 2 share-code round-trip + PoE 2 .build planner JSON export
         snap_before_rt = api_json("/api/build/snapshot")

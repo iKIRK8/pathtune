@@ -110,12 +110,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v0.1.1-alpha)
+      - name: Publish GitHub Release (v0.2.0-alpha)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v0.1.1-alpha"
+          $tag = "v0.2.0-alpha"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -125,16 +125,16 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer**"
+              "**PathTune $tag - Windows Installer (Phase 1 Parity Upgrade)**"
               ""
-              "What's new in ``v0.1.1-alpha``:"
-              "- **Soft Paper Light default theme** (easy-on-the-eyes muted stone/paper palette replacing harsh bright white, plus Dark Neutral toggle)."
-              "- **Direct build URL import** — paste a ``pobb.in``, ``poe.ninja/poe2/pob``, ``pob.codes``, ``poe2db.tw/pob``, or ``pastebin.com`` link straight into **Import / Export**."
-              "- **PoE character JSON import** — paste GGG character JSON directly into PoB 2's built-in ``loadBuildFromJSON``."
-              "- **Connect PoE Account (OAuth 2.1 PKCE)** tab ready for read-only sign-in once you supply a GGG-approved ``client_id``."
+              "What's new in ``v0.2.0-alpha``:"
+              "- **Full ~5,400-Node In-Game PoE 2 Passive Tree Replica** — Complete passive wheel with exact curved orbital arcs, cluster rings, Ascendancy wheel focus, Weapon Set I/II split allocation colors, contextual ``+5 STR/DEX/INT`` & Campaign Quest Reward popovers, and a 1-click **Best Upgrades Heatmap** (DPS / eHP / Life)."
+              "- **My Builds Local Library & Profiles** — Save, organize in folders, duplicate, and open standard PoB-compatible ``.xml`` builds locally, with 1-click **Safe Copy Import** from your existing classic PoB 2 ``Builds`` folder + an optional custom/shared folder setting."
+              "- **Editable Character Header, Progression Loadouts & Global Undo/Redo** — Edit Level, Class, and Ascendancy inline, switch multi-stage Loadouts from imported guides, and press ``Ctrl+Z`` / ``Ctrl+Y`` across any build change."
+              "- **Soft Paper Light Default Theme** (+ Dark Neutral toggle) & **0.0000% PoB 2 Math Parity**."
               ""
               "### How to Install"
-              "1. Download the ``*-setup.exe`` file below."
+              "1. Download ``PathTune_0.2.0_x64-setup.exe`` below."
               "2. Double-click to install (if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway** - alpha builds are not code-signed yet)."
               "3. Launch **PathTune** from your Start Menu or Desktop."
             ) | Set-Content -Path release-notes.md -Encoding utf8

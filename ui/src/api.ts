@@ -187,6 +187,12 @@ export const api = {
     });
   },
 
+  async getTreeStatic(): Promise<import("./types").TreeStaticPayload> {
+    const t = tauriInvoke<import("./types").TreeStaticPayload>("get_tree_static");
+    if (t) return t;
+    return httpJson<import("./types").TreeStaticPayload>("/api/tree/static");
+  },
+
   async previewTreeNode(nodeId: number): Promise<CachedResponse<TreePreviewPayload>> {
     const t = tauriInvoke<CachedResponse<TreePreviewPayload>>("tree_preview", { nodeId });
     if (t) return t;
@@ -196,12 +202,196 @@ export const api = {
     });
   },
 
-  async toggleTreeNode(nodeId: number): Promise<BuildSnapshot> {
-    const t = tauriInvoke<BuildSnapshot>("tree_toggle", { nodeId });
+  async toggleTreeNode(nodeId: number, allocMode?: number): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("tree_toggle", {
+      nodeId,
+      allocMode: allocMode ?? null,
+    });
     if (t) return t;
     return httpJson<BuildSnapshot>("/api/tree/toggle", {
       method: "POST",
-      body: JSON.stringify({ nodeId }),
+      body: JSON.stringify({ nodeId, allocMode }),
+    });
+  },
+
+  async treeSetAllocMode(allocMode: number): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("tree_set_alloc_mode", { allocMode });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/tree/alloc-mode", {
+      method: "POST",
+      body: JSON.stringify({ allocMode }),
+    });
+  },
+
+  async treeSetAttribute(nodeId: number, attribute: string, allocMode?: number): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("tree_set_attribute", {
+      nodeId,
+      attribute,
+      allocMode: allocMode ?? null,
+    });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/tree/attribute", {
+      method: "POST",
+      body: JSON.stringify({ nodeId, attribute, allocMode }),
+    });
+  },
+
+  async treeSetQuestVariant(nodeId: number, effectId: number): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("tree_set_quest_variant", { nodeId, effectId });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/tree/quest-variant", {
+      method: "POST",
+      body: JSON.stringify({ nodeId, effectId }),
+    });
+  },
+
+  async treePowerReport(
+    stat: "CombinedDPS" | "TotalEHP" | "Life" = "CombinedDPS",
+    maxDepth = 4,
+    limit = 15
+  ): Promise<CachedResponse<import("./types").TreePowerReport>> {
+    const t = tauriInvoke<CachedResponse<import("./types").TreePowerReport>>("tree_power_report", {
+      stat,
+      maxDepth,
+      limit,
+    });
+    if (t) return t;
+    return httpJson<CachedResponse<import("./types").TreePowerReport>>("/api/tree/power-report", {
+      method: "POST",
+      body: JSON.stringify({ stat, maxDepth, limit }),
+    });
+  },
+
+  async newBlankBuild(classId: number, name: string): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("new_blank_build", { classId, name });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/new", {
+      method: "POST",
+      body: JSON.stringify({ classId, name }),
+    });
+  },
+
+  async setCharacter(params: {
+    name?: string;
+    level?: number;
+    classId?: number;
+    ascendClassId?: number;
+  }): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("set_character", { params });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/character", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async setLoadout(params: {
+    name?: string;
+    specIndex?: number;
+    skillSetId?: number;
+    itemSetId?: number;
+    configSetId?: number;
+  }): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("set_loadout", { params });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/loadout", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async undo(): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("build_undo");
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/undo", { method: "POST" });
+  },
+
+  async redo(): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("build_redo");
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/redo", { method: "POST" });
+  },
+
+  async libraryList(): Promise<import("./types").LibraryState> {
+    const t = tauriInvoke<import("./types").LibraryState>("library_list");
+    if (t) return t;
+    return httpJson<import("./types").LibraryState>("/api/library");
+  },
+
+  async librarySave(
+    relPath: string,
+    name?: string
+  ): Promise<{ saved: import("./types").SavedBuildMeta; library: import("./types").LibraryState }> {
+    const t = tauriInvoke<{ saved: import("./types").SavedBuildMeta; library: import("./types").LibraryState }>(
+      "library_save",
+      { relPath, name: name ?? null }
+    );
+    if (t) return t;
+    return httpJson("/api/library/save", {
+      method: "POST",
+      body: JSON.stringify({ relPath, name }),
+    });
+  },
+
+  async libraryOpen(relPath: string): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("library_open", { relPath });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/library/open", {
+      method: "POST",
+      body: JSON.stringify({ relPath }),
+    });
+  },
+
+  async libraryDelete(relPath: string): Promise<import("./types").LibraryState> {
+    const t = tauriInvoke<import("./types").LibraryState>("library_delete", { relPath });
+    if (t) return t;
+    return httpJson<import("./types").LibraryState>("/api/library/delete", {
+      method: "POST",
+      body: JSON.stringify({ relPath }),
+    });
+  },
+
+  async libraryDuplicate(relPath: string, newName?: string): Promise<import("./types").LibraryState> {
+    const t = tauriInvoke<import("./types").LibraryState>("library_duplicate", {
+      relPath,
+      newName: newName ?? null,
+    });
+    if (t) return t;
+    return httpJson<import("./types").LibraryState>("/api/library/duplicate", {
+      method: "POST",
+      body: JSON.stringify({ relPath, newName }),
+    });
+  },
+
+  async libraryCreateFolder(relFolder: string): Promise<import("./types").LibraryState> {
+    const t = tauriInvoke<import("./types").LibraryState>("library_create_folder", { relFolder });
+    if (t) return t;
+    return httpJson<import("./types").LibraryState>("/api/library/folder", {
+      method: "POST",
+      body: JSON.stringify({ relFolder }),
+    });
+  },
+
+  async libraryImportPob2(
+    sourceDir?: string
+  ): Promise<{ import: import("./types").Pob2ImportResult; library: import("./types").LibraryState }> {
+    const t = tauriInvoke<{ import: import("./types").Pob2ImportResult; library: import("./types").LibraryState }>(
+      "library_import_pob2",
+      { sourceDir: sourceDir || null }
+    );
+    if (t) return t;
+    return httpJson("/api/library/import-pob2", {
+      method: "POST",
+      body: JSON.stringify({ sourceDir: sourceDir || undefined }),
+    });
+  },
+
+  async librarySetFolder(customDir: string | null): Promise<import("./types").LibraryState> {
+    const t = tauriInvoke<import("./types").LibraryState>("library_set_folder", { customDir });
+    if (t) return t;
+    return httpJson<import("./types").LibraryState>("/api/library/set-folder", {
+      method: "POST",
+      body: JSON.stringify({ customDir }),
     });
   },
 

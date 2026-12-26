@@ -231,6 +231,15 @@ async fn skill_action(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -
 #[serde(rename_all = "camelCase")]
 struct TreeNodeReq {
     node_id: u64,
+    alloc_mode: Option<u32>,
+}
+
+async fn tree_static(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.get_tree_static())
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
 }
 
 async fn tree_preview(State(st): State<Arc<AppState>>, Json(req): Json<TreeNodeReq>) -> ApiResult {
@@ -243,10 +252,293 @@ async fn tree_preview(State(st): State<Arc<AppState>>, Json(req): Json<TreeNodeR
 
 async fn tree_toggle(State(st): State<Arc<AppState>>, Json(req): Json<TreeNodeReq>) -> ApiResult {
     let eng = st.engine.clone();
-    let snap = tokio::task::spawn_blocking(move || eng.toggle_tree_node(req.node_id))
+    let snap = tokio::task::spawn_blocking(move || {
+        eng.toggle_tree_node_with_mode(req.node_id, req.alloc_mode)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AllocModeReq {
+    alloc_mode: u32,
+}
+
+async fn tree_set_alloc_mode(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<AllocModeReq>,
+) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || eng.tree_set_alloc_mode(req.alloc_mode))
         .await
         .map_err(|e| EngineError::Ipc(e.to_string()))??;
     Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TreeAttrReq {
+    node_id: u64,
+    attribute: String,
+    alloc_mode: Option<u32>,
+}
+
+async fn tree_set_attribute(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<TreeAttrReq>,
+) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || {
+        eng.tree_set_attribute(req.node_id, &req.attribute, req.alloc_mode)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TreeQuestReq {
+    node_id: u64,
+    effect_id: u64,
+}
+
+async fn tree_set_quest_variant(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<TreeQuestReq>,
+) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || {
+        eng.tree_set_quest_variant(req.node_id, req.effect_id)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TreePowerReq {
+    stat: Option<String>,
+    max_depth: Option<u32>,
+    limit: Option<u32>,
+}
+
+async fn tree_power_report(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<TreePowerReq>,
+) -> ApiResult {
+    let eng = st.engine.clone();
+    let stat = req.stat.unwrap_or_else(|| "CombinedDPS".into());
+    let max_depth = req.max_depth.unwrap_or(4);
+    let limit = req.limit.unwrap_or(15);
+    let res = tokio::task::spawn_blocking(move || eng.tree_power_report(&stat, max_depth, limit))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(serde_json::to_value(res).unwrap()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NewBlankReq {
+    class_id: Option<u32>,
+    name: Option<String>,
+}
+
+async fn new_blank_build(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<NewBlankReq>,
+) -> ApiResult {
+    let eng = st.engine.clone();
+    let cid = req.class_id.unwrap_or(0);
+    let name = req.name.unwrap_or_else(|| "New Build".into());
+    let snap = tokio::task::spawn_blocking(move || eng.new_blank_build(cid, &name))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+async fn set_character(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || eng.set_character(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+async fn set_loadout(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || eng.set_loadout(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+async fn build_undo(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || eng.undo())
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+async fn build_redo(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || eng.redo())
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+async fn library_list() -> ApiResult {
+    let lib = tokio::task::spawn_blocking(pathtune_engine::list_library)
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(serde_json::to_value(lib).unwrap()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LibrarySaveReq {
+    rel_path: String,
+    name: Option<String>,
+}
+
+async fn library_save(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<LibrarySaveReq>,
+) -> ApiResult {
+    let eng = st.engine.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        if let Some(n) = req.name.as_deref().filter(|s| !s.trim().is_empty()) {
+            let _ = eng.set_character(json!({ "name": n }));
+        }
+        let xml = eng.export_xml()?;
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        let meta = pathtune_engine::save_build_to(&dir, &req.rel_path, &xml)?;
+        let lib = pathtune_engine::list_library()?;
+        Ok::<_, EngineError>(json!({ "saved": meta, "library": lib }))
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(res))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LibraryPathReq {
+    rel_path: String,
+}
+
+async fn library_open(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<LibraryPathReq>,
+) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        let (name, xml) = pathtune_engine::read_build_from(&dir, &req.rel_path)?;
+        eng.load_xml(&xml, &name)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+async fn library_delete(Json(req): Json<LibraryPathReq>) -> ApiResult {
+    let lib = tokio::task::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        pathtune_engine::delete_build_from(&dir, &req.rel_path)?;
+        pathtune_engine::list_library()
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(serde_json::to_value(lib).unwrap()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LibraryRenameReq {
+    old_rel_path: String,
+    new_rel_path: String,
+}
+
+async fn library_rename(Json(req): Json<LibraryRenameReq>) -> ApiResult {
+    let lib = tokio::task::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        pathtune_engine::rename_build_in(&dir, &req.old_rel_path, &req.new_rel_path)?;
+        pathtune_engine::list_library()
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(serde_json::to_value(lib).unwrap()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LibraryDupReq {
+    rel_path: String,
+    new_name: Option<String>,
+}
+
+async fn library_duplicate(Json(req): Json<LibraryDupReq>) -> ApiResult {
+    let lib = tokio::task::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        pathtune_engine::duplicate_build_in(&dir, &req.rel_path, req.new_name.as_deref())?;
+        pathtune_engine::list_library()
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(serde_json::to_value(lib).unwrap()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LibraryFolderReq {
+    rel_folder: String,
+}
+
+async fn library_create_folder(Json(req): Json<LibraryFolderReq>) -> ApiResult {
+    let lib = tokio::task::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        pathtune_engine::create_folder_in(&dir, &req.rel_folder)?;
+        pathtune_engine::list_library()
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(serde_json::to_value(lib).unwrap()))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LibraryImportPob2Req {
+    source_dir: Option<String>,
+}
+
+async fn library_import_pob2(Json(req): Json<LibraryImportPob2Req>) -> ApiResult {
+    let res = tokio::task::spawn_blocking(move || {
+        let summary = pathtune_engine::import_classic_pob2_builds(req.source_dir.as_deref())?;
+        let lib = pathtune_engine::list_library()?;
+        Ok::<_, EngineError>(json!({ "import": summary, "library": lib }))
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(res))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LibrarySetFolderReq {
+    custom_dir: Option<String>,
+}
+
+async fn library_set_folder(Json(req): Json<LibrarySetFolderReq>) -> ApiResult {
+    let lib = tokio::task::spawn_blocking(move || pathtune_engine::set_custom_builds_dir(req.custom_dir))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(serde_json::to_value(lib).unwrap()))
 }
 
 #[derive(Deserialize)]
@@ -308,6 +600,11 @@ async fn main() {
         .route("/api/build/load-xml", post(load_xml))
         .route("/api/build/load-url", post(load_url))
         .route("/api/build/load-json", post(load_json))
+        .route("/api/build/new", post(new_blank_build))
+        .route("/api/build/character", post(set_character))
+        .route("/api/build/loadout", post(set_loadout))
+        .route("/api/build/undo", post(build_undo))
+        .route("/api/build/redo", post(build_redo))
         .route("/api/oauth/prepare", post(oauth_prepare))
         .route("/api/build/snapshot", get(get_snapshot))
         .route("/api/build/export-code", get(export_code))
@@ -318,8 +615,22 @@ async fn main() {
         .route("/api/weapon-set", post(set_weapon_set))
         .route("/api/config", post(set_config))
         .route("/api/skill", post(skill_action))
+        .route("/api/tree/static", get(tree_static))
         .route("/api/tree/preview", post(tree_preview))
         .route("/api/tree/toggle", post(tree_toggle))
+        .route("/api/tree/alloc-mode", post(tree_set_alloc_mode))
+        .route("/api/tree/attribute", post(tree_set_attribute))
+        .route("/api/tree/quest-variant", post(tree_set_quest_variant))
+        .route("/api/tree/power-report", post(tree_power_report))
+        .route("/api/library", get(library_list))
+        .route("/api/library/save", post(library_save))
+        .route("/api/library/open", post(library_open))
+        .route("/api/library/delete", post(library_delete))
+        .route("/api/library/rename", post(library_rename))
+        .route("/api/library/duplicate", post(library_duplicate))
+        .route("/api/library/folder", post(library_create_folder))
+        .route("/api/library/import-pob2", post(library_import_pob2))
+        .route("/api/library/set-folder", post(library_set_folder))
         .route("/api/ask", post(ask))
         .fallback_service(serve_dir)
         .layer(CorsLayer::permissive())

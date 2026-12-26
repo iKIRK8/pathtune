@@ -362,64 +362,180 @@ local function computeWeakestSlots()
 	return rows
 end
 
-local function extractTree()
+local function extractTreeStatic()
 	local spec = build.spec
-	local included = {}
-	local order = {}
-	local hopDist = {}
-	local queue = {}
-
-	-- Always include class start, ascendancy start, and all allocated nodes
-	if spec.curClass and spec.curClass.startNodeId and spec.nodes[spec.curClass.startNodeId] then
-		local sid = spec.curClass.startNodeId
-		included[sid] = true
-		hopDist[sid] = 0
-		order[#order + 1] = sid
-		queue[#queue + 1] = sid
+	local tree = spec and spec.tree
+	if not tree then
+		return { treeVersion = "1_0", classes = {}, groups = {}, nodes = {}, edges = {} }
 	end
-	for nid, node in pairs(spec.allocNodes or {}) do
-		if type(nid) == "number" and spec.nodes[nid] and not included[nid] then
-			included[nid] = true
-			hopDist[nid] = 0
-			order[#order + 1] = nid
-			queue[#queue + 1] = nid
+	local scaleImage = num(tree.scaleImage)
+	if scaleImage == 0 then scaleImage = 1 end
+	local orbitRadii = tree.orbitRadii or {}
+
+	-- Classes & Ascendancies
+	local classes = {}
+	for cid, cls in pairs(tree.classes or {}) do
+		if type(cid) == "number" and type(cls) == "table" then
+			local ascs = { { id = 0, name = "None" } }
+			for aid, acls in pairs(cls.classes or {}) do
+				if type(aid) == "number" and aid > 0 and type(acls) == "table" then
+					ascs[#ascs + 1] = { id = aid, name = stripColorCodes(acls.name or ("Ascendancy " .. aid)) }
+				end
+			end
+			table.sort(ascs, function(a, b) return a.id < b.id end)
+			classes[#classes + 1] = {
+				id = cid,
+				name = stripColorCodes(cls.name or ("Class " .. cid)),
+				startNodeId = num(cls.startNodeId),
+				ascendancies = ascs,
+			}
 		end
 	end
-	-- Also include current ascendancy nodes so players can inspect ascendancy options
-	local ascName = spec.curAscendClass and spec.curAscendClass.name
-	if ascName and ascName ~= "" then
-		for nid, node in pairs(spec.nodes) do
-			if node.ascendancyName == ascName and not included[nid] then
-				included[nid] = true
-				hopDist[nid] = 1
-				order[#order + 1] = nid
+	table.sort(classes, function(a, b) return a.id < b.id end)
+
+	-- Group wheel rings
+	local groups = {}
+	for gid, grp in pairs(tree.groups or {}) do
+		if type(grp) == "table" and grp.x and grp.y and grp.n and #grp.n >= 2 then
+			local maxR = 0
+			local ascName = ""
+			for _, nid in ipairs(grp.n) do
+				local nd = spec.nodes[nid] or tree.nodes[nid]
+				if nd then
+					local o = num(nd.o)
+					local rad = num(orbitRadii[o + 1]) * scaleImage
+					if rad > maxR then maxR = rad end
+					if nd.ascendancyName and nd.ascendancyName ~= "" then
+						ascName = nd.ascendancyName
+					end
+				end
+			end
+			if maxR > 0 then
+				groups[#groups + 1] = {
+					id = gid,
+					x = math.floor(num(grp.x) * scaleImage + 0.5),
+					y = math.floor(num(grp.y) * scaleImage + 0.5),
+					r = math.floor(maxR + 0.5),
+					isAscendancy = (ascName ~= ""),
+					ascendancyName = ascName,
+				}
 			end
 		end
 	end
 
-	-- Expand 2 hops outward from allocated frontier (capped for snappy 60fps canvas)
-	local MAX_NODES = 520
-	local head = 1
-	while head <= #queue and #order < MAX_NODES do
-		local cid = queue[head]
-		head = head + 1
-		local d = hopDist[cid] or 0
-		if d < 3 then
-			local cnode = spec.nodes[cid]
-			if cnode and cnode.linked then
-				for _, ln in ipairs(cnode.linked) do
-					local lid = ln.id
-					if lid and not included[lid] and spec.nodes[lid] then
-						-- skip other ascendancies
-						if (not ln.ascendancyName) or ln.ascendancyName == ascName then
-							if #order < MAX_NODES then
-								included[lid] = true
-								hopDist[lid] = d + 1
-								order[#order + 1] = lid
-								if d + 1 < 3 then
-									queue[#queue + 1] = lid
+	-- All nodes in the PoE 2 tree
+	local nodes = {}
+	local edgeSeen = {}
+	local edges = {}
+	local TWO_PI = math.pi * 2
+
+	local function pushArcEdge(a, b, cx, cy, r, n1, n2)
+		local ang1 = math.atan2(n1.y - cy, n1.x - cx)
+		local ang2 = math.atan2(n2.y - cy, n2.x - cx)
+		local diff = (ang2 - ang1) % TWO_PI
+		local startA, endA
+		if diff <= math.pi then
+			startA = ang1
+			endA = ang1 + diff
+		else
+			startA = ang2
+			endA = ang2 + (TWO_PI - diff)
+		end
+		edges[#edges + 1] = {
+			a, b,
+			math.floor(cx + 0.5),
+			math.floor(cy + 0.5),
+			math.floor(r + 0.5),
+			math.floor(startA * 10000 + 0.5) / 10000,
+			math.floor(endA * 10000 + 0.5) / 10000,
+		}
+	end
+
+	for nid, n in pairs(spec.nodes or {}) do
+		if type(nid) == "number" and type(n) == "table" and n.x and n.y then
+			local sdLines = {}
+			if n.sd then
+				for _, line in ipairs(n.sd) do
+					sdLines[#sdLines + 1] = stripColorCodes(line)
+				end
+			end
+			local opts = nil
+			if n.options and type(n.options) == "table" and #n.options > 0 then
+				opts = {}
+				for _, opt in ipairs(n.options) do
+					if type(opt) == "table" then
+						local ostats = {}
+						for _, sl in ipairs(opt.sd or opt.stats or {}) do
+							ostats[#ostats + 1] = stripColorCodes(sl)
+						end
+						opts[#opts + 1] = {
+							id = num(opt.effectId or opt.id),
+							name = stripColorCodes(opt.name or ""),
+							stats = ostats,
+						}
+					end
+				end
+			end
+			nodes[#nodes + 1] = {
+				id = n.id,
+				name = stripColorCodes(n.dn or n.name or ""),
+				type = n.type or "Normal",
+				x = math.floor(num(n.x) + 0.5),
+				y = math.floor(num(n.y) + 0.5),
+				isAscendancy = (n.ascendancyName ~= nil and n.ascendancyName ~= ""),
+				ascendancyName = n.ascendancyName or "",
+				isAttribute = (n.isAttribute == true),
+				isQuestReward = (n.isQuestReward == true),
+				isOnlyWeaponSet = (n.isOnlyWeaponSet == true),
+				sd = sdLines,
+				options = opts,
+			}
+
+			-- Build connectors using exact PoB 2 PassiveTree:BuildConnector arc geometry
+			local rawConns = n.connections
+			if type(rawConns) == "table" and #rawConns > 0 then
+				for _, conn in ipairs(rawConns) do
+					local otherId = type(conn) == "table" and conn.id or conn
+					local other = otherId and spec.nodes[otherId]
+					if other and other.x and other.y then
+						local a, b = nid, otherId
+						if a > b then a, b = b, a end
+						local ek = a .. ":" .. b
+						if not edgeSeen[ek] then
+							edgeSeen[ek] = true
+							local cOrbit = (type(conn) == "table" and num(conn.orbit)) or 0
+							if cOrbit ~= 0 and orbitRadii[math.abs(cOrbit) + 1] then
+								local r = num(orbitRadii[math.abs(cOrbit) + 1]) * scaleImage
+								local dx, dy = other.x - n.x, other.y - n.y
+								local dist = math.sqrt(dx * dx + dy * dy)
+								if dist > 0.1 and dist < r * 2 then
+									local perp = math.sqrt(math.max(0, r * r - (dist * dist) / 4)) * (cOrbit > 0 and 1 or -1)
+									local cx = n.x + dx / 2 + perp * (dy / dist)
+									local cy = n.y + dy / 2 - perp * (dx / dist)
+									pushArcEdge(a, b, cx, cy, r, n, other)
+								else
+									edges[#edges + 1] = { a, b }
 								end
+							elseif n.g and other.g and n.g == other.g and n.o and other.o and n.o == other.o and n.o > 0 and n.group and orbitRadii[n.o + 1] then
+								local r = num(orbitRadii[n.o + 1]) * scaleImage
+								local cx = num(n.group.x) * scaleImage
+								local cy = num(n.group.y) * scaleImage
+								pushArcEdge(a, b, cx, cy, r, n, other)
+							else
+								edges[#edges + 1] = { a, b }
 							end
+						end
+					end
+				end
+			else
+				for _, ln in ipairs(n.linked or {}) do
+					if ln.id and spec.nodes[ln.id] then
+						local a, b = nid, ln.id
+						if a > b then a, b = b, a end
+						local ek = a .. ":" .. b
+						if not edgeSeen[ek] then
+							edgeSeen[ek] = true
+							edges[#edges + 1] = { a, b }
 						end
 					end
 				end
@@ -427,53 +543,190 @@ local function extractTree()
 		end
 	end
 
-	local nodes = {}
-	local edgeSeen = {}
-	local edges = {}
-	for _, nid in ipairs(order) do
-		local n = spec.nodes[nid]
-		local sdLines = {}
-		if n.sd then
-			for _, line in ipairs(n.sd) do
-				sdLines[#sdLines + 1] = stripColorCodes(line)
-			end
-		end
-		local linkedIds = {}
-		for _, ln in ipairs(n.linked or {}) do
-			if ln.id and included[ln.id] then
-				linkedIds[#linkedIds + 1] = ln.id
-				local a, b = nid, ln.id
-				if a > b then a, b = b, a end
-				local ek = a .. ":" .. b
-				if not edgeSeen[ek] then
-					edgeSeen[ek] = true
-					edges[#edges + 1] = { a, b }
+	return {
+		treeVersion = tostring(spec.treeVersion or "1_0"),
+		minX = math.floor(num(tree.min_x) * scaleImage),
+		maxX = math.floor(num(tree.max_x) * scaleImage),
+		minY = math.floor(num(tree.min_y) * scaleImage),
+		maxY = math.floor(num(tree.max_y) * scaleImage),
+		classes = classes,
+		groups = groups,
+		nodes = nodes,
+		edges = edges,
+	}
+end
+
+local function extractTree()
+	local spec = build.spec
+	local allocNodes = {}
+	local overrides = {}
+	local frontier = {}
+	local frontierSeen = {}
+	local questNodes = {}
+	local jewels = {}
+	local ws1, ws2 = 0, 0
+
+	for nid, node in pairs(spec.allocNodes or {}) do
+		if type(nid) == "number" and node then
+			local am = num(node.allocMode)
+			if am == 1 then ws1 = ws1 + 1 elseif am == 2 then ws2 = ws2 + 1 end
+			allocNodes[#allocNodes + 1] = {
+				id = nid,
+				allocMode = am,
+				dependCount = (node.depends and #node.depends) or 0,
+			}
+			for _, ln in ipairs(node.linked or {}) do
+				if ln.id and not ln.alloc and not frontierSeen[ln.id] then
+					frontierSeen[ln.id] = true
+					frontier[#frontier + 1] = {
+						id = ln.id,
+						name = stripColorCodes(ln.dn or ln.name or ""),
+						type = ln.type or "Normal",
+						isAscendancy = (ln.ascendancyName ~= nil and ln.ascendancyName ~= ""),
+						pathLen = (ln.path and #ln.path) or 1,
+					}
 				end
 			end
 		end
-		nodes[#nodes + 1] = {
-			id = n.id,
-			name = stripColorCodes(n.dn or n.name or ""),
-			type = n.type or "Normal",
-			x = num(n.x),
-			y = num(n.y),
-			alloc = n.alloc == true,
-			allocMode = num(n.allocMode),
-			isAscendancy = (n.ascendancyName ~= nil and n.ascendancyName ~= ""),
-			ascendancyName = n.ascendancyName or "",
-			sd = sdLines,
-			pathLen = (n.path and #n.path) or 0,
-			dependCount = (n.depends and #n.depends) or 0,
-			linkedIds = linkedIds,
-			hop = hopDist[nid] or 0,
-		}
 	end
 
+	for nid, ov in pairs(spec.hashOverrides or {}) do
+		if type(nid) == "number" and type(ov) == "table" then
+			local osd = {}
+			for _, line in ipairs(ov.sd or {}) do
+				osd[#osd + 1] = stripColorCodes(line)
+			end
+			overrides[tostring(nid)] = {
+				name = stripColorCodes(ov.dn or ov.name or ""),
+				sd = osd,
+				effectId = num(ov.variantEffectId or ov.id),
+			}
+		end
+	end
+
+	for nid, n in pairs(spec.nodes or {}) do
+		if type(nid) == "number" and type(n) == "table" then
+			if n.isQuestReward and n.options and #n.options > 0 then
+				local opts = {}
+				for _, opt in ipairs(n.options) do
+					local ostats = {}
+					for _, sl in ipairs(opt.sd or opt.stats or {}) do
+						ostats[#ostats + 1] = stripColorCodes(sl)
+					end
+					opts[#opts + 1] = {
+						id = num(opt.effectId or opt.id),
+						name = stripColorCodes(opt.name or ""),
+						stats = ostats,
+					}
+				end
+				local sel = spec.hashOverrides and spec.hashOverrides[nid]
+				questNodes[#questNodes + 1] = {
+					id = nid,
+					name = stripColorCodes(n.dn or n.name or "Quest Reward"),
+					alloc = n.alloc == true,
+					selectedEffectId = sel and num(sel.variantEffectId or sel.id) or 0,
+					options = opts,
+				}
+			elseif n.type == "Socket" and n.alloc then
+				local itemId = spec.jewels and spec.jewels[nid] or 0
+				local item = itemId > 0 and build.itemsTab.items[itemId] or nil
+				local radius = 0
+				if item and item.jewelRadiusIndex and data.jewelRadius and data.jewelRadius[item.jewelRadiusIndex] then
+					radius = num(data.jewelRadius[item.jewelRadiusIndex].outer)
+				end
+				jewels[#jewels + 1] = {
+					nodeId = nid,
+					itemId = num(itemId),
+					itemName = item and stripColorCodes(item.name or item.baseName or "") or "",
+					rarity = item and (item.rarity or "NORMAL") or "EMPTY",
+					radius = radius,
+				}
+			end
+		end
+	end
+	table.sort(questNodes, function(a, b) return a.name < b.name end)
+
 	return {
-		classId = spec.curClassId or 0,
-		ascendClassId = spec.curAscendClassId or 0,
-		nodes = nodes,
-		edges = edges,
+		treeVersion = tostring(spec.treeVersion or "1_0"),
+		classId = num(spec.curClassId),
+		ascendClassId = num(spec.curAscendClassId),
+		allocMode = num(spec.allocMode),
+		weaponSet1Used = ws1,
+		weaponSet2Used = ws2,
+		weaponSetMax = num(build.maxWeaponSets or 24),
+		allocNodes = allocNodes,
+		frontier = frontier,
+		overrides = overrides,
+		questNodes = questNodes,
+		jewels = jewels,
+	}
+end
+
+local function extractSets()
+	pcall(function() build:SyncLoadouts(true) end)
+	local loadouts = {}
+	local activeName = (type(build.activeLoadout) == "table" and build.activeLoadout.name) or ""
+	local activeIdx = (type(build.activeLoadout) == "number" and build.activeLoadout) or 0
+	for idx, lo in ipairs(build.loadoutsList or {}) do
+		if type(lo) == "table" and lo.name then
+			local isActive = (activeIdx > 0 and idx == activeIdx) or (activeName ~= "" and lo.name == activeName)
+			loadouts[#loadouts + 1] = {
+				name = stripColorCodes(lo.name),
+				specId = num(lo.specId),
+				itemSetId = num(lo.itemSetId),
+				skillSetId = num(lo.skillSetId),
+				configSetId = num(lo.configSetId),
+				active = isActive,
+			}
+		end
+	end
+	local treeSpecs = {}
+	for i, sp in ipairs(build.treeTab.specList or {}) do
+		treeSpecs[#treeSpecs + 1] = {
+			index = i,
+			title = stripColorCodes(sp.title or "Default"),
+			active = (i == build.treeTab.activeSpec),
+		}
+	end
+	local skillSets = {}
+	for _, sid in ipairs(build.skillsTab.skillSetOrderList or {}) do
+		local ss = build.skillsTab.skillSets[sid]
+		if ss then
+			skillSets[#skillSets + 1] = {
+				id = sid,
+				title = stripColorCodes(ss.title or "Default"),
+				active = (sid == build.skillsTab.activeSkillSetId),
+			}
+		end
+	end
+	local itemSets = {}
+	for _, iid in ipairs(build.itemsTab.itemSetOrderList or {}) do
+		local iset = build.itemsTab.itemSets[iid]
+		if iset then
+			itemSets[#itemSets + 1] = {
+				id = iid,
+				title = stripColorCodes(iset.title or "Default"),
+				active = (iid == build.itemsTab.activeItemSetId),
+			}
+		end
+	end
+	local configSets = {}
+	for _, cid in ipairs(build.configTab.configSetOrderList or {}) do
+		local cset = build.configTab.configSets[cid]
+		if cset then
+			configSets[#configSets + 1] = {
+				id = cid,
+				title = stripColorCodes(cset.title or "Default"),
+				active = (cid == build.configTab.activeConfigSetId),
+			}
+		end
+	end
+	return {
+		loadouts = loadouts,
+		treeSpecs = treeSpecs,
+		skillSets = skillSets,
+		itemSets = itemSets,
+		configSets = configSets,
 	}
 end
 
@@ -661,6 +914,7 @@ local function extractSnapshot()
 		weakestSlots = computeWeakestSlots(),
 		skills = extractSkills(),
 		tree = extractTree(),
+		sets = extractSets(),
 		config = extractConfig(),
 	}
 end
@@ -672,11 +926,91 @@ local function dispatch(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "0.1.0",
+			version = "0.2.0",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
 		}
+	elseif cmd == "get_tree_static" then
+		return extractTreeStatic()
+	elseif cmd == "new_blank_build" then
+		local cid = math.floor(tonumber(params.classId) or 0)
+		local bname = tostring(params.name or "New Build")
+		local blankXml = string.format(
+			'<PathOfBuilding2><Build level="1" targetVersion="0_1" className="" ascendClassName="None" mainSocketGroup="1"/><Tree activeSpec="1"><Spec title="Default" treeVersion="%s" classId="%d" ascendClassId="0" nodes=""/></Tree><Skills activeSkillSet="1"><SkillSet id="1"/></Skills><Items activeItemSet="1"><ItemSet id="1"/></Items><Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config></PathOfBuilding2>',
+			tostring(latestTreeVersion or "1_0"),
+			cid
+		)
+		loadBuildFromXML(blankXml, bname)
+		if build.spec and build.spec.SelectClass then
+			pcall(function() build.spec:SelectClass(cid) end)
+		end
+		runRecalc()
+		return extractSnapshot()
+	elseif cmd == "set_character" then
+		if params.name ~= nil and tostring(params.name) ~= "" then
+			build.buildName = tostring(params.name)
+		end
+		if params.level ~= nil then
+			local lvl = math.max(1, math.min(100, math.floor(tonumber(params.level) or 1)))
+			build.characterLevel = lvl
+			build.characterLevelAutoMode = false
+		end
+		if params.classId ~= nil then
+			local cid = math.floor(tonumber(params.classId) or 0)
+			if cid ~= build.spec.curClassId then
+				build.spec:SelectClass(cid)
+				build.spec:AddUndoState()
+			end
+		end
+		if params.ascendClassId ~= nil then
+			local aid = math.floor(tonumber(params.ascendClassId) or 0)
+			if aid ~= build.spec.curAscendClassId then
+				build.spec:SelectAscendClass(aid)
+				build.spec:AddUndoState()
+			end
+		end
+		runRecalc()
+		return extractSnapshot()
+	elseif cmd == "set_loadout" then
+		pcall(function() build:SyncLoadouts(true) end)
+		if params.name and tostring(params.name) ~= "" then
+			local target = tostring(params.name)
+			for _, lo in ipairs(build.loadoutsList or {}) do
+				if lo.name == target or stripColorCodes(lo.name) == target then
+					build:SetActiveLoadout(lo)
+					break
+				end
+			end
+		else
+			if params.specIndex ~= nil then
+				local idx = math.floor(tonumber(params.specIndex) or 1)
+				if build.treeTab.specList[idx] then
+					build.treeTab:SetActiveSpec(idx, true)
+				end
+			end
+			if params.skillSetId ~= nil then
+				local sid = math.floor(tonumber(params.skillSetId) or 1)
+				if build.skillsTab.skillSets[sid] then
+					build.skillsTab:SetActiveSkillSet(sid, true)
+				end
+			end
+			if params.itemSetId ~= nil then
+				local iid = math.floor(tonumber(params.itemSetId) or 1)
+				if build.itemsTab.itemSets[iid] then
+					build.itemsTab:SetActiveItemSet(iid, true)
+				end
+			end
+			if params.configSetId ~= nil then
+				local cid = math.floor(tonumber(params.configSetId) or 1)
+				if build.configTab.configSets[cid] then
+					build.configTab:SetActiveConfigSet(cid, false, true)
+				end
+			end
+			pcall(function() build:SyncLoadouts(true) end)
+		end
+		runRecalc()
+		return extractSnapshot()
 	elseif cmd == "load_xml" then
 		local xml = params.xml
 		if type(xml) ~= "string" or xml == "" then
@@ -836,9 +1170,88 @@ local function dispatch(cmd, params)
 		return extractSnapshot()
 	elseif cmd == "tree_action" then
 		local op = params.op
+		if op == "set_alloc_mode" then
+			local am = math.max(0, math.min(2, math.floor(tonumber(params.allocMode) or 0)))
+			build.spec.allocMode = am
+			build.spec:BuildAllDependsAndPaths()
+			runRecalc()
+			return extractSnapshot()
+		elseif op == "power_report" then
+			local stat = tostring(params.stat or "CombinedDPS")
+			local maxDepth = math.max(1, math.min(6, math.floor(tonumber(params.maxDepth) or 4)))
+			local limit = math.max(5, math.min(40, math.floor(tonumber(params.limit) or 15)))
+			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+			baseOut = baseOut or build.calcsTab.mainOutput or {}
+			local function pickStat(out)
+				if stat == "TotalEHP" then return num(out.TotalEHP)
+				elseif stat == "Life" then return num(out.Life)
+				else return num(out.CombinedDPS > 0 and out.CombinedDPS or out.TotalDPS) end
+			end
+			local baseVal = pickStat(baseOut)
+			local ascName = build.spec.curAscendClass and build.spec.curAscendClass.name or ""
+			local candidates = {}
+			for nid, n in pairs(build.spec.nodes or {}) do
+				if type(nid) == "number" and not n.alloc and n.path and #n.path >= 1 and #n.path <= maxDepth then
+					if (n.type == "Notable" or n.type == "Keystone") and ((not n.ascendancyName) or n.ascendancyName == "" or n.ascendancyName == ascName) then
+						candidates[#candidates + 1] = n
+					end
+				end
+			end
+			-- Cap evaluations at 120 closest notables so heatmap stays sub-second
+			table.sort(candidates, function(a, b) return #a.path < #b.path end)
+			local results = {}
+			local maxPerPt = 0
+			local maxEval = math.min(#candidates, 120)
+			for i = 1, maxEval do
+				local n = candidates[i]
+				local add = {}
+				for _, pn in ipairs(n.path) do add[pn] = true end
+				local okRun, newOut = pcall(calcFunc, { addNodes = add })
+				if okRun and newOut then
+					local newVal = pickStat(newOut)
+					local diff = newVal - baseVal
+					local pct = pctDiff(newVal, baseVal)
+					local pts = #n.path
+					local perPt = pct / math.max(1, pts)
+					if perPt > maxPerPt then maxPerPt = perPt end
+					if diff > 0.01 then
+						results[#results + 1] = {
+							nodeId = n.id,
+							name = stripColorCodes(n.dn or n.name or ""),
+							type = n.type or "Notable",
+							points = pts,
+							diff = diff,
+							pct = pct,
+							perPointPct = perPt,
+							dpsPct = pctDiff(num(newOut.CombinedDPS > 0 and newOut.CombinedDPS or newOut.TotalDPS), num(baseOut.CombinedDPS > 0 and baseOut.CombinedDPS or baseOut.TotalDPS)),
+							ehpPct = pctDiff(num(newOut.TotalEHP), num(baseOut.TotalEHP)),
+						}
+					end
+				end
+			end
+			table.sort(results, function(a, b) return a.perPointPct > b.perPointPct end)
+			local top = {}
+			local scores = {}
+			for i, r in ipairs(results) do
+				local norm = maxPerPt > 0 and math.min(1, r.perPointPct / maxPerPt) or 0
+				scores[tostring(r.nodeId)] = math.floor(norm * 1000 + 0.5) / 1000
+				if i <= limit then
+					top[#top + 1] = r
+				end
+			end
+			return {
+				stat = stat,
+				maxDepth = maxDepth,
+				evaluated = maxEval,
+				top = top,
+				scores = scores,
+			}
+		end
+
 		local nodeId = tonumber(params.nodeId)
 		local node = nodeId and build.spec.nodes[nodeId]
 		if not node then error("Unknown passive node id: " .. tostring(params.nodeId)) end
+
 		if op == "preview" then
 			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
 			local isAlloc = (node.alloc == true)
@@ -871,10 +1284,53 @@ local function dispatch(cmd, params)
 				deltas = extractDeltas(newOut, baseOut),
 			}
 		elseif op == "toggle" then
+			local prevMode = build.spec.allocMode
+			if params.allocMode ~= nil then
+				build.spec.allocMode = math.max(0, math.min(2, math.floor(tonumber(params.allocMode) or 0)))
+			end
 			if node.alloc then
 				build.spec:DeallocNode(node)
 			else
 				build.spec:AllocNode(node)
+			end
+			if params.allocMode ~= nil then
+				build.spec.allocMode = prevMode
+			end
+			build.spec:AddUndoState()
+			runRecalc()
+			return extractSnapshot()
+		elseif op == "set_attribute" then
+			local attr = tostring(params.attribute or "Strength")
+			local idx = build.spec:GetAttributeIndexForNodeId(nodeId, attr)
+			if not idx then error("Attribute not unlocked for node: " .. attr) end
+			build.spec:SwitchAttributeNode(nodeId, idx)
+			build.spec.attributeIndex = idx
+			local prevMode = build.spec.allocMode
+			if params.allocMode ~= nil then
+				build.spec.allocMode = math.max(0, math.min(2, math.floor(tonumber(params.allocMode) or 0)))
+			end
+			if not node.alloc then
+				build.spec:AllocNode(node)
+			else
+				build.spec:BuildAllDependsAndPaths()
+			end
+			if params.allocMode ~= nil then
+				build.spec.allocMode = prevMode
+			end
+			build.spec:AddUndoState()
+			runRecalc()
+			return extractSnapshot()
+		elseif op == "set_quest_variant" then
+			local effectId = tonumber(params.effectId) or 0
+			if effectId == 0 then
+				if node.alloc then build.spec:DeallocNode(node) end
+			else
+				build.spec:SwitchVariantNode(nodeId, effectId)
+				if node.alloc then
+					build.spec:BuildAllDependsAndPaths()
+				else
+					build.spec:AllocNode(node)
+				end
 			end
 			build.spec:AddUndoState()
 			runRecalc()

@@ -9,8 +9,11 @@ import type {
   GoldenBuildMeta,
   HealthStatus,
   ItemPreviewPayload,
+  LibraryState,
   TreeNode,
+  TreePowerReport,
   TreePreviewPayload,
+  TreeStaticPayload,
 } from "./types";
 
 type TabId = "overview" | "skills" | "gear" | "tree" | "config";
@@ -37,10 +40,22 @@ const state: {
   selectedSlot: string;
   askAnswer: AskResponse | null;
   showAllConfig: boolean;
+  treeStatic: TreeStaticPayload | null;
+  treeAllocMode: number;
+  treeHeatmapStat: "off" | "CombinedDPS" | "TotalEHP" | "Life";
+  treePowerReport: TreePowerReport | null;
+  treePickerNode: TreeNode | null;
+  showQuestDrawer: boolean;
   treeSearch: string;
   treeHoverNode: TreeNode | null;
   treePreview: CachedResponse<TreePreviewPayload> | null;
   treeController: TreeCanvasController | null;
+  library: LibraryState | null;
+  activeSavedPath: string | null;
+  libSearch: string;
+  libFolder: string;
+  libErr: string;
+  showLibSettings: boolean;
   itemCheckText: string;
   itemCheckSlot: string;
   itemPreview: CachedResponse<ItemPreviewPayload> | null;
@@ -65,10 +80,22 @@ const state: {
   selectedSlot: "Weapon 1",
   askAnswer: null,
   showAllConfig: false,
+  treeStatic: null,
+  treeAllocMode: 0,
+  treeHeatmapStat: "off",
+  treePowerReport: null,
+  treePickerNode: null,
+  showQuestDrawer: false,
   treeSearch: "",
   treeHoverNode: null,
   treePreview: null,
   treeController: null,
+  library: null,
+  activeSavedPath: null,
+  libSearch: "",
+  libFolder: "",
+  libErr: "",
+  showLibSettings: false,
   itemCheckText: "",
   itemCheckSlot: "",
   itemPreview: null,
@@ -87,6 +114,23 @@ const state: {
 
 let toastTimer: number | undefined;
 let hoverTimer: number | undefined;
+
+async function ensureTreeStatic(version?: string): Promise<void> {
+  if (state.treeStatic && (!version || state.treeStatic.treeVersion === version)) return;
+  try {
+    state.treeStatic = await api.getTreeStatic();
+  } catch {
+    // ignore transient static tree fetch failure
+  }
+}
+
+async function refreshLibrary(): Promise<void> {
+  try {
+    state.library = await api.libraryList();
+  } catch {
+    // ignore
+  }
+}
 
 function esc(v: unknown): string {
   return String(v ?? "")
@@ -283,7 +327,15 @@ function render(): void {
             )
             .join("")}
         </select>
-        <button type="button" id="btn-import-export" class="btn btn-sm">Import / Export</button>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
+          <button type="button" id="btn-my-builds" class="btn btn-sm">My Builds${state.library?.builds.length ? ` (${state.library.builds.length})` : ""}</button>
+          <button type="button" id="btn-import-export" class="btn btn-sm">Import / Export</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">
+          <button type="button" id="btn-save-build" class="btn btn-sm" title="Save to My Builds">Save</button>
+          <button type="button" id="btn-undo" class="btn btn-sm" title="Undo (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>Undo</button>
+          <button type="button" id="btn-redo" class="btn btn-sm" title="Redo (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
+        </div>
       </div>
 
       <nav class="rail-nav" aria-label="Primary">
@@ -324,7 +376,51 @@ function render(): void {
         <div class="title-row">
           <div>
             <h1>${esc(s.meta.name)}</h1>
-            <div class="build-subtitle">Level ${s.meta.level} ${esc(s.meta.ascendClassName)} (${esc(s.meta.className)}) · Weapon Set ${s.meta.weaponSet === 2 ? "II" : "I"} · ${s.meta.pointsUsed} passives, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</div>
+            <div class="char-edit-bar">
+              <label for="char-level-input">Lv</label>
+              <input id="char-level-input" class="char-lvl tabular" type="number" min="1" max="100" value="${s.meta.level}" aria-label="Character Level" />
+              ${
+                state.treeStatic?.classes?.length
+                  ? (() => {
+                      const curCls =
+                        state.treeStatic!.classes.find((c) => c.id === s.tree.classId) ||
+                        state.treeStatic!.classes[0];
+                      return `
+                        <select id="char-class-select" class="char-select" aria-label="Character Class">
+                          ${state.treeStatic!.classes
+                            .map((c) => `<option value="${c.id}" ${c.id === s.tree.classId ? "selected" : ""}>${esc(c.name)}</option>`)
+                            .join("")}
+                        </select>
+                        <select id="char-asc-select" class="char-select" aria-label="Ascendancy Class">
+                          ${curCls.ascendancies
+                            .map((a) => `<option value="${a.id}" ${a.id === s.tree.ascendClassId ? "selected" : ""}>${esc(a.name)}</option>`)
+                            .join("")}
+                        </select>`;
+                    })()
+                  : `<span>${esc(s.meta.ascendClassName)} (${esc(s.meta.className)})</span>`
+              }
+              <span>· Weapon Set ${s.meta.weaponSet === 2 ? "II" : "I"} · ${s.meta.pointsUsed} passives, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
+            </div>
+            ${
+              (s.sets?.loadouts?.length || 0) > 1 || (s.sets?.treeSpecs?.length || 0) > 1
+                ? `<div class="loadout-bar">
+                    <span class="text-muted" style="font-size:11.5px;font-weight:600">Stage / Loadout:</span>
+                    ${
+                      (s.sets?.loadouts?.length || 0) > 1
+                        ? `<select id="loadout-select" class="char-select" aria-label="Progression Loadout">
+                            ${s.sets.loadouts
+                              .map((lo) => `<option value="${esc(lo.name)}" ${lo.active ? "selected" : ""}>${esc(lo.name)}</option>`)
+                              .join("")}
+                          </select>`
+                        : `<select id="spec-select" class="char-select" aria-label="Passive Tree Spec">
+                            ${s.sets.treeSpecs
+                              .map((sp) => `<option value="${sp.index}" ${sp.active ? "selected" : ""}>${esc(sp.title)}</option>`)
+                              .join("")}
+                          </select>`
+                    }
+                  </div>`
+                : ""
+            }
           </div>
           ${state.loading ? `<span class="badge badge-neutral">Recalculating…</span>` : ""}
         </div>
@@ -398,13 +494,16 @@ function render(): void {
 
   if (state.tab === "tree") {
     const canvas = document.getElementById("tree-canvas") as HTMLCanvasElement | null;
-    if (canvas) {
+    if (canvas && state.treeStatic) {
       state.treeController = new TreeCanvasController(canvas, {
         onHoverNode: handleTreeHover,
         onClickNode: handleTreeClick,
       });
-      state.treeController.setData(s.tree.nodes, s.tree.edges, true);
+      state.treeController.setData(state.treeStatic, s.tree, s.meta.ascendClassName, true);
       state.treeController.setSearch(state.treeSearch);
+      if (state.treeHeatmapStat !== "off" && state.treePowerReport) {
+        state.treeController.setHeatmap(state.treePowerReport.scores);
+      }
     }
   }
 }
@@ -655,23 +754,131 @@ function renderGear(s: BuildSnapshot): string {
 function renderTree(s: BuildSnapshot): string {
   const hp = state.treeHoverNode;
   const tp = state.treePreview?.data;
+  const totalNodes = state.treeStatic?.nodes.length || 0;
+  const allocMode = state.treeAllocMode;
+  const picker = state.treePickerNode;
+  const report = state.treeHeatmapStat !== "off" ? state.treePowerReport : null;
+  const questNodes = s.tree.questNodes || [];
+
   return `
     <div class="tree-toolbar">
       <div>
-        <h2 style="margin:0;font-size:15px">Passive Tree — ${esc(s.meta.ascendClassName)}</h2>
-        <div class="text-muted" style="font-size:12px">${s.tree.nodes.length} real PoE 2 nodes loaded around your path · Hover for non-mutating PoB 2 delta · Click to allocate/refund</div>
+        <h2 style="margin:0;font-size:15px">Passive Tree — ${esc(s.meta.ascendClassName)} (${esc(s.meta.className)})</h2>
+        <div class="text-muted" style="font-size:12px">${totalNodes.toLocaleString("en-US")} real PoE 2 nodes · ${s.meta.pointsUsed} allocated · Set I: ${s.tree.weaponSet1Used}/${s.tree.weaponSetMax}, Set II: ${s.tree.weaponSet2Used}/${s.tree.weaponSetMax}</div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <div class="seg-group" role="group" aria-label="Passive Allocation Mode" style="display:flex">
+          <button type="button" class="seg-btn" data-alloc-mode="0" aria-pressed="${allocMode === 0}">Shared</button>
+          <button type="button" class="seg-btn" data-alloc-mode="1" aria-pressed="${allocMode === 1}"><span class="ws1-dot"></span>Set I</button>
+          <button type="button" class="seg-btn" data-alloc-mode="2" aria-pressed="${allocMode === 2}"><span class="ws2-dot"></span>Set II</button>
+        </div>
+        <select id="tree-heatmap-select" class="char-select" aria-label="Highlight Best Upgrades">
+          <option value="off" ${state.treeHeatmapStat === "off" ? "selected" : ""}>Heatmap: Off</option>
+          <option value="CombinedDPS" ${state.treeHeatmapStat === "CombinedDPS" ? "selected" : ""}>Best DPS Nodes</option>
+          <option value="TotalEHP" ${state.treeHeatmapStat === "TotalEHP" ? "selected" : ""}>Best Survival (eHP)</option>
+          <option value="Life" ${state.treeHeatmapStat === "Life" ? "selected" : ""}>Best Life Nodes</option>
+        </select>
         <label for="tree-search" class="visually-hidden">Search passive nodes</label>
-        <input id="tree-search" class="ask-input" style="width:180px;flex:none" type="search" placeholder="Search node or stat…" value="${esc(state.treeSearch)}" />
-        <button type="button" id="tree-zoom-in" class="btn btn-sm">+</button>
-        <button type="button" id="tree-zoom-out" class="btn btn-sm">−</button>
-        <button type="button" id="tree-fit" class="btn btn-sm">Fit</button>
+        <input id="tree-search" class="ask-input" style="width:165px;flex:none" type="search" placeholder="Search 5,400+ nodes…" value="${esc(state.treeSearch)}" />
+        <button type="button" id="tree-zoom-in" class="btn btn-sm" title="Zoom In">+</button>
+        <button type="button" id="tree-zoom-out" class="btn btn-sm" title="Zoom Out">−</button>
+        <button type="button" id="tree-fit" class="btn btn-sm" title="Focus My Allocated Path">My Path</button>
+        <button type="button" id="tree-fit-all" class="btn btn-sm" title="Show Full PoE 2 Tree">Full Tree</button>
+        ${s.meta.ascendClassName !== "None" ? `<button type="button" id="tree-focus-asc" class="btn btn-sm" title="Focus Ascendancy Wheel">Ascendancy</button>` : ""}
+        ${questNodes.length > 0 ? `<button type="button" id="tree-toggle-quests" class="btn btn-sm" aria-pressed="${state.showQuestDrawer}">Campaign Bonuses</button>` : ""}
       </div>
     </div>
 
+    ${
+      state.showQuestDrawer && questNodes.length > 0
+        ? `<section class="section-card" style="padding:10px 12px;margin-bottom:8px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+              <strong style="font-size:13px">PoE 2 Campaign Permanent Bonuses</strong>
+              <span class="text-muted" style="font-size:11.5px">Applied directly via PoB 2 quest-reward tree nodes</span>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px">
+              ${questNodes
+                .map(
+                  (qn) => `
+                  <label style="display:flex;flex-direction:column;gap:3px;font-size:12px">
+                    <span style="font-weight:600">${esc(qn.name)}</span>
+                    <select class="select-control" data-quest-node="${qn.id}">
+                      <option value="0" ${!qn.alloc ? "selected" : ""}>(None selected)</option>
+                      ${qn.options
+                        .map(
+                          (o) =>
+                            `<option value="${o.id}" ${qn.alloc && qn.selectedEffectId === o.id ? "selected" : ""}>${esc(o.name)}${o.stats[0] ? ` — ${esc(o.stats[0])}` : ""}</option>`
+                        )
+                        .join("")}
+                    </select>
+                  </label>`
+                )
+                .join("")}
+            </div>
+          </section>`
+        : ""
+    }
+
     <div class="tree-wrap">
       <canvas id="tree-canvas" class="tree-canvas" aria-label="Interactive Path of Exile 2 Passive Tree"></canvas>
+
+      ${
+        picker
+          ? `<div id="tree-node-popover" class="tree-popover" role="dialog" aria-label="Configure passive node">
+              <div style="display:flex;justify-content:space-between;align-items:center">
+                <strong style="font-size:13px">${esc(picker.name)}</strong>
+                <button type="button" id="btn-close-picker" class="btn btn-sm btn-ghost">×</button>
+              </div>
+              ${
+                picker.isAttribute
+                  ? `<div class="text-muted" style="font-size:11.5px">Choose +5 Attribute for this travel node:</div>
+                     <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px">
+                       <button type="button" class="btn btn-sm" data-pick-attr="Strength">+5 STR</button>
+                       <button type="button" class="btn btn-sm" data-pick-attr="Dexterity">+5 DEX</button>
+                       <button type="button" class="btn btn-sm" data-pick-attr="Intelligence">+5 INT</button>
+                     </div>`
+                  : picker.isQuestReward && picker.options?.length
+                    ? `<div class="text-muted" style="font-size:11.5px">Choose permanent campaign reward:</div>
+                       <div style="display:flex;flex-direction:column;gap:5px">
+                         ${picker.options
+                           .map(
+                             (o) =>
+                               `<button type="button" class="btn btn-sm" style="text-align:left;height:auto;padding:5px 8px" data-pick-quest="${o.id}"><strong>${esc(o.name)}</strong>${o.stats[0] ? `<div class="text-muted" style="font-size:11px">${esc(o.stats[0])}</div>` : ""}</button>`
+                           )
+                           .join("")}
+                       </div>`
+                    : ""
+              }
+              ${
+                picker.alloc
+                  ? `<button type="button" id="btn-picker-refund" class="btn btn-sm" style="margin-top:2px">Refund Node</button>`
+                  : ""
+              }
+            </div>`
+          : ""
+      }
+
+      ${
+        report && report.top.length > 0
+          ? `<div class="tree-heatmap-panel" aria-label="Top Passive Tree Upgrades">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+                <strong>Best Next Notables (${esc(report.stat === "CombinedDPS" ? "DPS" : report.stat === "TotalEHP" ? "eHP" : "Life")})</strong>
+                <span class="text-muted" style="font-size:11px">≤${report.maxDepth} pts</span>
+              </div>
+              ${report.top
+                .slice(0, 10)
+                .map(
+                  (r) => `
+                  <button type="button" class="heatmap-row" data-focus-node="${r.nodeId}">
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name)} <span class="text-muted">(${r.points}pt)</span></span>
+                    <span class="text-pos tabular" style="font-weight:600;white-space:nowrap">+${r.pct.toFixed(1)}%</span>
+                  </button>`
+                )
+                .join("")}
+            </div>`
+          : ""
+      }
+
       <div id="tree-tooltip" class="tree-tooltip" ${hp ? "" : "hidden"}>
         ${hp ? renderTreeTooltipInner(hp, tp, state.treePreview) : ""}
       </div>
@@ -951,6 +1158,86 @@ function renderDialogs(s: BuildSnapshot): string {
       <textarea id="paste-skill-text" class="textarea-control" placeholder="Fireball 20/0 1&#10;Rapid Casting I 20/0 1"></textarea>
       <div><button type="button" id="btn-submit-skill" class="btn btn-primary">Add Socket Group</button></div>
     </dialog>
+
+    <dialog id="dlg-library" closedby="any" aria-labelledby="dlg-lib-title">
+      <div class="dialog-head">
+        <h1 id="dlg-lib-title">My Builds &amp; Profiles</h1>
+        <form method="dialog"><button class="btn btn-sm" value="close">Close</button></form>
+      </div>
+      ${
+        state.library?.pob2DetectedDir && state.library.pob2BuildCount > 0
+          ? `<div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:10px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+               <div style="font-size:12px">
+                 <strong>Classic Path of Building 2 Builds Detected (${state.library.pob2BuildCount})</strong>
+                 <div class="text-muted" style="font-size:11.5px">Safe Copy leaves your classic PoB 2 files untouched.</div>
+               </div>
+               <button type="button" id="btn-lib-import-pob2" class="btn btn-primary btn-sm">Import PoB 2 Builds (Safe Copy)</button>
+             </div>`
+          : ""
+      }
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <input id="lib-search-input" class="ask-input" style="flex:1 1 160px" type="search" placeholder="Search saved builds…" value="${esc(state.libSearch)}" />
+        <select id="lib-folder-filter" class="select-control" style="width:auto;min-width:120px" aria-label="Filter by folder">
+          <option value="">All Folders</option>
+          ${(state.library?.folders || [])
+            .map((f) => `<option value="${esc(f)}" ${f === state.libFolder ? "selected" : ""}>${esc(f)}</option>`)
+            .join("")}
+        </select>
+        <button type="button" id="btn-lib-new-blank" class="btn btn-sm">+ New Blank Build</button>
+        <button type="button" id="btn-lib-new-folder" class="btn btn-sm">+ Folder</button>
+        <button type="button" id="btn-lib-toggle-settings" class="btn btn-sm">${state.showLibSettings ? "Hide Storage" : "Storage Settings"}</button>
+      </div>
+      ${state.libErr ? `<div class="warn-strip"><strong>Library Error</strong><span>${esc(state.libErr)}</span></div>` : ""}
+      ${
+        state.showLibSettings && state.library
+          ? `<div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;font-size:12px">
+               <div>
+                 <strong>Builds Folder (${state.library.isCustomDir ? "Custom" : "PathTune Default"})</strong>
+                 <div class="text-muted" style="font-size:11.5px;word-break:break-all">${esc(state.library.buildsDir)}</div>
+               </div>
+               <div style="display:flex;gap:6px;flex-wrap:wrap">
+                 <input id="lib-custom-dir-input" class="ask-input" style="flex:1 1 220px" placeholder="Paste custom or shared PoB 2 Builds folder path…" value="${esc(state.library.isCustomDir ? state.library.buildsDir : "")}" />
+                 <button type="button" id="btn-lib-set-dir" class="btn btn-sm btn-primary">Use Folder</button>
+                 ${state.library.isCustomDir ? `<button type="button" id="btn-lib-reset-dir" class="btn btn-sm">Reset to Default</button>` : ""}
+               </div>
+               <div style="display:flex;gap:6px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:8px">
+                 <input id="lib-pob2-src-input" class="ask-input" style="flex:1 1 220px" placeholder="Or paste a classic PoB 2 Builds folder path to Safe Copy…" value="${esc(state.library.pob2DetectedDir || "")}" />
+                 <button type="button" id="btn-lib-import-custom" class="btn btn-sm">Safe Copy Import</button>
+               </div>
+             </div>`
+          : ""
+      }
+      <div style="display:flex;flex-direction:column;gap:6px;max-height:310px;overflow-y:auto">
+        ${(() => {
+          const q = state.libSearch.trim().toLowerCase();
+          const f = state.libFolder;
+          const rows = (state.library?.builds || []).filter((b) => {
+            if (f && b.folder !== f) return false;
+            if (q && !b.name.toLowerCase().includes(q) && !b.className.toLowerCase().includes(q) && !b.ascendClassName.toLowerCase().includes(q)) return false;
+            return true;
+          });
+          if (rows.length === 0) {
+            return `<div class="text-muted" style="font-size:12.5px;padding:14px 6px">No saved builds yet. Click <strong>Save</strong> in the left rail to save your current build as a PoB-compatible <code>.xml</code> file, or click <strong>+ New Blank Build</strong>.</div>`;
+          }
+          return rows
+            .map(
+              (b) => `
+              <div class="lib-row">
+                <div style="min-width:0">
+                  <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.name)}</div>
+                  <div class="text-muted" style="font-size:11.5px">Lv ${b.level} ${esc(b.ascendClassName && b.ascendClassName !== "None" ? b.ascendClassName : b.className || "Character")}${b.folder ? ` · ${esc(b.folder)}` : ""}</div>
+                </div>
+                <div style="display:flex;gap:5px;flex-shrink:0">
+                  <button type="button" class="btn btn-sm btn-primary" data-lib-open="${esc(b.relPath)}">Open</button>
+                  <button type="button" class="btn btn-sm" data-lib-dup="${esc(b.relPath)}">Duplicate</button>
+                  <button type="button" class="btn btn-sm" data-lib-del="${esc(b.relPath)}">Delete</button>
+                </div>
+              </div>`
+            )
+            .join("");
+        })()}
+      </div>
+    </dialog>
   `;
 }
 
@@ -1010,6 +1297,7 @@ function handleTreeHover(node: TreeNode | null): void {
   if (!tip) return;
   if (!node) {
     tip.hidden = true;
+    state.treeController?.setPreviewPath([]);
     return;
   }
   state.treePreview = null;
@@ -1020,20 +1308,28 @@ function handleTreeHover(node: TreeNode | null): void {
       const res = await api.previewTreeNode(node.id);
       if (state.treeHoverNode?.id !== node.id) return;
       state.treePreview = res;
+      state.treeController?.setPreviewPath(res.data.affectedIds || []);
       state.lastLatencyLabel = renderLatency(res);
       const pillLat = document.querySelector(".engine-pill .lat-label");
       if (pillLat) pillLat.textContent = state.lastLatencyLabel;
       tip.innerHTML = renderTreeTooltipInner(node, res.data, res);
     } catch {
-      // ignore hover preview error on non-allocatable root
+      state.treeController?.setPreviewPath([]);
     }
   }, 60);
 }
 
 async function handleTreeClick(node: TreeNode): Promise<void> {
+  if (node.isAttribute || (node.isQuestReward && node.options && node.options.length > 0)) {
+    state.treePickerNode = node;
+    render();
+    return;
+  }
   try {
     state.loading = true;
-    state.snapshot = await api.toggleTreeNode(node.id);
+    state.treePickerNode = null;
+    state.snapshot = await api.toggleTreeNode(node.id, state.treeAllocMode);
+    state.treePowerReport = null;
     state.loading = false;
     await refreshHealth();
     showToast(`${node.alloc ? "Refunded" : "Allocated"} ${node.name}`);
@@ -1346,14 +1642,356 @@ function bindEvents(s: BuildSnapshot): void {
     });
   });
 
-  // Tree toolbar
+  // Tree toolbar & Phase 1 tree interactions
   document.getElementById("tree-search")?.addEventListener("input", (e) => {
     state.treeSearch = (e.target as HTMLInputElement).value;
     state.treeController?.setSearch(state.treeSearch);
   });
   document.getElementById("tree-zoom-in")?.addEventListener("click", () => state.treeController?.zoomBy(1.25));
   document.getElementById("tree-zoom-out")?.addEventListener("click", () => state.treeController?.zoomBy(0.8));
-  document.getElementById("tree-fit")?.addEventListener("click", () => state.treeController?.fitView());
+  document.getElementById("tree-fit")?.addEventListener("click", () => state.treeController?.fitAllocated());
+  document.getElementById("tree-fit-all")?.addEventListener("click", () => state.treeController?.fitWholeTree());
+  document.getElementById("tree-focus-asc")?.addEventListener("click", () => state.treeController?.focusAscendancy());
+  document.getElementById("tree-toggle-quests")?.addEventListener("click", () => {
+    state.showQuestDrawer = !state.showQuestDrawer;
+    render();
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-alloc-mode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const m = Number(btn.dataset.allocMode || 0);
+      state.treeAllocMode = m;
+      try {
+        state.snapshot = await api.treeSetAllocMode(m);
+        await refreshHealth();
+        render();
+      } catch (e) {
+        showToast(`Mode switch failed: ${(e as Error).message}`);
+      }
+    });
+  });
+
+  document.getElementById("tree-heatmap-select")?.addEventListener("change", async (e) => {
+    const val = (e.target as HTMLSelectElement).value as "off" | "CombinedDPS" | "TotalEHP" | "Life";
+    state.treeHeatmapStat = val;
+    if (val === "off") {
+      state.treePowerReport = null;
+      state.treeController?.setHeatmap({});
+      render();
+      return;
+    }
+    try {
+      showToast("Computing best passive upgrades…");
+      const res = await api.treePowerReport(val, 4, 15);
+      state.treePowerReport = res.data;
+      state.lastLatencyLabel = renderLatency(res);
+      render();
+    } catch (err) {
+      showToast(`Heatmap failed: ${(err as Error).message}`);
+    }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-focus-node]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nid = Number(btn.dataset.focusNode);
+      state.treeController?.focusNode(nid);
+    });
+  });
+
+  document.getElementById("btn-close-picker")?.addEventListener("click", () => {
+    state.treePickerNode = null;
+    render();
+  });
+  document.getElementById("btn-picker-refund")?.addEventListener("click", async () => {
+    if (!state.treePickerNode) return;
+    try {
+      state.snapshot = await api.toggleTreeNode(state.treePickerNode.id, state.treeAllocMode);
+      state.treePickerNode = null;
+      await refreshHealth();
+      render();
+    } catch (err) {
+      showToast(`Refund failed: ${(err as Error).message}`);
+    }
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-pick-attr]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!state.treePickerNode) return;
+      const attr = btn.dataset.pickAttr!;
+      try {
+        state.snapshot = await api.treeSetAttribute(state.treePickerNode.id, attr, state.treeAllocMode);
+        state.treePickerNode = null;
+        await refreshHealth();
+        showToast(`Set node to +5 ${attr}`);
+        render();
+      } catch (err) {
+        showToast(`Attribute update failed: ${(err as Error).message}`);
+      }
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-pick-quest]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!state.treePickerNode) return;
+      const effId = Number(btn.dataset.pickQuest);
+      try {
+        state.snapshot = await api.treeSetQuestVariant(state.treePickerNode.id, effId);
+        state.treePickerNode = null;
+        await refreshHealth();
+        showToast("Updated campaign bonus");
+        render();
+      } catch (err) {
+        showToast(`Quest bonus failed: ${(err as Error).message}`);
+      }
+    });
+  });
+  document.querySelectorAll<HTMLSelectElement>("[data-quest-node]").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const nid = Number(sel.dataset.questNode);
+      const effId = Number(sel.value);
+      try {
+        state.snapshot = await api.treeSetQuestVariant(nid, effId);
+        await refreshHealth();
+        showToast("Campaign bonus updated");
+        render();
+      } catch (err) {
+        showToast(`Update failed: ${(err as Error).message}`);
+      }
+    });
+  });
+
+  // Editable Character Header (Level / Class / Ascendancy) & Loadouts
+  document.getElementById("char-level-input")?.addEventListener("change", async (e) => {
+    const level = Math.max(1, Math.min(100, Number((e.target as HTMLInputElement).value) || 1));
+    state.snapshot = await api.setCharacter({ level });
+    await refreshHealth();
+    render();
+  });
+  document.getElementById("char-class-select")?.addEventListener("change", async (e) => {
+    const classId = Number((e.target as HTMLSelectElement).value);
+    state.snapshot = await api.setCharacter({ classId, ascendClassId: 0 });
+    await ensureTreeStatic(state.snapshot.tree.treeVersion);
+    await refreshHealth();
+    render();
+  });
+  document.getElementById("char-asc-select")?.addEventListener("change", async (e) => {
+    const ascendClassId = Number((e.target as HTMLSelectElement).value);
+    state.snapshot = await api.setCharacter({ ascendClassId });
+    await refreshHealth();
+    render();
+  });
+  document.getElementById("loadout-select")?.addEventListener("change", async (e) => {
+    const name = (e.target as HTMLSelectElement).value;
+    state.snapshot = await api.setLoadout({ name });
+    await ensureTreeStatic(state.snapshot.tree.treeVersion);
+    await refreshHealth();
+    showToast(`Switched stage: ${name}`);
+    render();
+  });
+  document.getElementById("spec-select")?.addEventListener("change", async (e) => {
+    const specIndex = Number((e.target as HTMLSelectElement).value);
+    state.snapshot = await api.setLoadout({ specIndex });
+    await ensureTreeStatic(state.snapshot.tree.treeVersion);
+    await refreshHealth();
+    render();
+  });
+
+  // Save, Undo, Redo & My Builds Library
+  document.getElementById("btn-undo")?.addEventListener("click", async () => {
+    try {
+      state.snapshot = await api.undo();
+      await ensureTreeStatic(state.snapshot.tree.treeVersion);
+      await refreshHealth();
+      showToast("Undid last change");
+      render();
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  });
+  document.getElementById("btn-redo")?.addEventListener("click", async () => {
+    try {
+      state.snapshot = await api.redo();
+      await ensureTreeStatic(state.snapshot.tree.treeVersion);
+      await refreshHealth();
+      showToast("Redid change");
+      render();
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+  });
+  document.getElementById("btn-save-build")?.addEventListener("click", async () => {
+    const defaultName = state.activeSavedPath || `${s.meta.name}.xml`;
+    const target = window.prompt("Save build as (use Folder/Name for folders):", defaultName);
+    if (!target || !target.trim()) return;
+    try {
+      const cleanName = target.trim().replace(/\.xml$/i, "").split("/").pop() || s.meta.name;
+      const res = await api.librarySave(target.trim(), cleanName);
+      state.library = res.library;
+      state.activeSavedPath = res.saved.relPath;
+      state.snapshot = await api.getSnapshot();
+      showToast(`Saved ${res.saved.name}`);
+      render();
+    } catch (err) {
+      showToast(`Save failed: ${(err as Error).message}`);
+    }
+  });
+  document.getElementById("btn-my-builds")?.addEventListener("click", async () => {
+    state.libErr = "";
+    await refreshLibrary();
+    render();
+    openDialog("dlg-library");
+  });
+  document.getElementById("lib-search-input")?.addEventListener("input", (e) => {
+    state.libSearch = (e.target as HTMLInputElement).value;
+    render();
+    openDialog("dlg-library");
+    const inp = document.getElementById("lib-search-input") as HTMLInputElement | null;
+    if (inp) {
+      inp.focus();
+      inp.setSelectionRange(inp.value.length, inp.value.length);
+    }
+  });
+  document.getElementById("lib-folder-filter")?.addEventListener("change", (e) => {
+    state.libFolder = (e.target as HTMLSelectElement).value;
+    render();
+    openDialog("dlg-library");
+  });
+  document.getElementById("btn-lib-toggle-settings")?.addEventListener("click", () => {
+    state.showLibSettings = !state.showLibSettings;
+    render();
+    openDialog("dlg-library");
+  });
+  document.getElementById("btn-lib-new-blank")?.addEventListener("click", async () => {
+    const name = window.prompt("New blank build name:", "My PoE 2 Build");
+    if (!name || !name.trim()) return;
+    try {
+      state.snapshot = await api.newBlankBuild(s.tree.classId || 0, name.trim());
+      state.activeSavedPath = null;
+      await ensureTreeStatic(state.snapshot.tree.treeVersion);
+      await refreshHealth();
+      (document.getElementById("dlg-library") as HTMLDialogElement | null)?.close();
+      showToast(`Created blank build: ${name.trim()}`);
+      render();
+    } catch (err) {
+      state.libErr = (err as Error).message;
+      render();
+      openDialog("dlg-library");
+    }
+  });
+  document.getElementById("btn-lib-new-folder")?.addEventListener("click", async () => {
+    const folder = window.prompt("New folder name (e.g. League Starters):");
+    if (!folder || !folder.trim()) return;
+    try {
+      state.library = await api.libraryCreateFolder(folder.trim());
+      state.libErr = "";
+      render();
+      openDialog("dlg-library");
+    } catch (err) {
+      state.libErr = (err as Error).message;
+      render();
+      openDialog("dlg-library");
+    }
+  });
+  document.getElementById("btn-lib-import-pob2")?.addEventListener("click", async () => {
+    try {
+      const res = await api.libraryImportPob2();
+      state.library = res.library;
+      state.libErr = "";
+      showToast(`Imported ${res.import.imported} PoB 2 build(s) safely`);
+      render();
+      openDialog("dlg-library");
+    } catch (err) {
+      state.libErr = (err as Error).message;
+      render();
+      openDialog("dlg-library");
+    }
+  });
+  document.getElementById("btn-lib-import-custom")?.addEventListener("click", async () => {
+    const src = (document.getElementById("lib-pob2-src-input") as HTMLInputElement | null)?.value.trim();
+    try {
+      const res = await api.libraryImportPob2(src || undefined);
+      state.library = res.library;
+      state.libErr = "";
+      showToast(`Imported ${res.import.imported} build(s) safely`);
+      render();
+      openDialog("dlg-library");
+    } catch (err) {
+      state.libErr = (err as Error).message;
+      render();
+      openDialog("dlg-library");
+    }
+  });
+  document.getElementById("btn-lib-set-dir")?.addEventListener("click", async () => {
+    const dir = (document.getElementById("lib-custom-dir-input") as HTMLInputElement | null)?.value.trim() || "";
+    try {
+      state.library = await api.librarySetFolder(dir || null);
+      state.libErr = "";
+      showToast("Updated Builds storage folder");
+      render();
+      openDialog("dlg-library");
+    } catch (err) {
+      state.libErr = (err as Error).message;
+      render();
+      openDialog("dlg-library");
+    }
+  });
+  document.getElementById("btn-lib-reset-dir")?.addEventListener("click", async () => {
+    try {
+      state.library = await api.librarySetFolder(null);
+      state.libErr = "";
+      showToast("Reset to PathTune default Builds folder");
+      render();
+      openDialog("dlg-library");
+    } catch (err) {
+      state.libErr = (err as Error).message;
+      render();
+      openDialog("dlg-library");
+    }
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-lib-open]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const rel = btn.dataset.libOpen!;
+      try {
+        state.snapshot = await api.libraryOpen(rel);
+        state.activeSavedPath = rel;
+        await ensureTreeStatic(state.snapshot.tree.treeVersion);
+        await refreshHealth();
+        (document.getElementById("dlg-library") as HTMLDialogElement | null)?.close();
+        showToast(`Opened ${state.snapshot.meta.name}`);
+        render();
+      } catch (err) {
+        state.libErr = (err as Error).message;
+        render();
+        openDialog("dlg-library");
+      }
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-lib-dup]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        state.library = await api.libraryDuplicate(btn.dataset.libDup!);
+        render();
+        openDialog("dlg-library");
+      } catch (err) {
+        state.libErr = (err as Error).message;
+        render();
+        openDialog("dlg-library");
+      }
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-lib-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const rel = btn.dataset.libDel!;
+      if (!window.confirm(`Delete saved build "${rel}"?`)) return;
+      try {
+        state.library = await api.libraryDelete(rel);
+        render();
+        openDialog("dlg-library");
+      } catch (err) {
+        state.libErr = (err as Error).message;
+        render();
+        openDialog("dlg-library");
+      }
+    });
+  });
 
   // Smart Config
   document.getElementById("toggle-all-cfg")?.addEventListener("change", (e) => {
@@ -1387,11 +2025,39 @@ function bindEvents(s: BuildSnapshot): void {
   });
 }
 
-// Global keyboard shortcuts: Ctrl+K (Ask), Ctrl+V (Check Item outside inputs)
-window.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+// Global keyboard shortcuts: Ctrl+K (Ask), Ctrl+Z/Ctrl+Y (Undo/Redo), Ctrl+V (Check Item outside inputs)
+window.addEventListener("keydown", async (e) => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase();
+  if (k === "k") {
     e.preventDefault();
     document.getElementById("ask-input")?.focus();
+    return;
+  }
+  const active = document.activeElement?.tagName;
+  if (active === "INPUT" || active === "TEXTAREA" || active === "SELECT") return;
+  if (k === "z" && !e.shiftKey && state.health?.canUndo) {
+    e.preventDefault();
+    try {
+      state.snapshot = await api.undo();
+      await ensureTreeStatic(state.snapshot.tree.treeVersion);
+      await refreshHealth();
+      showToast("Undid last change");
+      render();
+    } catch {
+      // ignore
+    }
+  } else if ((k === "y" || (k === "z" && e.shiftKey)) && state.health?.canRedo) {
+    e.preventDefault();
+    try {
+      state.snapshot = await api.redo();
+      await ensureTreeStatic(state.snapshot.tree.treeVersion);
+      await refreshHealth();
+      showToast("Redid change");
+      render();
+    } catch {
+      // ignore
+    }
   }
 });
 
@@ -1411,14 +2077,18 @@ window.addEventListener("paste", (e) => {
 
 async function bootstrap(): Promise<void> {
   try {
-    const [golden, health, snapshot] = await Promise.all([
+    const [golden, health, snapshot, treeStatic, library] = await Promise.all([
       api.listGolden(),
       api.health(),
       api.getSnapshot(),
+      api.getTreeStatic(),
+      api.libraryList().catch(() => null),
     ]);
     state.golden = golden;
     state.health = health;
     state.snapshot = snapshot;
+    state.treeStatic = treeStatic;
+    state.library = library;
     const matched = golden.find((g) => g.name === snapshot.meta.name);
     if (matched) state.activeGoldenId = matched.id;
     render();

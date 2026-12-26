@@ -138,13 +138,218 @@ async fn skill_action(st: State<'_, AppState>, params: Value) -> Result<Value, S
 }
 
 #[tauri::command]
+async fn get_tree_static(st: State<'_, AppState>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), |eng| eng.get_tree_static().map_err(err_str)).await
+}
+
+#[tauri::command]
 async fn tree_preview(st: State<'_, AppState>, node_id: u64) -> Result<CachedResult, String> {
     run_blocking(st.engine.clone(), move |eng| eng.preview_tree_node(node_id).map_err(err_str)).await
 }
 
 #[tauri::command]
-async fn tree_toggle(st: State<'_, AppState>, node_id: u64) -> Result<Value, String> {
-    run_blocking(st.engine.clone(), move |eng| eng.toggle_tree_node(node_id).map_err(err_str)).await
+async fn tree_toggle(st: State<'_, AppState>, node_id: u64, alloc_mode: Option<u32>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.toggle_tree_node_with_mode(node_id, alloc_mode).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn tree_set_alloc_mode(st: State<'_, AppState>, alloc_mode: u32) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.tree_set_alloc_mode(alloc_mode).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn tree_set_attribute(
+    st: State<'_, AppState>,
+    node_id: u64,
+    attribute: String,
+    alloc_mode: Option<u32>,
+) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.tree_set_attribute(node_id, &attribute, alloc_mode).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn tree_set_quest_variant(
+    st: State<'_, AppState>,
+    node_id: u64,
+    effect_id: u64,
+) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.tree_set_quest_variant(node_id, effect_id).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn tree_power_report(
+    st: State<'_, AppState>,
+    stat: Option<String>,
+    max_depth: Option<u32>,
+    limit: Option<u32>,
+) -> Result<CachedResult, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.tree_power_report(
+            stat.as_deref().unwrap_or("CombinedDPS"),
+            max_depth.unwrap_or(4),
+            limit.unwrap_or(15),
+        )
+        .map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn new_blank_build(
+    st: State<'_, AppState>,
+    class_id: Option<u32>,
+    name: Option<String>,
+) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.new_blank_build(class_id.unwrap_or(0), name.as_deref().unwrap_or("New Build"))
+            .map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn set_character(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.set_character(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn set_loadout(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.set_loadout(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn build_undo(st: State<'_, AppState>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), |eng| eng.undo().map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn build_redo(st: State<'_, AppState>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), |eng| eng.redo().map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn library_list() -> Result<pathtune_engine::LibraryState, String> {
+    tauri::async_runtime::spawn_blocking(pathtune_engine::list_library)
+        .await
+        .map_err(|e| format!("task join error: {}", e))?
+        .map_err(err_str)
+}
+
+#[tauri::command]
+async fn library_save(
+    st: State<'_, AppState>,
+    rel_path: String,
+    name: Option<String>,
+) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        if let Some(n) = name.as_deref().filter(|s| !s.trim().is_empty()) {
+            let _ = eng.set_character(serde_json::json!({ "name": n }));
+        }
+        let xml = eng.export_xml().map_err(err_str)?;
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        let meta = pathtune_engine::save_build_to(&dir, &rel_path, &xml).map_err(err_str)?;
+        let lib = pathtune_engine::list_library().map_err(err_str)?;
+        Ok(serde_json::json!({ "saved": meta, "library": lib }))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_open(st: State<'_, AppState>, rel_path: String) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        let (name, xml) = pathtune_engine::read_build_from(&dir, &rel_path).map_err(err_str)?;
+        eng.load_xml(&xml, &name).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn library_delete(rel_path: String) -> Result<pathtune_engine::LibraryState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        pathtune_engine::delete_build_from(&dir, &rel_path)?;
+        pathtune_engine::list_library()
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+    .map_err(err_str)
+}
+
+#[tauri::command]
+async fn library_rename(
+    old_rel_path: String,
+    new_rel_path: String,
+) -> Result<pathtune_engine::LibraryState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        pathtune_engine::rename_build_in(&dir, &old_rel_path, &new_rel_path)?;
+        pathtune_engine::list_library()
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+    .map_err(err_str)
+}
+
+#[tauri::command]
+async fn library_duplicate(
+    rel_path: String,
+    new_name: Option<String>,
+) -> Result<pathtune_engine::LibraryState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        pathtune_engine::duplicate_build_in(&dir, &rel_path, new_name.as_deref())?;
+        pathtune_engine::list_library()
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+    .map_err(err_str)
+}
+
+#[tauri::command]
+async fn library_create_folder(rel_folder: String) -> Result<pathtune_engine::LibraryState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (dir, _) = pathtune_engine::active_builds_dir();
+        pathtune_engine::create_folder_in(&dir, &rel_folder)?;
+        pathtune_engine::list_library()
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+    .map_err(err_str)
+}
+
+#[tauri::command]
+async fn library_import_pob2(source_dir: Option<String>) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let summary = pathtune_engine::import_classic_pob2_builds(source_dir.as_deref())?;
+        let lib = pathtune_engine::list_library()?;
+        Ok::<_, pathtune_engine::EngineError>(serde_json::json!({ "import": summary, "library": lib }))
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+    .map_err(err_str)
+}
+
+#[tauri::command]
+async fn library_set_folder(
+    custom_dir: Option<String>,
+) -> Result<pathtune_engine::LibraryState, String> {
+    tauri::async_runtime::spawn_blocking(move || pathtune_engine::set_custom_builds_dir(custom_dir))
+        .await
+        .map_err(|e| format!("task join error: {}", e))?
+        .map_err(err_str)
 }
 
 #[tauri::command]
@@ -222,6 +427,11 @@ pub fn run() {
             load_xml,
             load_url,
             load_character_json,
+            new_blank_build,
+            set_character,
+            set_loadout,
+            build_undo,
+            build_redo,
             oauth_prepare,
             get_snapshot,
             export_code,
@@ -232,8 +442,22 @@ pub fn run() {
             set_weapon_set,
             set_config,
             skill_action,
+            get_tree_static,
             tree_preview,
             tree_toggle,
+            tree_set_alloc_mode,
+            tree_set_attribute,
+            tree_set_quest_variant,
+            tree_power_report,
+            library_list,
+            library_save,
+            library_open,
+            library_delete,
+            library_rename,
+            library_duplicate,
+            library_create_folder,
+            library_import_pob2,
+            library_set_folder,
             ask,
         ])
         .run(tauri::generate_context!())

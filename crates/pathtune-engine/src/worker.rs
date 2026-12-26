@@ -3,7 +3,7 @@ use crate::cache::{CacheStats, CalcCache};
 use crate::share_code::{decode_share_code, encode_share_code};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -91,6 +91,8 @@ pub struct HealthStatus {
     pub pob_commit: String,
     pub boot_ms: u64,
     pub build_rev: u64,
+    pub can_undo: bool,
+    pub can_redo: bool,
     pub cache: CacheStats,
 }
 
@@ -129,6 +131,8 @@ struct State {
     respawn_count: u32,
     build_rev: u64,
     active_xml: Option<(String, String)>,
+    undo_stack: VecDeque<(String, String)>,
+    redo_stack: Vec<(String, String)>,
     last_snapshot: Option<Value>,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
 }
@@ -142,6 +146,7 @@ pub struct EngineSupervisor {
     golden_dir: PathBuf,
     state: Mutex<State>,
     cache: CalcCache,
+    tree_static_cache: Mutex<HashMap<String, Value>>,
 }
 
 fn strip_unc(path: PathBuf) -> PathBuf {
@@ -184,10 +189,13 @@ impl EngineSupervisor {
                 respawn_count: 0,
                 build_rev: 0,
                 active_xml: None,
+                undo_stack: VecDeque::with_capacity(40),
+                redo_stack: Vec::new(),
                 last_snapshot: None,
                 stderr_tail: Arc::new(Mutex::new(VecDeque::with_capacity(120))),
             }),
             cache: CalcCache::new(512),
+            tree_static_cache: Mutex::new(HashMap::new()),
         };
         sup.ensure_worker()?;
         Ok(sup)
@@ -323,7 +331,22 @@ impl EngineSupervisor {
     }
 
     fn call_worker(&self, cmd: &str, params: Value, mutates: bool) -> Result<(Value, f64), EngineError> {
+        self.call_worker_inner(cmd, params, mutates, mutates)
+    }
+
+    fn call_worker_inner(
+        &self,
+        cmd: &str,
+        params: Value,
+        mutates: bool,
+        record_undo: bool,
+    ) -> Result<(Value, f64), EngineError> {
         let mut st = self.state.lock().unwrap();
+        let prev_xml = if mutates && record_undo {
+            st.active_xml.clone()
+        } else {
+            None
+        };
         let mut attempt = 0;
         loop {
             if st.worker.is_none() {
@@ -356,7 +379,7 @@ impl EngineSupervisor {
                     if mutates {
                         st.build_rev += 1;
                         st.last_snapshot = Some(data.clone());
-                        // Keep active_xml synced for crash recovery
+                        // Keep active_xml synced for crash recovery + undo/redo
                         if cmd == "load_xml" {
                             if let Some(xml) = params.get("xml").and_then(|x| x.as_str()) {
                                 let name = params.get("name").and_then(|x| x.as_str()).unwrap_or("Build");
@@ -378,6 +401,17 @@ impl EngineSupervisor {
                                         .unwrap_or("Build")
                                         .to_string();
                                     st.active_xml = Some((xml, name));
+                                }
+                            }
+                        }
+                        if record_undo {
+                            if let Some(prev) = prev_xml {
+                                if st.active_xml.as_ref() != Some(&prev) {
+                                    if st.undo_stack.len() >= 40 {
+                                        st.undo_stack.pop_front();
+                                    }
+                                    st.undo_stack.push_back(prev);
+                                    st.redo_stack.clear();
                                 }
                             }
                         }
@@ -417,6 +451,8 @@ impl EngineSupervisor {
             pob_commit: "cce19dd".into(),
             boot_ms,
             build_rev: st.build_rev,
+            can_undo: !st.undo_stack.is_empty(),
+            can_redo: !st.redo_stack.is_empty(),
             cache: self.cache.stats(),
         })
     }
@@ -568,7 +604,180 @@ impl EngineSupervisor {
     }
 
     pub fn toggle_tree_node(&self, node_id: u64) -> Result<Value, EngineError> {
-        let (snap, _) = self.call_worker("tree_action", json!({ "op": "toggle", "nodeId": node_id }), true)?;
+        self.toggle_tree_node_with_mode(node_id, None)
+    }
+
+    pub fn toggle_tree_node_with_mode(
+        &self,
+        node_id: u64,
+        alloc_mode: Option<u32>,
+    ) -> Result<Value, EngineError> {
+        let params = match alloc_mode {
+            Some(m) => json!({ "op": "toggle", "nodeId": node_id, "allocMode": m }),
+            None => json!({ "op": "toggle", "nodeId": node_id }),
+        };
+        let (snap, _) = self.call_worker("tree_action", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn get_tree_static(&self) -> Result<Value, EngineError> {
+        let ver = {
+            let st = self.state.lock().unwrap();
+            st.last_snapshot
+                .as_ref()
+                .and_then(|s| s.get("tree"))
+                .and_then(|t| t.get("treeVersion"))
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        };
+        if let Some(ref v) = ver {
+            if let Some(cached) = self.tree_static_cache.lock().unwrap().get(v).cloned() {
+                return Ok(cached);
+            }
+        }
+        let (data, _) = self.call_worker("get_tree_static", json!({}), false)?;
+        let actual_ver = data
+            .get("treeVersion")
+            .and_then(|v| v.as_str())
+            .unwrap_or("1_0")
+            .to_string();
+        self.tree_static_cache
+            .lock()
+            .unwrap()
+            .insert(actual_ver, data.clone());
+        Ok(data)
+    }
+
+    pub fn tree_set_alloc_mode(&self, alloc_mode: u32) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker(
+            "tree_action",
+            json!({ "op": "set_alloc_mode", "allocMode": alloc_mode }),
+            true,
+        )?;
+        Ok(snap)
+    }
+
+    pub fn tree_set_attribute(
+        &self,
+        node_id: u64,
+        attribute: &str,
+        alloc_mode: Option<u32>,
+    ) -> Result<Value, EngineError> {
+        let mut params = json!({
+            "op": "set_attribute",
+            "nodeId": node_id,
+            "attribute": attribute,
+        });
+        if let Some(m) = alloc_mode {
+            params["allocMode"] = json!(m);
+        }
+        let (snap, _) = self.call_worker("tree_action", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn tree_set_quest_variant(&self, node_id: u64, effect_id: u64) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker(
+            "tree_action",
+            json!({ "op": "set_quest_variant", "nodeId": node_id, "effectId": effect_id }),
+            true,
+        )?;
+        Ok(snap)
+    }
+
+    pub fn tree_power_report(
+        &self,
+        stat: &str,
+        max_depth: u32,
+        limit: u32,
+    ) -> Result<CachedResult, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let canonical = format!("{}|{}|{}", stat, max_depth, limit);
+        let key = CalcCache::key(rev, "tree_power", &canonical);
+        if let Some((data, us)) = self.cache.get(&key) {
+            return Ok(CachedResult {
+                data,
+                cached: true,
+                elapsed_ms: us as f64 / 1000.0,
+                elapsed_us: us,
+            });
+        }
+        let t0 = Instant::now();
+        let (data, _) = self.call_worker(
+            "tree_action",
+            json!({
+                "op": "power_report",
+                "stat": stat,
+                "maxDepth": max_depth,
+                "limit": limit,
+            }),
+            false,
+        )?;
+        let us = t0.elapsed().as_micros() as u64;
+        self.cache.insert(key, data.clone());
+        Ok(CachedResult {
+            data,
+            cached: false,
+            elapsed_ms: us as f64 / 1000.0,
+            elapsed_us: us,
+        })
+    }
+
+    pub fn new_blank_build(&self, class_id: u32, name: &str) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker(
+            "new_blank_build",
+            json!({ "classId": class_id, "name": name }),
+            true,
+        )?;
+        Ok(snap)
+    }
+
+    pub fn set_character(&self, params: Value) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("set_character", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn set_loadout(&self, params: Value) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("set_loadout", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn undo(&self) -> Result<Value, EngineError> {
+        let target = {
+            let mut st = self.state.lock().unwrap();
+            let Some(prev) = st.undo_stack.pop_back() else {
+                return Err(EngineError::Lua("Nothing to undo.".into()));
+            };
+            if let Some(cur) = st.active_xml.clone() {
+                st.redo_stack.push(cur);
+            }
+            prev
+        };
+        let (snap, _) = self.call_worker_inner(
+            "load_xml",
+            json!({ "xml": target.0, "name": target.1 }),
+            true,
+            false,
+        )?;
+        Ok(snap)
+    }
+
+    pub fn redo(&self) -> Result<Value, EngineError> {
+        let target = {
+            let mut st = self.state.lock().unwrap();
+            let Some(next) = st.redo_stack.pop() else {
+                return Err(EngineError::Lua("Nothing to redo.".into()));
+            };
+            if let Some(cur) = st.active_xml.clone() {
+                st.undo_stack.push_back(cur);
+            }
+            next
+        };
+        let (snap, _) = self.call_worker_inner(
+            "load_xml",
+            json!({ "xml": target.0, "name": target.1 }),
+            true,
+            false,
+        )?;
         Ok(snap)
     }
 

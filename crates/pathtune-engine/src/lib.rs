@@ -1,4 +1,5 @@
 pub mod ask;
+pub mod builds;
 pub mod cache;
 pub mod clipboard;
 pub mod import_url;
@@ -7,6 +8,12 @@ pub mod share_code;
 pub mod worker;
 
 pub use ask::AskResponse;
+pub use builds::{
+    active_builds_dir, create_folder_in, default_builds_dir, delete_build_from,
+    detect_classic_pob2_builds_dir, duplicate_build_in, import_classic_pob2_builds, list_library,
+    list_library_in, read_build_from, rename_build_in, safe_copy_import_from, save_build_to,
+    set_custom_builds_dir, LibrarySettings, LibraryState, Pob2ImportResult, SavedBuildMeta,
+};
 pub use cache::{CacheStats, CalcCache};
 pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher};
 pub use import_url::{fetch_share_code, resolve_build_url};
@@ -120,5 +127,59 @@ Implicits: 1
         assert!(req.authorize_url.contains("code_challenge_method=S256"));
         assert!(req.authorize_url.contains("account%3Acharacters"));
         assert!(build_authorization_request("   ", "http://127.0.0.1:1420").is_err());
+    }
+
+    #[test]
+    fn test_full_tree_static_and_undo_redo() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        let snap1 = sup.load_golden("invoker_monk").expect("load invoker_monk");
+        let lvl1 = snap1["meta"]["level"].as_u64().unwrap();
+        let tree_static = sup.get_tree_static().expect("get_tree_static");
+        let node_count = tree_static["nodes"].as_array().map(|a| a.len()).unwrap_or(0);
+        let edge_count = tree_static["edges"].as_array().map(|a| a.len()).unwrap_or(0);
+        assert!(node_count > 3000, "expected full PoE 2 tree (>3000 nodes), got {}", node_count);
+        assert!(edge_count > 3000, "expected full PoE 2 edges (>3000), got {}", edge_count);
+
+        let snap2 = sup
+            .set_character(serde_json::json!({ "level": 95 }))
+            .expect("set level 95");
+        assert_eq!(snap2["meta"]["level"].as_u64().unwrap(), 95);
+        assert!(sup.health().unwrap().can_undo);
+
+        let snap_undo = sup.undo().expect("undo should restore previous level");
+        assert_eq!(snap_undo["meta"]["level"].as_u64().unwrap(), lvl1);
+        assert!(sup.health().unwrap().can_redo);
+
+        let snap_redo = sup.redo().expect("redo should restore level 95");
+        assert_eq!(snap_redo["meta"]["level"].as_u64().unwrap(), 95);
+    }
+
+    #[test]
+    fn test_local_library_and_safe_pob2_import() {
+        let base = std::env::temp_dir().join(format!("pathtune_lib_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let pob_dir = base.join("pob2_builds");
+        let pt_dir = base.join("pathtune_builds");
+        std::fs::create_dir_all(pob_dir.join("LeagueStarters")).unwrap();
+        let sample_xml = "<PathOfBuilding2><Build level=\"88\" className=\"Monk\" ascendClassName=\"Invoker\"/></PathOfBuilding2>";
+        std::fs::write(pob_dir.join("LeagueStarters").join("MyMonk.xml"), sample_xml).unwrap();
+
+        let imp = safe_copy_import_from(&pob_dir, &pt_dir).expect("safe copy import");
+        assert_eq!(imp.imported, 1);
+        assert_eq!(imp.skipped, 0);
+        // Classic PoB 2 file must remain untouched
+        assert!(pob_dir.join("LeagueStarters").join("MyMonk.xml").is_file());
+
+        let lib = list_library_in(&pt_dir, false).expect("list library");
+        assert_eq!(lib.builds.len(), 1);
+        assert_eq!(lib.builds[0].class_name, "Monk");
+        assert_eq!(lib.builds[0].level, 88);
+        assert_eq!(lib.builds[0].folder, "LeagueStarters");
+
+        let dup = duplicate_build_in(&pt_dir, "LeagueStarters/MyMonk.xml", None).expect("duplicate");
+        assert!(dup.name.contains("Copy"));
+        delete_build_from(&pt_dir, &dup.rel_path).expect("delete dup");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
