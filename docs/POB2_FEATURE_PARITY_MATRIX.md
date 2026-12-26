@@ -24,25 +24,25 @@
 ## Master Checkbox Matrix (Every Feature in Path of Building 2)
 
 Status key:
-- `[x]` **Adapted & Live (`v0.1.1-alpha`)** — Implemented and E2E verified
-- `[~]` **Partial (`v0.1.1-alpha`)** — Basic version live; requires upgrade to full PoB 2 parity
-- `[ ]` **Planned for Production (`v0.2`–`v1.0`)** — Replicate with progressive-disclosure UX
+- `[x]` **Adapted & Live (`v0.2.0` + `44fd408`)** — Implemented and E2E verified
+- `[~]` **Partial (`v0.2.0`)** — Working foundation live; remaining polish/depth noted inline
+- `[ ]` **Planned for Production (`v0.3`–`v1.0`)** — Replicate with progressive-disclosure UX
 - `[-]` **Intentionally Excluded / Replaced** — Omitted or modernized for a documented UX or security reason
 
 ### A. Build Library, Profiles & Workspace Management (`BuildList.lua`, `Main.lua`, `UndoHandler.lua`)
-- [ ] **Local Saved Builds Library ("My Builds")** — Read/write standard PoB 2 `.xml` build files on disk with instant search & sort (Name, Class, Level, Last Edited).
-- [ ] **Optional Classic PoB 2 Folder Import & Custom Path** — Safe 1-click copy import from `Documents\Path of Building (PoE2)\Builds` + optional custom shared folder setting.
-- [ ] **Build Folders & Hierarchy** — Create, rename, move, and delete nested folders.
-- [ ] **New Blank Build / Duplicate / Rename / Delete** — Start fresh at Level 1 or duplicate any build in 1 click to test variants safely.
-- [ ] **Save, Save As & Unsaved-Changes Guard** — Draft protection + explicit Save / Save As snapshots.
-- [ ] **Global Undo / Redo (`Ctrl+Z` / `Ctrl+Y`)** — Full undo/redo across Tree, Skills, Gear, and Config.
+- [x] **Local Saved Builds Library ("My Builds")** — Read/write standard PoB 2 `.xml` build files on disk with instant search & folder filter (`crates/pathtune-engine/src/builds.rs`).
+- [x] **Optional Classic PoB 2 Folder Import & Custom Path** — Safe 1-click copy import from `Documents\Path of Building (PoE2)\Builds` + optional custom shared folder setting.
+- [x] **Build Folders & Hierarchy** — Create and filter nested folders with WebView2-safe inline forms.
+- [~] **New Blank Build / Duplicate / Rename / Delete** — New Blank Build, Save, Duplicate, and 2-click inline Delete are live; wire inline Rename button in `dlg-library` to the existing `library_rename` backend endpoint.
+- [~] **Save, Save As & Unsaved-Changes Guard** — Save / Save As inline flow live; add dirty-build indicator badge before switching builds.
+- [~] **Global Undo / Redo (`Ctrl+Z` / `Ctrl+Y`)** — Live across Tree, Skills, Gear, Character, and Config; scope/clear `undo_stack` when opening a brand-new build file so `Ctrl+Z` never crosses between two separate characters.
 - [ ] **Community Build Archives (`PoBArchivesProvider`)** — Built-in browser for starter/community reference builds.
 - [x] **5 Verified Golden Reference Builds** — Bundled zero-setup builds verified at `0.0000%` drift.
 
 ### B. Character Header & Multi-Stage Progression Loadouts (`Build.lua`, `BuildDisplayStats.lua`)
-- [ ] **Editable Character Level (`1–100`), Class & Ascendancy** — Inline header editors replacing read-only subtitle text.
-- [ ] **Unified Progression Loadout Switcher (`SyncLoadouts`)** — Top-bar stage pill switcher (*Act 1–3 → Midgame → Endgame*) switching Tree + Skills + Gear + Config in 1 click.
-- [ ] **Independent Set Managers (Multiple Trees, Skill Sets, Item Sets, Config Sets)** — Create, copy, rename, reorder, and delete individual sets inside a *"Manage Stages…"* popover.
+- [x] **Editable Character Level (`1–100`), Class & Ascendancy** — Inline header editors live.
+- [x] **Unified Progression Loadout Switcher (`SyncLoadouts`)** — Top-bar stage dropdown switches Tree + Skills + Gear + Config together when an imported build has multiple stages.
+- [ ] **Independent Set Managers (Multiple Trees, Skill Sets, Item Sets, Config Sets)** — Add *"Manage Stages…"* popover to create, copy, rename, reorder, and delete stages inside PathTune.
 - [ ] **Auto Level Scaling (`EstimatePlayerProgress`)** — Optional toggle syncing character level to passive point & gem level milestones.
 - [~] **Main Skill Context Selector** — Upgrade group selector to expose contextual sub-controls **only when applicable**:
   - [ ] Active gem selector within multi-skill socket groups (`mainSkill`)
@@ -51,20 +51,19 @@ Status key:
 - [x] **Plain-English Active Alerts / Build Warnings** — Uncapped resists, attribute shortfalls, Spirit over-reservation, and item warnings.
 
 ### C. Passive Tree — True In-Game Replica & Optimization Overlays (`TreeTab.lua`, `PassiveTreeView.lua`, `TreeData/`)
-- [~] **Full ~4,000-Node In-Game Passive Tree Replica** — Replace `v0.1.1`'s 2-hop cropped graph with complete `TreeData/1_0` (and `0_1`–`0_5`) rendering:
-  - [ ] Wheel group background art + curved orbital arcs (`orbit` / `orbitIndex`) + straight connectors
-  - [ ] Authentic Normal, Notable, Keystone, Jewel Socket, Mastery, and Class Start frames & skill icons
-  - [ ] Ascendancy wheel sub-tree matching in-game visual layout with 1-click focus toggle
-- [ ] **PoE 2 Attribute-Choice Travel Nodes (`+5 Str / +5 Dex / +5 Int`)** — 3-pill inline chooser (`STR` | `DEX` | `INT`) writing `spec.hashOverrides` (`ModifyAttributePopup`).
-- [ ] **PoE 2 Campaign Quest Reward Nodes (`isQuestReward`)** — Selectable permanent campaign bonuses (Venom Draughts, Act Spirit/Resist rewards, Relics/Tattoos) both on the tree and in a *"Campaign Permanent Bonuses"* checklist card (`ModifyVariantPopup`).
-- [ ] **Weapon Set I vs. Weapon Set II Split Passives (`allocMode`)** — Allocate points specifically to Weapon Set I or II with distinct dual-color paths matching PoE 2 in-game visuals.
-- [ ] **Interactive Jewel Sockets & Radius Rings** — Click any Jewel Socket on the tree to view radius circles and equip/edit a Jewel inline.
-- [ ] **Node Power Heatmap & "Best Next Nodes" Finder (`PowerReportListControl`)** — 1-click **"Highlight Best Upgrades (DPS / Survival / Per Point)"** coloring the tree and listing clickable Top-N notables within `1..N` hops.
-- [ ] **Passive Tree Diff / Compare Overlay (`compareCheck`)** — Overlay any second Tree Spec (green = allocate next, red = refund).
+- [~] **Full ~5,459-Node In-Game Passive Tree Replica** — Upgraded from 110-node crop to all **5,459 nodes**, **2,054 wheel rings**, and **exact curved orbital arcs** (`PassiveTree:BuildConnector` geometry) with camera pan/zoom persistence:
+  - [x] Wheel group medallions + curved orbital arcs + straight connectors + Ascendancy wheel focus button
+  - [ ] Transcode `TreeData/1_0/*.dds.zst` BC1/BC7 textures into compact `.webp` sprite sheets so Notable/Keystone frames & skill icons display real PoE 2 artwork
+- [x] **PoE 2 Attribute-Choice Travel Nodes (`+5 Str / +5 Dex / +5 Int`)** — 3-pill inline chooser (`+5 STR` | `+5 DEX` | `+5 INT`) writing `spec.hashOverrides`.
+- [x] **PoE 2 Campaign Quest Reward Nodes (`isQuestReward`)** — Selectable permanent campaign bonuses both on tree node click and in the *"Campaign Bonuses"* drawer.
+- [x] **Weapon Set I vs. Weapon Set II Split Passives (`allocMode`)** — `Shared` | `Set I` (crimson) | `Set II` (teal) allocation mode toggle and dual-color paths.
+- [~] **Interactive Jewel Sockets & Radius Rings** — Jewel radius circles render on canvas; add click-to-equip/craft Jewel picker in Phase 2.
+- [x] **Node Power Heatmap & "Best Next Nodes" Finder** — 1-click **Best DPS / Best Survival (eHP) / Best Life** heatmap glow + clickable Top-10 Notables overlay.
+- [ ] **Passive Tree Diff / Compare Overlay (`compareCheck`)** — Overlay any second Tree Spec (`+Green` = allocate next, `-Red` = refund) in Phase 3.
 - [ ] **Tree Version Selector & 1-Click Patch Migration (`ConvertToVersion`)** — Migrate trees cleanly across `0_1`..`1_0`.
 - [ ] **Timeless / Historic / Radius Jewel Seed Finder (`FindTimelessJewel`)** — Accessible under *"Advanced Jewel Tools"* on socket click.
-- [x] **Sub-Millisecond Hover Delta Preview (`<1ms` LRU cached)** — Exact `+DPS`, `+eHP`, and point cost before clicking.
-- [~] **Tree Search & Cluster Pulse** — Upgrade search to support multi-term/quoted filters + auto-zoom/highlight matching wheels.
+- [x] **Sub-Millisecond Hover Delta Preview (`<1ms` LRU cached) + Hover Path Highlight** — Exact `+DPS`, `+eHP`, and green path preview before clicking.
+- [~] **Tree Search & Cluster Pulse** — Instant search across all 5,459 nodes live; add multi-term/quoted filters + auto-pan to next match.
 
 ### D. Skills, Support Gems, Combo Full DPS & Minions (`SkillsTab.lua`, `GemSelectControl.lua`)
 - [ ] **Create, Delete, Duplicate, Reorder & Rename Skill Groups** — Full skill-group management without pasting raw text.

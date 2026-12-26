@@ -1,6 +1,15 @@
-# Gemini Neon Production Handoff Blueprint (`v0.2.0` → `v1.0`)
+# Gemini Neon Production Handoff Blueprint (`v0.2.1` → `v1.0`)
 
-This document is the authoritative engineering specification for **Gemini Neon** (running solo or as Planner in **Orchestrator** with **Gemini Helium** executors) to upgrade **PathTune** from its `v0.1.1-alpha` vertical slice to **100% Path of Building 2 feature parity** with progressive-disclosure UX.
+This document is the authoritative engineering specification for **Gemini Neon** (running solo or as Planner in **Orchestrator** with **Gemini Helium** executors) to take **PathTune** from its **Phase 1 (`v0.2.0-alpha` + local polish `44fd408`)** baseline to **100% Path of Building 2 feature parity** with progressive-disclosure UX.
+
+> **Current Baseline on Disk (`main`):**
+> - **Phase 1 Foundation (`6f22c17`, shipped as `v0.2.0-alpha`) + UI Polish (`44fd408`, committed locally, ready to push):**
+>   - `get_tree_static` + 5,459-node PoE 2 Passive Tree canvas with 2,054 wheel rings, exact curved orbital arcs, camera pan/zoom persistence, Weapon Set I/II split allocation (`allocMode`), `+5 STR/DEX/INT` & Campaign Bonuses popovers, and **Best Upgrades Heatmap** (DPS / eHP / Life).
+>   - `crates/pathtune-engine/src/builds.rs` (*My Builds* `.xml` library with folders, WebView2-safe inline Save/New/Folder/Delete forms, automatic classic PoB 2 `Builds` detection + 1-click **Safe Copy Import**, and **Custom Folder** setting).
+>   - Inline Level/Class/Ascendancy editors, top-bar **Stage / Loadout** switcher, and global `Ctrl+Z` / `Ctrl+Y` Undo/Redo (`8/8` Rust tests + `5/5` Golden Builds at `0.0000%` drift + Playwright E2E passing).
+> - **Immediate Next Tasks for Gemini Neon:**
+>   1. **Phase 1 Final Polish (`v0.2.1`):** Reset `treeCamera`/`treePowerReport`/`ensureTreeStatic()` inside `btn-do-import` (`ui/src/main.ts`); clear `undo_stack`/`redo_stack` in `worker.rs` when opening a *different* build file (`load_golden`, `library_open`, `new_blank_build`, external import); wire inline Rename in `dlg-library` + *"Manage Stages…"* set CRUD; and add the `TreeData/1_0/*.dds.zst` → WebP sprite atlas pipeline so nodes render authentic PoE 2 skill icons.
+>   2. **Execute Phases 2 → 4 below** (DPS-ranked Support Gem picker + Unique DB + Visual Rare Crafter → Side-by-Side Build Compare + Full `Calcs` Source Breakdown → Weighted PoE 2 Trade Upgrade Finder + 1-Click `pobb.in` Share + Rich Guide Notes & Party Drawer) and push updated Windows installer releases.
 
 Read [POB2_FEATURE_PARITY_MATRIX.md](POB2_FEATURE_PARITY_MATRIX.md) alongside this blueprint for the complete ~95-item checkbox checklist and locked product decisions.
 
