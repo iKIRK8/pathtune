@@ -6,6 +6,8 @@ import type {
   TreeGroup,
   TreeJewelSocket,
   TreeNode,
+  TreePowerEntry,
+  TreePowerReport,
   TreeStaticNode,
   TreeStaticPayload,
   TreeWatermark,
@@ -34,6 +36,8 @@ export class TreeCanvasController {
   private jewelSockets = new Map<number, TreeJewelSocket>();
   private jewelRadii = new Map<number, number>();
   private heatmapScores: Record<string, number> = {};
+  private heatmapTop = new Map<number, TreePowerEntry>();
+  private heatmapTrailIds = new Set<number>();
   private previewPathIds = new Set<number>();
   private diffOnlyMine = new Set<number>();
   private diffOnlyRef = new Set<number>();
@@ -50,6 +54,8 @@ export class TreeCanvasController {
   private ro: ResizeObserver;
 
   private backdropMode: "obsidian" | "paper" = "obsidian";
+  private centerAscendancy = true;
+  private lastDynamicTree: TreeDynamicState | null = null;
 
   private atlasLoadedVer = "";
   private atlasTileSize = 64;
@@ -71,6 +77,10 @@ export class TreeCanvasController {
       const savedBg = localStorage.getItem("pathtune-tree-bg");
       if (savedBg === "paper" || savedBg === "obsidian") {
         this.backdropMode = savedBg;
+      }
+      const savedAsc = localStorage.getItem("pathtune-tree-asc-pos");
+      if (savedAsc === "outer") {
+        this.centerAscendancy = false;
       }
     } catch {
       // ignore storage errors
@@ -94,6 +104,45 @@ export class TreeCanvasController {
       // ignore storage errors
     }
     this.draw();
+  }
+
+  public getCenterAscendancy(): boolean {
+    return this.centerAscendancy;
+  }
+
+  public setCenterAscendancy(center: boolean): void {
+    this.centerAscendancy = center;
+    try {
+      localStorage.setItem("pathtune-tree-asc-pos", center ? "center" : "outer");
+    } catch {
+      // ignore storage errors
+    }
+    if (this.staticTree && this.lastDynamicTree) {
+      this.setData(this.staticTree, this.lastDynamicTree, this.curAscendName, false);
+    } else {
+      this.draw();
+    }
+  }
+
+  private getAscendancyCenterOffset(): [number, number] {
+    if (!this.centerAscendancy || !this.staticTree || !this.curAscendName) {
+      return [0, 0];
+    }
+    const classes = this.staticTree.classes || [];
+    const curClass = classes.find((c) => c.id === this.curClassId) || classes[0];
+    const cbg = curClass?.bg;
+    let abg: TreeAscendancyBg | null | undefined = null;
+    for (const cls of classes) {
+      const found = cls.ascendancies.find((a) => a.name === this.curAscendName);
+      if (found?.bg) {
+        abg = found.bg;
+        break;
+      }
+    }
+    if (!abg) return [0, 0];
+    const targetX = cbg ? cbg.x : 0;
+    const targetY = cbg ? cbg.y : 0;
+    return [targetX - abg.x, targetY - abg.y];
   }
 
   private ensureAtlas(treeVersion: string): void {
@@ -215,9 +264,13 @@ export class TreeCanvasController {
   ): void {
     this.ensureAtlas(staticTree.treeVersion);
     this.staticTree = staticTree;
+    this.lastDynamicTree = dynamicTree;
     this.curClassId = dynamicTree.classId;
     this.curAscendClassId = dynamicTree.ascendClassId;
     this.curAscendName = ascendClassName && ascendClassName !== "None" ? ascendClassName : "";
+
+    const [ascDx, ascDy] = this.getAscendancyCenterOffset();
+    const hiddenSet = new Set<number>(dynamicTree.hiddenNodes || []);
 
     const allocMap = new Map<number, number>();
     for (const a of dynamicTree.allocNodes) {
@@ -237,6 +290,7 @@ export class TreeCanvasController {
     const ascFilter = this.curAscendName;
 
     for (const sn of staticTree.nodes) {
+      if (hiddenSet.has(sn.id)) continue;
       if (sn.isAscendancy && (!ascFilter || sn.ascendancyName !== ascFilter)) {
         continue;
       }
@@ -247,8 +301,11 @@ export class TreeCanvasController {
         const matchedOpt = sn.options.find((o) => o.id === ov.effectId || o.name === ov.name);
         if (matchedOpt?.icon) resolvedIcon = matchedOpt.icon;
       }
+      const isCurAsc = sn.isAscendancy && sn.ascendancyName === ascFilter;
       const merged: TreeNode = {
         ...sn,
+        x: isCurAsc ? sn.x + ascDx : sn.x,
+        y: isCurAsc ? sn.y + ascDy : sn.y,
         name: ov?.name || sn.name,
         icon: resolvedIcon,
         sd: ov?.sd && ov.sd.length > 0 ? ov.sd : sn.sd,
@@ -262,22 +319,35 @@ export class TreeCanvasController {
       this.nodeMap.set(merged.id, merged);
     }
 
-    this.visibleGroups = staticTree.groups.filter(
-      (g) => !g.isAscendancy || (ascFilter !== "" && g.ascendancyName === ascFilter)
-    );
+    this.visibleGroups = staticTree.groups
+      .filter((g) => !g.isAscendancy || (ascFilter !== "" && g.ascendancyName === ascFilter))
+      .map((g) =>
+        g.isAscendancy && g.ascendancyName === ascFilter
+          ? { ...g, x: g.x + ascDx, y: g.y + ascDy }
+          : g
+      );
 
-    this.visibleWatermarks = (staticTree.watermarks || []).filter(
-      (wm) => !wm.isAscendancy || (ascFilter !== "" && wm.ascendancyName === ascFilter)
-    );
+    this.visibleWatermarks = (staticTree.watermarks || [])
+      .filter((wm) => !wm.isAscendancy || (ascFilter !== "" && wm.ascendancyName === ascFilter))
+      .map((wm) =>
+        wm.isAscendancy && wm.ascendancyName === ascFilter
+          ? { ...wm, x: wm.x + ascDx, y: wm.y + ascDy }
+          : wm
+      );
 
-    this.visibleEdges = staticTree.edges.filter((e) => {
+    this.visibleEdges = [];
+    for (const e of staticTree.edges) {
       const a = this.nodeMap.get(e[0]);
       const b = this.nodeMap.get(e[1]);
-      if (!a || !b) return false;
-      if (a.type === "ClassStart" || b.type === "ClassStart") return false;
-      if (a.isAscendancy !== b.isAscendancy) return false;
-      return true;
-    });
+      if (!a || !b) continue;
+      if (a.type === "ClassStart" || b.type === "ClassStart") continue;
+      if (a.isAscendancy !== b.isAscendancy) continue;
+      if (a.isAscendancy && e.length === 7 && (ascDx !== 0 || ascDy !== 0)) {
+        this.visibleEdges.push([e[0], e[1], e[2] + ascDx, e[3] + ascDy, e[4], e[5], e[6]]);
+      } else {
+        this.visibleEdges.push(e);
+      }
+    }
 
     if (shouldFit) this.fitAllocated();
     else this.draw();
@@ -285,7 +355,45 @@ export class TreeCanvasController {
 
   public setHeatmap(scores: Record<string, number>): void {
     this.heatmapScores = scores || {};
+    this.heatmapTop.clear();
+    this.heatmapTrailIds.clear();
     this.draw();
+  }
+
+  public setHeatmapReport(report: TreePowerReport | null): void {
+    this.heatmapScores = report?.scores ? { ...report.scores } : {};
+    this.heatmapTop.clear();
+    this.heatmapTrailIds.clear();
+    if (report && Array.isArray(report.top)) {
+      report.top.forEach((entry, idx) => {
+        const rankedEntry = { ...entry, rank: entry.rank || idx + 1 };
+        this.heatmapTop.set(entry.nodeId, rankedEntry);
+        if (this.heatmapScores[String(entry.nodeId)] === undefined) {
+          this.heatmapScores[String(entry.nodeId)] = Math.max(0.25, 1 - idx * 0.06);
+        }
+        if (idx < 8 && Array.isArray(entry.pathIds)) {
+          for (const pid of entry.pathIds) {
+            this.heatmapTrailIds.add(pid);
+          }
+        }
+      });
+    }
+    this.draw();
+  }
+
+  public fitHeatmap(): void {
+    const pool: TreeStaticNode[] = [];
+    for (const n of this.visibleNodes) {
+      if (n.type === "ClassStart") continue;
+      if ((n.alloc && !n.isAscendancy) || this.heatmapTop.has(n.id)) {
+        pool.push(n);
+      }
+    }
+    if (pool.length >= 2) {
+      this.fitNodes(pool, 1.32, 0.24);
+    } else {
+      this.fitAllocated();
+    }
   }
 
   public setCompareDiff(onlyInMine: number[], onlyInRef: number[]): void {
@@ -320,7 +428,9 @@ export class TreeCanvasController {
   }
 
   public fitAllocated(): void {
-    const pool = this.visibleNodes.filter((n) => n.alloc && !n.isAscendancy && n.type !== "ClassStart");
+    const pool = this.visibleNodes.filter(
+      (n) => n.alloc && (!n.isAscendancy || this.centerAscendancy) && n.type !== "ClassStart"
+    );
     this.fitNodes(
       pool.length >= 2 ? pool : this.visibleNodes.filter((n) => !n.isAscendancy),
       1.3,
@@ -336,7 +446,7 @@ export class TreeCanvasController {
   public focusAscendancy(): void {
     const pool = this.visibleNodes.filter((n) => n.isAscendancy);
     if (pool.length === 0) return;
-    this.fitNodes(pool, 1.45, 0.32);
+    this.fitNodes(pool, 1.45, 0.24);
   }
 
   public focusNode(nodeId: number): void {
@@ -344,7 +454,7 @@ export class TreeCanvasController {
     if (!n) return;
     this.cx = n.x;
     this.cy = n.y;
-    this.scale = Math.max(this.scale, 0.26);
+    this.scale = Math.max(this.scale, 0.22);
     this.hoveredId = n.id;
     this.draw();
     this.opts.onHoverNode(n);
@@ -403,25 +513,28 @@ export class TreeCanvasController {
     return [(wx - this.cx) * this.scale + w / 2, (wy - this.cy) * this.scale + h / 2];
   }
 
-  /** Exact PoB 2 GetNodeTargetSize world dimensions (overlayWidth, iconWidth). */
+  /**
+   * Exact PoB 2 DrawAsset full world diameters (PassiveTree.lua:837-898 * 2 from PassiveTreeView.lua:1505).
+   * In PoB 2, `data.width` is the half-extent (`x - width` to `x + width` = `width * 2`).
+   */
   private nodeWorldSizes(n: TreeNode): [number, number] {
     const t = n.type;
     if (t === "ClassStart") return [0, 0];
-    if (t === "AscendClassStart") return [58, 34];
-    if (t === "Keystone") return [124, 84];
-    if (t === "Socket") return [78, 56];
-    if (n.isQuestReward) return [84, 72];
-    if (t === "Notable") return n.isAscendancy ? [104, 58] : [84, 56];
-    if (n.isAscendancy) return [80, 40];
-    return [58, 40];
+    if (t === "AscendClassStart") return [100, 64];
+    if (t === "Keystone") return [240, 164];
+    if (t === "Socket") return [152, 112];
+    if (n.isQuestReward) return [160, 144];
+    if (t === "Notable") return n.isAscendancy ? [200, 108] : [160, 108];
+    if (n.isAscendancy) return [160, 74];
+    return [108, 74];
   }
 
   private nodeScreenRadius(n: TreeNode): number {
     if (n.type === "ClassStart") return 0;
     const [ovW] = this.nodeWorldSizes(n);
     const r = (ovW * 0.5) * this.scale;
-    const minR = n.type === "Keystone" ? 5.2 : n.type === "Notable" ? 3.6 : 1.9;
-    return Math.max(minR, Math.min(44, r));
+    const minR = n.type === "Keystone" ? 5.5 : n.type === "Notable" ? 3.8 : 2.1;
+    return Math.max(minR, Math.min(52, r));
   }
 
   private pickNode(clientX: number, clientY: number): TreeNode | null {
@@ -429,11 +542,11 @@ export class TreeCanvasController {
     const mx = clientX - rect.left;
     const my = clientY - rect.top;
     let best: TreeNode | null = null;
-    let bestDist = 22;
+    let bestDist = 26;
     for (const n of this.visibleNodes) {
       if (n.type === "ClassStart" || n.type === "AscendClassStart") continue;
       const [sx, sy] = this.worldToScreen(n.x, n.y);
-      if (Math.abs(mx - sx) > 30 || Math.abs(my - sy) > 30) continue;
+      if (Math.abs(mx - sx) > 38 || Math.abs(my - sy) > 38) continue;
       const d = Math.hypot(mx - sx, my - sy);
       const r = this.nodeScreenRadius(n) + 5;
       if (d <= Math.max(r, 10) && d < bestDist) {
@@ -515,21 +628,29 @@ export class TreeCanvasController {
     const curClass: TreeClassMeta | undefined =
       classes.find((c) => c.id === this.curClassId) || classes[0];
 
-    // 1A. PoE 2 Center Tree Wheel (Classes<Class/Asc> + rotated BGTreeActive + BGTree)
+    // 1A. PoE 2 Center Tree Wheel (Classes<Class/Asc> 3000x3000 + rotated BGTreeActive 4000x4000 + BGTree 4000x4000)
     if (curClass?.bg) {
       const cbg = curClass.bg;
       const [cx, cy] = this.worldToScreen(cbg.x, cbg.y);
-      const bgW = cbg.bgW * this.scale;
-      const bgH = cbg.bgH * this.scale;
+      const bgW = cbg.bgW * 2 * this.scale;
+      const bgH = cbg.bgH * 2 * this.scale;
       if (cx + bgW > -50 && cy + bgH > -50 && cx - bgW < w + 50 && cy - bgH < h + 50 && bgW >= 18) {
         let portraitImg = cbg.image;
         if (this.curAscendClassId > 0) {
           const curAsc = curClass.ascendancies.find((a) => a.id === this.curAscendClassId);
           if (curAsc?.bg?.image) portraitImg = curAsc.bg.image;
         }
-        const pW = cbg.width * this.scale;
-        const pH = cbg.height * this.scale;
-        this.drawFrameSprite(portraitImg, cx, cy, pW, pH, isObsidian ? 0.92 : 0.82);
+        const pW = cbg.width * 2 * this.scale;
+        const pH = cbg.height * 2 * this.scale;
+        const hasCenteredAsc = this.centerAscendancy && this.curAscendName !== "";
+        this.drawFrameSprite(
+          portraitImg,
+          cx,
+          cy,
+          pW,
+          pH,
+          hasCenteredAsc ? (isObsidian ? 0.62 : 0.56) : isObsidian ? 0.92 : 0.82
+        );
 
         // Rotate BGTreeActive wedge toward active class start node
         let angleRad = 0;
@@ -543,8 +664,8 @@ export class TreeCanvasController {
           "BGTreeActive",
           cx,
           cy,
-          cbg.activeW * this.scale,
-          cbg.activeH * this.scale,
+          cbg.activeW * 2 * this.scale,
+          cbg.activeH * 2 * this.scale,
           isObsidian ? 0.95 : 0.85,
           angleRad
         );
@@ -552,7 +673,7 @@ export class TreeCanvasController {
       }
     }
 
-    // 1B. Outer Ring Painted PoE 2 Ascendancy Medallions
+    // 1B. Outer Ring Painted PoE 2 Ascendancy Medallions (3000x3000 world diameter)
     for (const cls of classes) {
       for (const asc of cls.ascendancies) {
         const abg: TreeAscendancyBg | null | undefined = asc.bg;
@@ -561,9 +682,12 @@ export class TreeCanvasController {
         if (abg.isReplacement && asc.name !== this.curAscendName) continue;
 
         const isCurrent = this.curAscendName !== "" && asc.name === this.curAscendName;
+        // When docked in the center wheel (in-game PoE 2 mode), skip duplicating the active Ascendancy on the outer ring
+        if (isCurrent && this.centerAscendancy) continue;
+
         const [ax, ay] = this.worldToScreen(abg.x, abg.y);
-        const aw = abg.width * this.scale;
-        const ah = abg.height * this.scale;
+        const aw = abg.width * 2 * this.scale;
+        const ah = abg.height * 2 * this.scale;
         if (aw < 14) continue;
         if (ax + aw / 2 < -20 || ay + ah / 2 < -20 || ax - aw / 2 > w + 20 || ay - ah / 2 > h + 20) {
           continue;
@@ -574,7 +698,7 @@ export class TreeCanvasController {
           ay,
           aw,
           ah,
-          isCurrent ? (isObsidian ? 0.95 : 0.88) : isObsidian ? 0.28 : 0.22
+          isCurrent ? (isObsidian ? 0.95 : 0.88) : isObsidian ? 0.24 : 0.18
         );
       }
     }
@@ -587,9 +711,12 @@ export class TreeCanvasController {
     const edgeAlloc = isObsidian ? "#ecc56b" : "#9c6d16";
     const edgeWs1 = "#e05545";
     const edgeWs2 = "#35b6c9";
+    const edgeWs3 = "#b36ef2";
     const nodeColor = isObsidian ? "#3c3933" : "#7c8698";
     const nodeAlloc = isObsidian ? "#f3cf7a" : "#b8821c";
     const pos = "#35c97d";
+    const heatBright = isObsidian ? "#42f59b" : "#159957";
+    const heatGold = isObsidian ? "#ffd966" : "#b87a08";
     const caution = "#e8ad3a";
     const textCol = isObsidian ? "#f2ece1" : "#1f2430";
     const wheelFill = isObsidian ? "rgba(216, 186, 128, 0.022)" : "rgba(33, 37, 46, 0.035)";
@@ -644,8 +771,8 @@ export class TreeCanvasController {
     }
 
     if (this.framesImg && this.framesImg.complete) {
-      const wmSize = 380 * this.scale;
-      if (wmSize >= 14) {
+      const wmSize = 760 * this.scale;
+      if (wmSize >= 18) {
         for (const wm of this.visibleWatermarks) {
           const [wx, wy] = this.worldToScreen(wm.x, wm.y);
           if (
@@ -680,6 +807,7 @@ export class TreeCanvasController {
 
     // 4. Curved orbital arcs & straight connectors (exact PoB 2 geometry)
     ctx.lineCap = "round";
+    const hasHeatmap = this.heatmapTop.size > 0 || Object.keys(this.heatmapScores).length > 0;
     for (const e of this.visibleEdges) {
       const a = this.nodeMap.get(e[0]);
       const b = this.nodeMap.get(e[1]);
@@ -701,6 +829,12 @@ export class TreeCanvasController {
       const inPreview =
         (this.previewPathIds.has(a.id) && (this.previewPathIds.has(b.id) || b.alloc)) ||
         (this.previewPathIds.has(b.id) && (this.previewPathIds.has(a.id) || a.alloc));
+      const inHeatTrail =
+        !bothAlloc &&
+        !inPreview &&
+        this.heatmapTrailIds.size > 0 &&
+        ((this.heatmapTrailIds.has(a.id) && (this.heatmapTrailIds.has(b.id) || b.alloc)) ||
+          (this.heatmapTrailIds.has(b.id) && (this.heatmapTrailIds.has(a.id) || a.alloc)));
 
       const drawPath = () => {
         ctx.beginPath();
@@ -723,17 +857,34 @@ export class TreeCanvasController {
           ctx.stroke();
         }
         drawPath();
-        ctx.strokeStyle = mode === 1 ? edgeWs1 : mode === 2 ? edgeWs2 : edgeAlloc;
+        ctx.strokeStyle =
+          mode === 1 ? edgeWs1 : mode === 2 ? edgeWs2 : mode === 3 ? edgeWs3 : edgeAlloc;
         ctx.lineWidth = Math.max(2.0, 24 * this.scale);
         ctx.stroke();
       } else if (inPreview) {
         drawPath();
         ctx.strokeStyle = pos;
-        ctx.lineWidth = Math.max(2.4, 28 * this.scale);
+        ctx.lineWidth = Math.max(2.6, 28 * this.scale);
         ctx.stroke();
+      } else if (inHeatTrail) {
+        ctx.save();
+        drawPath();
+        ctx.strokeStyle = isObsidian ? "rgba(66, 245, 155, 0.24)" : "rgba(21, 153, 87, 0.22)";
+        ctx.lineWidth = Math.max(5.0, 38 * this.scale);
+        ctx.stroke();
+        ctx.setLineDash([6, 4]);
+        drawPath();
+        ctx.strokeStyle = heatBright;
+        ctx.lineWidth = Math.max(2.1, 20 * this.scale);
+        ctx.stroke();
+        ctx.restore();
       } else {
         drawPath();
-        ctx.strokeStyle = edgeColor;
+        ctx.strokeStyle = hasHeatmap
+          ? isObsidian
+            ? "rgba(132, 120, 96, 0.28)"
+            : "rgba(104, 112, 128, 0.30)"
+          : edgeColor;
         ctx.lineWidth = Math.max(0.85, 13 * this.scale);
         ctx.stroke();
       }
@@ -741,14 +892,16 @@ export class TreeCanvasController {
 
     // 5. Passive Nodes (PoE 2 skill icons + authentic ornate BC7 node frames)
     const q = this.searchQuery;
+    const badgeQueue: Array<{ sx: number; sy: number; r: number; entry: TreePowerEntry; name: string }> = [];
+
     for (const n of this.visibleNodes) {
       if (n.type === "ClassStart") continue;
 
       const [sx, sy] = this.worldToScreen(n.x, n.y);
-      if (sx < -48 || sy < -48 || sx > w + 48 || sy > h + 48) continue;
+      if (sx < -64 || sy < -64 || sx > w + 64 || sy > h + 64) continue;
 
       if (n.type === "AscendClassStart") {
-        const ascMidSize = Math.max(8, 56 * this.scale);
+        const ascMidSize = Math.max(9, 100 * this.scale);
         if (!this.drawFrameSprite("AscendancyMiddle", sx, sy, ascMidSize, ascMidSize, 0.95)) {
           ctx.beginPath();
           ctx.arc(sx, sy, Math.max(3, ascMidSize * 0.35), 0, Math.PI * 2);
@@ -765,15 +918,17 @@ export class TreeCanvasController {
 
       const isHovered = n.id === this.hoveredId;
       const inPreview = this.previewPathIds.has(n.id);
-      const heat = this.heatmapScores[String(n.id)] ?? 0;
+      const heat = !n.alloc ? (this.heatmapScores[String(n.id)] ?? 0) : 0;
+      const topEntry = !n.alloc ? this.heatmapTop.get(n.id) : undefined;
+      const isTrailStep = !n.alloc && heat <= 0 && this.heatmapTrailIds.has(n.id);
       const isMatch =
         q.length > 0 &&
         (n.name.toLowerCase().includes(q) || n.sd.some((line) => line.toLowerCase().includes(q)));
 
       // Notable / Keystone effect watermark beneath node when zoomed in
-      if (n.effectImage && ovPx >= 14 && (n.alloc || isHovered || inPreview)) {
-        const effPx = 360 * this.scale;
-        this.drawFrameSprite(n.effectImage, sx, sy, effPx, effPx, n.alloc ? 0.38 : 0.22);
+      if (n.effectImage && ovPx >= 18 && (n.alloc || isHovered || inPreview || heat > 0.4)) {
+        const effPx = 760 * this.scale;
+        this.drawFrameSprite(n.effectImage, sx, sy, effPx, effPx, n.alloc ? 0.36 : 0.22);
       }
 
       // Build Compare tree diff halos (green = only in mine, red = only in reference)
@@ -789,11 +944,21 @@ export class TreeCanvasController {
         ctx.stroke();
       }
 
-      // Heatmap halo for best next upgrades
-      if (heat > 0 && !n.alloc) {
+      // Radiant outer heatmap corona behind node frame
+      if (heat > 0) {
+        const outerR = Math.max(9, r + 7 + heat * 11);
+        const hGrad = ctx.createRadialGradient(sx, sy, Math.max(1, r * 0.4), sx, sy, outerR);
+        if (heat >= 0.7) {
+          hGrad.addColorStop(0, isObsidian ? "rgba(255, 220, 102, 0.65)" : "rgba(21, 153, 87, 0.48)");
+          hGrad.addColorStop(0.55, isObsidian ? "rgba(66, 245, 155, 0.44)" : "rgba(33, 178, 106, 0.30)");
+          hGrad.addColorStop(1, "rgba(66, 245, 155, 0)");
+        } else {
+          hGrad.addColorStop(0, isObsidian ? "rgba(56, 224, 176, 0.50)" : "rgba(21, 153, 87, 0.35)");
+          hGrad.addColorStop(1, "rgba(56, 224, 176, 0)");
+        }
         ctx.beginPath();
-        ctx.arc(sx, sy, r + 4 + heat * 7, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(53, 201, 125, ${(0.22 + heat * 0.46).toFixed(2)})`;
+        ctx.arc(sx, sy, outerR, 0, Math.PI * 2);
+        ctx.fillStyle = hGrad;
         ctx.fill();
       }
 
@@ -809,7 +974,7 @@ export class TreeCanvasController {
       }
 
       const stateKey: "alloc" | "path" | "unalloc" =
-        n.alloc || isHovered ? "alloc" : inPreview ? "path" : "unalloc";
+        n.alloc || isHovered ? "alloc" : inPreview || heat > 0 ? "path" : "unalloc";
       const frameName =
         n.overlay?.[stateKey] ||
         (n.type === "Keystone"
@@ -859,17 +1024,18 @@ export class TreeCanvasController {
           ctx.fillStyle = n.alloc ? "#18140d" : "#0d0f14";
           ctx.fill();
 
-          const iconAlpha = n.alloc || inPreview || isHovered || heat > 0 ? 1 : 0.56;
+          const dimUnrelated = hasHeatmap && !n.alloc && heat <= 0 && !isTrailStep && !inPreview && !isHovered;
+          const iconAlpha = n.alloc || inPreview || isHovered || heat > 0 ? 1 : dimUnrelated ? 0.36 : 0.56;
           const drewIc = this.drawIconSprite(n.icon, sx, sy, icPx, iconAlpha, true);
-          const frameAlpha = n.alloc || inPreview || isHovered ? 1 : 0.76;
+          const frameAlpha = n.alloc || inPreview || isHovered || heat > 0 ? 1 : dimUnrelated ? 0.5 : 0.76;
           const drewFr = this.drawFrameSprite(frameName, sx, sy, ovPx, ovPx, frameAlpha);
           drewSprites = drewIc || drewFr;
 
-          // Weapon Set I / II accent ring when allocated to a specific weapon set
-          if (n.alloc && (n.allocMode === 1 || n.allocMode === 2)) {
+          // Weapon Set I / II / III accent ring when allocated to a specific weapon set
+          if (n.alloc && (n.allocMode === 1 || n.allocMode === 2 || n.allocMode === 3)) {
             ctx.beginPath();
             ctx.arc(sx, sy, ovPx * 0.5 + 1.2, 0, Math.PI * 2);
-            ctx.strokeStyle = n.allocMode === 1 ? edgeWs1 : edgeWs2;
+            ctx.strokeStyle = n.allocMode === 1 ? edgeWs1 : n.allocMode === 2 ? edgeWs2 : edgeWs3;
             ctx.lineWidth = 1.8;
             ctx.stroke();
           }
@@ -878,29 +1044,34 @@ export class TreeCanvasController {
 
       // Far-zoom crisp medallion fallback (when zoomed all the way out to Full Tree < 5.5px)
       if (!drewSprites) {
+        const drawR = heat > 0 ? Math.max(r, 4.6 + heat * 2.6) : r;
         ctx.beginPath();
         if (n.type === "Keystone") {
-          ctx.moveTo(sx, sy - r * 1.15);
-          ctx.lineTo(sx + r * 1.15, sy);
-          ctx.lineTo(sx, sy + r * 1.15);
-          ctx.lineTo(sx - r * 1.15, sy);
+          ctx.moveTo(sx, sy - drawR * 1.15);
+          ctx.lineTo(sx + drawR * 1.15, sy);
+          ctx.lineTo(sx, sy + drawR * 1.15);
+          ctx.lineTo(sx - drawR * 1.15, sy);
           ctx.closePath();
         } else if (n.type === "Socket") {
-          const s = r * 0.92;
+          const s = drawR * 0.92;
           ctx.rect(sx - s, sy - s, s * 2, s * 2);
         } else {
-          ctx.arc(sx, sy, r, 0, Math.PI * 2);
+          ctx.arc(sx, sy, drawR, 0, Math.PI * 2);
         }
         ctx.fillStyle = n.alloc
           ? n.allocMode === 1
             ? edgeWs1
             : n.allocMode === 2
               ? edgeWs2
-              : nodeAlloc
+              : n.allocMode === 3
+                ? edgeWs3
+                : nodeAlloc
           : inPreview
             ? pos
             : heat > 0
-              ? "#2fa872"
+              ? heat >= 0.7
+                ? heatGold
+                : heatBright
               : n.type === "Keystone" || n.type === "Notable"
                 ? isObsidian
                   ? "#635a49"
@@ -908,11 +1079,45 @@ export class TreeCanvasController {
                 : nodeColor;
         ctx.fill();
 
-        if (n.alloc || n.type === "Keystone" || n.type === "Notable" || isHovered) {
-          ctx.strokeStyle = n.alloc ? "#fff0c4" : isObsidian ? "#8b7d62" : "#565f72";
-          ctx.lineWidth = n.alloc ? 1.2 : 0.8;
+        if (n.alloc || heat > 0 || n.type === "Keystone" || n.type === "Notable" || isHovered) {
+          ctx.strokeStyle = n.alloc
+            ? "#fff0c4"
+            : heat > 0
+              ? "#ffffff"
+              : isObsidian
+                ? "#8b7d62"
+                : "#565f72";
+          ctx.lineWidth = n.alloc || heat > 0 ? 1.5 : 0.8;
           ctx.stroke();
         }
+      }
+
+      // High-contrast thermal beacon ring drawn ON TOP OF the ornate frame so upgrades never get buried
+      if (heat > 0) {
+        const ringR = Math.max(6.5, r + 2.2);
+        ctx.beginPath();
+        ctx.arc(sx, sy, ringR, 0, Math.PI * 2);
+        ctx.strokeStyle = heat >= 0.72 ? heatGold : heatBright;
+        ctx.lineWidth = heat >= 0.72 ? 2.8 : 2.1;
+        ctx.stroke();
+
+        if (heat >= 0.5) {
+          ctx.beginPath();
+          ctx.arc(sx, sy, ringR + 3.2, 0, Math.PI * 2);
+          ctx.strokeStyle = heatBright;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
+
+        if (topEntry && (topEntry.rank ?? 99) <= 8) {
+          badgeQueue.push({ sx, sy, r: ringR, entry: topEntry, name: n.name });
+        }
+      } else if (isTrailStep) {
+        ctx.beginPath();
+        ctx.arc(sx, sy, Math.max(3.5, r + 1.2), 0, Math.PI * 2);
+        ctx.strokeStyle = heatBright;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       }
 
       // Hover ring highlight
@@ -924,11 +1129,13 @@ export class TreeCanvasController {
         ctx.stroke();
       }
 
-      // Notable / Keystone labels when zoomed in or hovered
+      // Notable / Keystone labels when zoomed in or hovered (skip nodes that already get a floating rank pill)
+      const hasTopBadge = Boolean(topEntry && (topEntry.rank ?? 99) <= 8);
       if (
-        isHovered ||
-        isMatch ||
-        (this.scale >= 0.19 && (n.type === "Keystone" || (n.type === "Notable" && (n.alloc || heat > 0))))
+        !hasTopBadge &&
+        (isHovered ||
+          isMatch ||
+          (this.scale >= 0.19 && (n.type === "Keystone" || (n.type === "Notable" && (n.alloc || heat > 0)))))
       ) {
         const labelX = sx + r + 6;
         ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
@@ -941,6 +1148,41 @@ export class TreeCanvasController {
         }
         ctx.fillStyle = n.alloc ? (isObsidian ? "#f8dfa1" : textCol) : textCol;
         ctx.fillText(n.name, labelX, sy);
+      }
+    }
+
+    // 6. Floating Rank + Gain Callout Pills on Top 8 Heatmap Notables (drawn last so they stay 100% legible)
+    if (badgeQueue.length > 0) {
+      badgeQueue.sort((a, b) => (b.entry.rank ?? 99) - (a.entry.rank ?? 99));
+      ctx.font = "700 11px system-ui, -apple-system, sans-serif";
+      ctx.textBaseline = "middle";
+      ctx.textAlign = "left";
+      for (const b of badgeQueue) {
+        const rnk = b.entry.rank ?? 1;
+        const showName = this.scale >= 0.085 || rnk <= 3;
+        const shortName = b.name.length > 18 ? `${b.name.slice(0, 17)}…` : b.name;
+        const label = showName
+          ? `#${rnk} ${shortName} +${b.entry.pct.toFixed(1)}%`
+          : `#${rnk} +${b.entry.pct.toFixed(1)}%`;
+        const textW = ctx.measureText(label).width;
+        const pillW = textW + 12;
+        const pillH = 19;
+        let px = b.sx + b.r + 6;
+        if (px + pillW > w - 6) {
+          px = Math.max(6, b.sx - b.r - 6 - pillW);
+        }
+        const py = Math.max(4, Math.min(h - pillH - 4, b.sy - pillH / 2));
+
+        ctx.beginPath();
+        ctx.roundRect(px, py, pillW, pillH, 5);
+        ctx.fillStyle = isObsidian ? "rgba(11, 15, 22, 0.92)" : "rgba(255, 255, 255, 0.95)";
+        ctx.fill();
+        ctx.strokeStyle = rnk <= 3 ? heatGold : heatBright;
+        ctx.lineWidth = rnk <= 3 ? 1.6 : 1.2;
+        ctx.stroke();
+
+        ctx.fillStyle = isObsidian ? (rnk <= 3 ? "#ffe48a" : "#75f7b5") : "#0f6e3f";
+        ctx.fillText(label, px + 6, py + pillH / 2 + 0.5);
       }
     }
   }

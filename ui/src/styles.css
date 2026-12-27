@@ -153,15 +153,16 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 6px;
   font-weight: 650;
-  font-size: 15px;
+  font-size: 14.5px;
   letter-spacing: -0.02em;
 }
 
@@ -843,7 +844,7 @@ button {
   border-radius: 8px;
   background: var(--tree-bg);
   overflow: hidden;
-  height: 520px;
+  height: clamp(540px, calc(100dvh - 220px), 860px);
 }
 
 .tree-canvas {
@@ -1008,6 +1009,10 @@ dialog[open] {
   right: 18px;
   bottom: 18px;
   z-index: 900;
+  max-width: min(420px, calc(100vw - 36px));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   padding: 9px 14px;
   border-radius: 7px;
   background: var(--accent-neutral);
@@ -1017,66 +1022,152 @@ dialog[open] {
   box-shadow: var(--shadow-modal);
 }
 
-/* Responsive */
-@media (max-width: 980px) {
-  .app-shell {
-    grid-template-columns: 1fr;
-  }
-  .rail {
-    position: static;
-    height: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    gap: 10px;
-  }
-  .rail-nav ul {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-  .nav-btn {
-    width: auto;
-  }
-  .grid-2, .grid-equal, .gear-layout {
-    grid-template-columns: 1fr;
-  }
+/* Default Rail Collapsible & Mobile Action Toggle */
+.rail-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 
-@media (max-width: 680px) {
-  .top-header {
-    padding: 12px 14px;
-  }
-  .content {
-    padding: 14px 14px 28px;
-  }
-  .ledger {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .ledger-chunk {
-    padding: 10px 8px 10px 0;
-  }
-  .ledger-chunk + .ledger-chunk {
-    padding-left: 10px;
-    border-left: 1px solid var(--border);
-  }
-  .ledger-chunk:nth-child(3) {
-    padding-left: 0;
-    border-left: none;
-    border-top: 1px solid var(--border);
-  }
-  .ledger-chunk:nth-child(4) {
-    border-top: 1px solid var(--border);
-  }
-  .paper-doll {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .res-strip {
-    font-size: 13px;
-    gap: 6px;
-  }
-  .gem-row {
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 6px;
-  }
+.rail-top-actions .btn {
+  white-space: nowrap;
+}
+
+.mobile-only-btn {
+  display: none;
+}
+
+.rail-collapsible {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+
+.current-build-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+}
+
+.current-build-title {
+  font-size: 12.5px;
+  font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oauth-connected-pill {
+  border-color: rgba(29, 107, 71, 0.45);
+  background: var(--positive-bg);
+  color: var(--positive);
+  font-weight: 600;
+}
+
+.oauth-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--positive);
+  box-shadow: 0 0 0 2px rgba(45, 164, 110, 0.22);
+}
+
+/* Prominent Upgrade Heatmap Bar & Panel */
+.heatmap-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+}
+
+.heatmap-bar-label {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin-right: 2px;
+}
+
+.heatmap-pill {
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 110ms ease, border-color 110ms ease, color 110ms ease;
+}
+
+.heatmap-pill:hover {
+  background: var(--bg-hover);
+}
+
+.heatmap-pill.active {
+  background: #d97706;
+  border-color: #b45309;
+  color: #fffbeb;
+  box-shadow: 0 1px 4px rgba(217, 119, 6, 0.35);
+}
+
+.heatmap-pill[data-heatmap-stat="off"].active {
+  background: var(--accent-neutral);
+  border-color: var(--accent-neutral);
+  color: var(--accent-neutral-fg);
+  box-shadow: none;
+}
+
+.heatmap-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Gem Level-Up & Mana Safety Advisor */
+.gem-advisor-banner {
+  border-color: var(--caution);
+}
+
+.gem-advisor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.gem-inline-advisory {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.inline-gem-picker {
+  margin: 4px 0;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.14);
+}
+
+.welcome-card {
+  border-color: var(--border-strong);
 }
 
 /* Phase 1: Editable Character Header, Loadout Bar, Full Tree Popovers & Library */
@@ -1124,7 +1215,8 @@ dialog[open] {
   position: absolute;
   top: 12px;
   left: 12px;
-  width: 264px;
+  width: 276px;
+  max-width: calc(100% - 24px);
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -1140,19 +1232,22 @@ dialog[open] {
   position: absolute;
   bottom: 12px;
   left: 12px;
-  width: 290px;
-  max-height: 240px;
+  width: 334px;
+  max-width: calc(100% - 24px);
+  max-height: 260px;
   overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
-  padding: 8px 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+  padding: 9px 11px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
   z-index: 9;
   font-size: 12px;
 }
 
 .heatmap-row {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1163,7 +1258,6 @@ dialog[open] {
   border: none;
   background: transparent;
   color: var(--text-primary);
-  width: 100%;
   text-align: left;
   font-size: 12px;
 }
@@ -1202,6 +1296,15 @@ dialog[open] {
   height: 8px;
   border-radius: 50%;
   background: #1d7a8a;
+  margin-right: 4px;
+}
+
+.ws3-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b36ef2;
   margin-right: 4px;
 }
 
@@ -1776,7 +1879,53 @@ dialog[open] {
   gap: 10px;
 }
 
-@media (max-width: 980px) {
+/* Responsive Split-Screen (720px - 1099px, e.g. 960px half-screen on 1080p)
+ * Keeps left rail sticky & visible at all scroll positions while stacking inner 2-column content cards.
+ */
+@media (max-width: 1099px) and (min-width: 720px) {
+  .app-shell {
+    grid-template-columns: 188px minmax(0, 1fr);
+  }
+  .rail {
+    position: sticky;
+    top: 0;
+    height: 100dvh;
+    padding: 12px 10px;
+    gap: 10px;
+    overflow-y: auto;
+  }
+  .brand {
+    font-size: 13.5px;
+    gap: 5px;
+  }
+  .brand svg {
+    width: 18px;
+    height: 18px;
+  }
+  .nav-btn {
+    padding: 5px 7px;
+    font-size: 12px;
+  }
+  .top-header {
+    padding: 12px 16px 10px;
+  }
+  .content {
+    padding: 16px 16px 28px;
+  }
+  .ledger {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ledger-chunk:nth-child(3) {
+    padding-left: 0;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .ledger-chunk:nth-child(4) {
+    border-top: 1px solid var(--border);
+  }
+  .grid-2,
+  .grid-equal,
+  .gear-layout,
   .crafter-grid,
   .calcs-curves-grid,
   .calcs-layout,
@@ -1786,25 +1935,108 @@ dialog[open] {
   }
 }
 
-@media (max-width: 760px) {
+/* Compact Narrow / Mobile Layout (< 720px, down to 390px)
+ * Converts .rail into a compact pinned sticky top navigation bar (< 12% viewport height)
+ * with horizontal scrollable tabs and an expandable Actions drawer so navigation never disappears.
+ */
+@media (max-width: 719px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+  .app-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rail {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    width: 100%;
+    height: auto;
+    padding: 8px 12px;
+    gap: 6px;
+    border-right: none;
+    border-bottom: 1px solid var(--border-strong);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  }
+  .mobile-only-btn {
+    display: inline-flex;
+  }
+  .rail-collapsible {
+    display: none;
+  }
+  .rail-collapsible.is-open {
+    display: flex;
+    max-height: 68dvh;
+    overflow-y: auto;
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .rail-nav ul {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 4px;
+    padding-bottom: 2px;
+    scrollbar-width: thin;
+  }
+  .rail-nav li {
+    flex-shrink: 0;
+  }
+  .nav-btn {
+    width: auto;
+    min-height: 28px;
+    padding: 4px 9px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .top-header {
+    padding: 10px 12px;
+  }
+  .content {
+    padding: 12px 12px 26px;
+  }
+  .ledger {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ledger-chunk {
+    padding: 8px 6px 8px 0;
+  }
+  .ledger-chunk + .ledger-chunk {
+    padding-left: 8px;
+    border-left: 1px solid var(--border);
+  }
+  .ledger-chunk:nth-child(3) {
+    padding-left: 0;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
+  .ledger-chunk:nth-child(4) {
+    border-top: 1px solid var(--border);
+  }
+  .ledger-value {
+    font-size: 17px;
+  }
+  .res-strip {
+    font-size: 12.5px;
+    gap: 5px;
+  }
   .grid-2,
   .grid-equal,
   .gear-layout,
+  .crafter-grid,
+  .calcs-curves-grid,
+  .calcs-layout,
   .calcs-sections-grid,
+  .compare-grid,
+  .bd-buckets-grid,
   .party-grid {
     grid-template-columns: 1fr;
   }
-  .rail {
-    position: static;
-    width: 100%;
-    height: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-  }
-  .app,
-  body {
-    overflow-x: hidden;
+  .paper-doll {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
 
 

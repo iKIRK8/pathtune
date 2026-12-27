@@ -192,11 +192,23 @@ async fn oauth_import_character(
     let oauth = st.oauth.clone();
     let eng = st.engine.clone();
     let cname = req.character_name;
-    let snap = tokio::task::spawn_blocking(move || {
+    let snap = tokio::task::spawn_blocking(move || -> Result<Value, EngineError> {
         let raw_json = oauth
             .fetch_poe2_character_json(&cname)
             .map_err(EngineError::Lua)?;
-        eng.load_character_json(&raw_json, &cname)
+        let snap = eng.load_character_json(&raw_json, &cname)?;
+        if let Ok(xml) = eng.export_xml() {
+            let safe_file: String = cname
+                .chars()
+                .map(|c| if c.is_alphanumeric() || c == ' ' || c == '_' || c == '-' { c } else { '_' })
+                .collect();
+            let clean = safe_file.trim();
+            if !clean.is_empty() {
+                let (dir, _) = pathtune_engine::active_builds_dir();
+                let _ = pathtune_engine::save_build_to(&dir, &format!("{}.xml", clean), &xml);
+            }
+        }
+        Ok(snap)
     })
     .await
     .map_err(|e| EngineError::Ipc(e.to_string()))??;
@@ -792,9 +804,22 @@ async fn main() {
     tracing::info!("PathTune root: {}", root.display());
     let engine = Arc::new(EngineSupervisor::discover(&root).expect("failed to start PoB 2 LuaJIT worker"));
     let compare = Arc::new(pathtune_engine::CompareManager::new(root.clone()));
-    // Pre-load the first Golden Build so initial page load is instant
-    if let Err(e) = engine.load_golden("invoker_monk") {
-        tracing::warn!("Could not preload invoker_monk: {}", e);
+    // Open the user's most recently saved build if one exists; otherwise start on a clean Current Build
+    let mut loaded_saved = false;
+    if let Ok(lib) = pathtune_engine::list_library() {
+        if let Some(latest) = lib.builds.iter().max_by_key(|b| b.modified_epoch_s) {
+            let (dir, _) = pathtune_engine::active_builds_dir();
+            if let Ok((name, xml)) = pathtune_engine::read_build_from(&dir, &latest.rel_path) {
+                if engine.load_xml(&xml, &name).is_ok() {
+                    loaded_saved = true;
+                }
+            }
+        }
+    }
+    if !loaded_saved {
+        if let Err(e) = engine.new_blank_build(0, "Current Build") {
+            tracing::warn!("Could not initialize blank Current Build: {}", e);
+        }
     }
 
     let state = Arc::new(AppState {

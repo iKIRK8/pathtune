@@ -43,6 +43,7 @@ export interface BuildMeta {
   className: string;
   ascendClassName: string;
   weaponSet: number;
+  weaponSetCount?: number;
   pobVersion: string;
   pobCommit: string;
   pointsUsed: number;
@@ -55,6 +56,8 @@ export interface GearSlot {
   slotName: string;
   itemId: number;
   empty: boolean;
+  occupiedBy2H?: boolean;
+  occupiedByName?: string;
   active?: boolean;
   name: string;
   baseName: string;
@@ -75,6 +78,25 @@ export interface WeakestSlot {
   score: number;
 }
 
+export interface GemAdvisory {
+  groupIndex: number;
+  groupLabel?: string;
+  gemIndex: number;
+  gemName: string;
+  isSupport: boolean;
+  currentLevel: number;
+  charMaxLevel: number;
+  safeMaxLevel: number;
+  dpsGainPct: number;
+  manaCostNow: number;
+  manaCostAtTarget: number;
+  manaPerSecAtTarget: number;
+  manaRegen: number;
+  attrBlocker?: string | null;
+  manaWarning?: string | null;
+  canUpgradeNow: boolean;
+}
+
 export interface SkillGem {
   index: number;
   gemId?: string;
@@ -86,16 +108,19 @@ export interface SkillGem {
   isSupport: boolean;
   spiritCost: number;
   skillMinion?: string;
+  advisory?: GemAdvisory | null;
 }
 
 export interface SkillGroup {
   index: number;
   label: string;
+  displayName?: string;
   enabled: boolean;
   slot: string;
   includeInFullDPS?: boolean;
   groupCount?: number;
   weaponSet?: number;
+  weaponSetLabel?: string;
   mainActiveSkill: number;
   displaySkills?: string[];
   activeContext?: SkillActiveContext[];
@@ -126,6 +151,7 @@ export interface TreeStaticNode {
   ascendancyName: string;
   isAttribute: boolean;
   isQuestReward: boolean;
+  isMultipleChoiceVariant?: boolean;
   isOnlyWeaponSet: boolean;
   icon?: string;
   effectImage?: string;
@@ -229,8 +255,10 @@ export interface TreeDynamicState {
   allocMode: number;
   weaponSet1Used: number;
   weaponSet2Used: number;
+  weaponSet3Used?: number;
   weaponSetMax: number;
   allocNodes: Array<{ id: number; allocMode: number; dependCount: number }>;
+  hiddenNodes?: number[];
   frontier: Array<{ id: number; name: string; type: string; isAscendancy: boolean; pathLen: number }>;
   overrides: Record<string, { name: string; icon?: string; sd: string[]; effectId: number }>;
   questNodes: TreeQuestNode[];
@@ -238,10 +266,12 @@ export interface TreeDynamicState {
 }
 
 export interface TreePowerEntry {
+  rank?: number;
   nodeId: number;
   name: string;
   type: string;
   points: number;
+  pathIds?: number[];
   diff: number;
   pct: number;
   perPointPct: number;
@@ -253,6 +283,8 @@ export interface TreePowerReport {
   stat: string;
   maxDepth: number;
   evaluated: number;
+  baseValue?: number;
+  emptyReason?: string;
   top: TreePowerEntry[];
   scores: Record<string, number>;
 }
@@ -297,6 +329,7 @@ export interface BuildSnapshot {
     mainSocketGroup: number;
     fullDPS?: number;
     fullDPSGroupCount?: number;
+    advisories?: GemAdvisory[];
     groups: SkillGroup[];
   };
   tree: TreeDynamicState;
@@ -559,6 +592,7 @@ export interface CrafterAnoint {
 
 export interface CrafterCatalog {
   slotName: string;
+  resolvedSlot?: string;
   bases: CrafterBase[];
   prefixes: CrafterMod[];
   suffixes: CrafterMod[];
@@ -678,6 +712,7 @@ export interface OAuthSessionStatus {
   error?: string | null;
   clientId: string;
   expiresAt?: number | null;
+  lastCharacter?: string | null;
   keychainBackend: string;
 }
 

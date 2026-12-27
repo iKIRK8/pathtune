@@ -121,8 +121,21 @@ async fn oauth_import_character(
     let eng = st.engine.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let raw_json = oauth.fetch_poe2_character_json(&character_name)?;
-        eng.load_character_json(&raw_json, &character_name)
-            .map_err(err_str)
+        let snap = eng
+            .load_character_json(&raw_json, &character_name)
+            .map_err(err_str)?;
+        if let Ok(xml) = eng.export_xml() {
+            let safe_file: String = character_name
+                .chars()
+                .map(|c| if c.is_alphanumeric() || c == ' ' || c == '_' || c == '-' { c } else { '_' })
+                .collect();
+            let clean = safe_file.trim();
+            if !clean.is_empty() {
+                let (dir, _) = pathtune_engine::active_builds_dir();
+                let _ = pathtune_engine::save_build_to(&dir, &format!("{}.xml", clean), &xml);
+            }
+        }
+        Ok(snap)
     })
     .await
     .map_err(|e| format!("task join error: {}", e))?
@@ -561,8 +574,21 @@ pub fn run() {
                 }
             };
             let compare = Arc::new(pathtune_engine::CompareManager::new(root.clone()));
-            if let Err(err) = engine.load_golden("invoker_monk") {
-                log_startup_error(&format!("Warning: preload invoker_monk failed: {}\n", err));
+            let mut loaded_saved = false;
+            if let Ok(lib) = pathtune_engine::list_library() {
+                if let Some(latest) = lib.builds.iter().max_by_key(|b| b.modified_epoch_s) {
+                    let (dir, _) = pathtune_engine::active_builds_dir();
+                    if let Ok((name, xml)) = pathtune_engine::read_build_from(&dir, &latest.rel_path) {
+                        if engine.load_xml(&xml, &name).is_ok() {
+                            loaded_saved = true;
+                        }
+                    }
+                }
+            }
+            if !loaded_saved {
+                if let Err(err) = engine.new_blank_build(0, "Current Build") {
+                    log_startup_error(&format!("Warning: blank Current Build init failed: {}\n", err));
+                }
             }
             app.manage(AppState {
                 engine,

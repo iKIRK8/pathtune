@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { playItemEquip, playVerdict } from "./sound";
 import type {
   BuildSnapshot,
   CrafterCatalog,
@@ -56,7 +57,7 @@ const gearState: {
 } = {
   subTab: "equipped",
   uniqSearch: "",
-  uniqSlot: "Ring 1",
+  uniqSlot: "Any",
   uniqRollPct: 50,
   uniqLoading: false,
   uniqResult: null,
@@ -85,20 +86,101 @@ const gearState: {
   tradeErr: "",
 };
 
-const CRAFT_SLOTS = [
-  "Weapon 1",
-  "Weapon 2",
-  "Helmet",
-  "Body Armour",
-  "Gloves",
-  "Boots",
-  "Amulet",
-  "Ring 1",
-  "Ring 2",
-  "Belt",
-  "Flask 1",
-  "Charm 1",
+const POE2_ITEM_FILTER_GROUPS: Array<{ group: string; items: Array<{ value: string; label: string }> }> = [
+  {
+    group: "1-Handed Weapons",
+    items: [
+      { value: "One Hand Mace", label: "1H Mace" },
+      { value: "One Hand Sword", label: "1H Sword" },
+      { value: "One Hand Axe", label: "1H Axe" },
+      { value: "Spear", label: "Spear" },
+      { value: "Flail", label: "Flail" },
+      { value: "Dagger", label: "Dagger" },
+      { value: "Claw", label: "Claw" },
+      { value: "Wand", label: "Wand" },
+      { value: "Sceptre", label: "Sceptre" },
+    ],
+  },
+  {
+    group: "2-Handed Weapons",
+    items: [
+      { value: "Two Hand Mace", label: "2H Mace" },
+      { value: "Two Hand Sword", label: "2H Sword" },
+      { value: "Two Hand Axe", label: "2H Axe" },
+      { value: "Quarterstaff", label: "Quarterstaff" },
+      { value: "Bow", label: "Bow" },
+      { value: "Crossbow", label: "Crossbow" },
+      { value: "Staff", label: "Staff" },
+      { value: "Talisman", label: "Talisman" },
+    ],
+  },
+  {
+    group: "Off-Hand",
+    items: [
+      { value: "Shield", label: "Shield (Targe / Crest / Tower)" },
+      { value: "Buckler", label: "Buckler" },
+      { value: "Focus", label: "Focus" },
+      { value: "Quiver", label: "Quiver" },
+    ],
+  },
+  {
+    group: "Armour",
+    items: [
+      { value: "Helmet", label: "Helmet" },
+      { value: "Body Armour", label: "Body Armour" },
+      { value: "Gloves", label: "Gloves" },
+      { value: "Boots", label: "Boots" },
+    ],
+  },
+  {
+    group: "Jewellery",
+    items: [
+      { value: "Amulet", label: "Amulet" },
+      { value: "Ring 1", label: "Ring (Left / Ring 1)" },
+      { value: "Ring 2", label: "Ring (Right / Ring 2)" },
+      { value: "Belt", label: "Belt" },
+    ],
+  },
+  {
+    group: "Flasks, Charms & Jewels",
+    items: [
+      { value: "Flask 1", label: "Flask" },
+      { value: "Charm 1", label: "Charm" },
+      { value: "Jewel", label: "Jewel" },
+    ],
+  },
 ];
+
+const ALL_CRAFT_FILTERS = new Set(POE2_ITEM_FILTER_GROUPS.flatMap((g) => g.items.map((i) => i.value)));
+
+function renderGroupedFilterOptions(selected: string, esc: (v: unknown) => string, includeAny = false): string {
+  const anyOpt = includeAny
+    ? `<option value="Any" ${selected === "Any" ? "selected" : ""}>Any Item Type / Slot</option>`
+    : "";
+  return (
+    anyOpt +
+    POE2_ITEM_FILTER_GROUPS.map(
+      (grp) =>
+        `<optgroup label="${esc(grp.group)}">${grp.items
+          .map((it) => `<option value="${esc(it.value)}" ${selected === it.value ? "selected" : ""}>${esc(it.label)}</option>`)
+          .join("")}</optgroup>`
+    ).join("")
+  );
+}
+
+function resolveCraftFilterFromSlot(slotName: string, gear: GearSlot[]): string {
+  if (ALL_CRAFT_FILTERS.has(slotName)) return slotName;
+  const equipped = gear.find((g) => g.slotName === slotName);
+  if (equipped && !equipped.empty && equipped.type) {
+    if (ALL_CRAFT_FILTERS.has(equipped.type)) return equipped.type;
+    if (["Targe", "Crest Shield", "Tower Shield"].includes(equipped.type)) return "Shield";
+  }
+  if (slotName.startsWith("Weapon 2")) return "Shield";
+  if (slotName.startsWith("Weapon 1")) return "One Hand Mace";
+  if (slotName.startsWith("Flask")) return "Flask 1";
+  if (slotName.startsWith("Charm")) return "Charm 1";
+  return "Ring 1";
+}
 
 function renderDeltaBadges(d: Deltas, fmtSigned: GearViewCtx["fmtSigned"], fmtSignedPct: GearViewCtx["fmtSignedPct"], deltaClass: GearViewCtx["deltaClass"]): string {
   return `
@@ -154,11 +236,16 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
           ${gear
             .map((g) => {
               const isFC = g.slotName.startsWith("Flask") || g.slotName.startsWith("Charm");
+              const slotLabel = g.empty
+                ? g.occupiedBy2H
+                  ? `(2H: ${g.occupiedByName || "Two-Handed"})`
+                  : "(Empty)"
+                : g.name;
               return `
               <div class="slot-row ${sel?.slotName === g.slotName ? "selected" : ""}">
                 <button type="button" class="slot-pick-btn" data-slot="${esc(g.slotName)}">
                   <span class="slot-name">${esc(g.slotName)}</span>
-                  <span class="slot-item rarity-${esc((g.rarity || "EMPTY").toLowerCase())}">${g.empty ? "(Empty)" : esc(g.name)}</span>
+                  <span class="slot-item rarity-${esc((g.rarity || "EMPTY").toLowerCase())}">${esc(slotLabel)}</span>
                 </button>
                 ${
                   isFC
@@ -177,7 +264,15 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
           <div class="panel-header-row" style="margin-bottom:8px;">
             <div>
               <h3>${esc(sel?.slotName || "Slot")}</h3>
-              <div class="rarity-${esc((sel?.rarity || "EMPTY").toLowerCase())}"><strong>${sel?.empty ? "Empty Slot" : esc(sel?.name)}</strong></div>
+              <div class="rarity-${esc((sel?.rarity || "EMPTY").toLowerCase())}">
+                <strong>${
+                  sel?.empty
+                    ? sel.occupiedBy2H
+                      ? `Occupied by Two-Handed (${esc(sel.occupiedByName || "Main Hand")})`
+                      : "Empty Slot"
+                    : esc(sel?.name)
+                }</strong>
+              </div>
               ${sel?.baseName && sel.baseName !== sel.name ? `<div class="small-label muted">${esc(sel.baseName)}</div>` : ""}
             </div>
             <div class="btn-row">
@@ -188,7 +283,7 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
           ${
             sel?.mods && sel.mods.length > 0
               ? `<ul class="mod-list">${sel.mods.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>`
-              : `<p class="muted small-label">No modifiers on this slot.</p>`
+              : `<p class="muted small-label">${sel?.occupiedBy2H ? "Off-hand is currently used by your equipped two-handed weapon." : "No modifiers on this slot."}</p>`
           }
 
           <div class="divider-line"></div>
@@ -305,8 +400,8 @@ function renderUniquesSubTab(ctx: GearViewCtx): string {
   return `
     <article class="card">
       <div class="trade-controls-row" style="margin-bottom:12px;">
-        <select id="uniq-slot" class="field-select field-xs">
-          ${["Any", ...CRAFT_SLOTS].map((sl) => `<option value="${esc(sl)}" ${gearState.uniqSlot === sl ? "selected" : ""}>${esc(sl)}</option>`).join("")}
+        <select id="uniq-slot" class="field-select field-xs" aria-label="Filter Unique Items by Type or Slot">
+          ${renderGroupedFilterOptions(gearState.uniqSlot, esc, true)}
         </select>
         <input id="uniq-search" type="search" value="${esc(gearState.uniqSearch)}" placeholder="Search 500+ PoE 2 uniques (e.g. Ingenuity, Astramentis)..." class="field-input" style="flex:1;min-width:200px;" />
         <label class="inline-mini"><span class="small-label muted">Roll ${gearState.uniqRollPct}%</span>
@@ -318,7 +413,7 @@ function renderUniquesSubTab(ctx: GearViewCtx): string {
         gearState.uniqLoading
           ? `<p class="muted">Evaluating uniques against your active build…</p>`
           : !r
-            ? `<p class="muted">Click <strong>Search &amp; Rank</strong> to score PoE 2 uniques for exact DPS and eHP impact.</p>`
+            ? `<p class="muted">Choose any specific weapon type (1H Mace, 2H Mace, Bow, Crossbow, Quarterstaff, Shield, etc.) or slot above and click <strong>Search &amp; Rank</strong>.</p>`
             : `
             <p class="small-label muted" style="margin-bottom:8px;">Showing top ${r.uniques.length} of ${r.totalScanned} matching uniques at ${r.rollPct}% rolls.</p>
             <div class="table-wrap">
@@ -356,18 +451,19 @@ function renderUniquesSubTab(ctx: GearViewCtx): string {
 function renderCrafterSubTab(ctx: GearViewCtx): string {
   const { esc, fmtSigned, fmtSignedPct, deltaClass } = ctx;
   const cat = gearState.craftCatalog;
+  const resolvedEquipSlot = cat?.resolvedSlot || gearState.craftSlot;
   return `
     <article class="card">
       <div class="panel-header-row" style="margin-bottom:10px;">
         <div>
           <h3>3-Step Visual Item Crafter</h3>
-          <p class="small-label muted">Build a PoE 2 rare item with prefixes, suffixes, runes, corruption, or amulet anointments — live DPS/eHP checked.</p>
+          <p class="small-label muted">Build a PoE 2 rare item by exact weapon/armour type with prefixes, suffixes, runes, corruption, or amulet anointments.</p>
         </div>
         <div class="btn-row">
-          <select id="craft-slot" class="field-select field-xs">
-            ${CRAFT_SLOTS.map((sl) => `<option value="${esc(sl)}" ${gearState.craftSlot === sl ? "selected" : ""}>${esc(sl)}</option>`).join("")}
+          <select id="craft-slot" class="field-select field-xs" aria-label="Select Item Type to Craft">
+            ${renderGroupedFilterOptions(gearState.craftSlot, esc, false)}
           </select>
-          <button type="button" id="btn-craft-load-cat" class="btn btn-xs btn-primary">Load Slot Bases</button>
+          <button type="button" id="btn-craft-load-cat" class="btn btn-xs btn-primary">Load Bases</button>
         </div>
       </div>
 
@@ -375,7 +471,7 @@ function renderCrafterSubTab(ctx: GearViewCtx): string {
         gearState.craftLoading
           ? `<p class="muted">Loading PoE 2 bases, affixes, runes &amp; anointments…</p>`
           : !cat
-            ? `<p class="muted">Select a slot and click <strong>Load Slot Bases</strong> to start crafting.</p>`
+            ? `<p class="muted">Select an item type and click <strong>Load Bases</strong> to start crafting.</p>`
             : `
           <div class="crafter-grid">
             <div class="crafter-step">
@@ -446,7 +542,7 @@ function renderCrafterSubTab(ctx: GearViewCtx): string {
 
           <div class="btn-row" style="margin-top:12px;">
             <button type="button" id="btn-craft-preview" class="btn btn-sm btn-primary">Preview Impact</button>
-            <button type="button" id="btn-craft-equip" class="btn btn-sm">Equip to ${esc(gearState.craftSlot)}</button>
+            <button type="button" id="btn-craft-equip" class="btn btn-sm">Equip to ${esc(resolvedEquipSlot)}</button>
             <button type="button" id="btn-craft-bench" class="btn btn-sm">Save to Item Bench</button>
           </div>
 
@@ -506,10 +602,13 @@ async function buildCrafted(ctx: GearViewCtx, action: "preview" | "equip" | "ben
     });
     if (action === "preview" && res.deltas) {
       gearState.craftPreview = { rawText: res.rawText, deltas: res.deltas };
+      playVerdict(res.deltas.dpsDiff > 0 || (res.deltas.ehpDiff > 0 && res.deltas.dpsDiff >= 0));
       ctx.rerender();
     } else if (res.snapshot) {
+      playItemEquip();
       await ctx.onSnapshot(res.snapshot);
-      ctx.showToast(action === "equip" ? `Equipped crafted item to ${gearState.craftSlot}` : "Saved crafted item to Bench");
+      const destSlot = gearState.craftCatalog?.resolvedSlot || gearState.craftSlot;
+      ctx.showToast(action === "equip" ? `Equipped crafted item to ${destSlot}` : "Saved crafted item to Bench");
     }
   } catch (e) {
     gearState.craftErr = (e as Error).message;
@@ -521,7 +620,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   document.getElementById("btn-gear-check")?.addEventListener("click", () => ctx.onOpenItemCheck(""));
   document.getElementById("btn-slot-paste-check")?.addEventListener("click", () => ctx.onOpenItemCheck(ctx.selectedSlot));
   document.getElementById("btn-slot-craft")?.addEventListener("click", () => {
-    gearState.craftSlot = CRAFT_SLOTS.includes(ctx.selectedSlot) ? ctx.selectedSlot : "Ring 1";
+    gearState.craftSlot = resolveCraftFilterFromSlot(ctx.selectedSlot, ctx.snapshot.gear);
     gearState.subTab = "crafter";
     void loadCrafterCatalog(ctx, false);
   });
@@ -565,6 +664,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
           itemId: Number(el.dataset.itemId),
           slotName: el.dataset.slot || undefined,
         });
+        playItemEquip();
         await ctx.onSnapshot(snap);
         ctx.showToast("Equipped bench item");
       } catch (e) {
@@ -644,6 +744,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     }
   };
   document.getElementById("btn-uniq-search")?.addEventListener("click", () => void runUniqSearch());
+  document.getElementById("uniq-slot")?.addEventListener("change", () => void runUniqSearch());
   document.getElementById("uniq-search")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -665,6 +766,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
       if (!u) return;
       try {
         const snap = await api.equipItem(u.raw, u.slotName);
+        playItemEquip();
         await ctx.onSnapshot(snap);
         ctx.showToast(`Equipped ${u.name}`);
       } catch (e) {
@@ -682,6 +784,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     gearState.craftAnoint = "";
     gearState.craftCorruption = "";
     gearState.craftPreview = null;
+    void loadCrafterCatalog(ctx, false);
   });
   document.getElementById("btn-craft-load-cat")?.addEventListener("click", () => void loadCrafterCatalog(ctx, false));
   document.getElementById("btn-craft-rank-anoints")?.addEventListener("click", () => void loadCrafterCatalog(ctx, true));

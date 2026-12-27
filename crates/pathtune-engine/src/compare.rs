@@ -44,7 +44,11 @@ impl CompareManager {
         let label = name
             .filter(|s| !s.trim().is_empty())
             .map(String::from)
-            .unwrap_or_else(|| value.to_string());
+            .unwrap_or_else(|| match source {
+                "code" => "Reference Share Code".to_string(),
+                "xml" => "Reference XML Build".to_string(),
+                _ => value.to_string(),
+            });
 
         let snap = match source {
             "golden" => ref_eng.load_golden(value)?,

@@ -184,6 +184,7 @@ end
 local VITAL_KEYS = {
 	"CombinedDPS", "TotalDPS", "FullDPS", "AverageDamage", "Speed", "CritChance", "CritMultiplier", "HitChance",
 	"TotalEHP", "Life", "LifeUnreserved", "EnergyShield", "Mana", "ManaUnreserved",
+	"ManaCost", "ManaPerSecondCost", "ManaRegenRecovery", "NetManaRegen",
 	"Spirit", "SpiritUnreserved", "Armour", "Evasion", "BlockChance", "Deflection",
 	"FireResist", "FireResistOverCap", "ColdResist", "ColdResistOverCap",
 	"LightningResist", "LightningResistOverCap", "ChaosResist", "ChaosResistOverCap",
@@ -191,6 +192,23 @@ local VITAL_KEYS = {
 	"LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 	"Str", "Dex", "Int", "MovementSpeedMod",
 }
+
+local function getWeaponSetCount()
+	if build and build.itemsTab and build.itemsTab.GetWeaponSetCount then
+		local ok, cnt = pcall(function() return build.itemsTab:GetWeaponSetCount() end)
+		if ok and type(cnt) == "number" and cnt >= 3 then
+			return 3
+		end
+	end
+	if build and build.spec and build.spec.allocNodes then
+		for _, nd in pairs(build.spec.allocNodes) do
+			if type(nd) == "table" and num(nd.allocMode) == 3 then
+				return 3
+			end
+		end
+	end
+	return 2
+end
 
 local function extractVitals(out)
 	out = out or {}
@@ -292,6 +310,7 @@ local function itemSummary(item)
 			end
 		end
 	end
+	local wsCount = getWeaponSetCount()
 	local validSlots = {}
 	local primary = ""
 	local okP, p = pcall(function() return item:GetPrimarySlot() end)
@@ -299,13 +318,25 @@ local function itemSummary(item)
 	if primary == "Ring 1" or primary == "Ring 2" or primary == "Ring" then
 		validSlots = { "Ring 1", "Ring 2" }
 	elseif primary == "Weapon 1" then
-		if item.base and item.base.weapon and item.base.type and data.weaponTypeInfo[item.base.type] and data.weaponTypeInfo[item.base.type].oneHand then
+		local isOneHand = (item.base and item.base.weapon and item.base.type and data.weaponTypeInfo[item.base.type] and data.weaponTypeInfo[item.base.type].oneHand == true)
+			or (item.base and item.base.type == "Sceptre")
+		if isOneHand then
 			validSlots = { "Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap" }
+			if wsCount >= 3 then
+				validSlots[#validSlots + 1] = "Weapon 1 Set 3"
+				validSlots[#validSlots + 1] = "Weapon 2 Set 3"
+			end
 		else
 			validSlots = { "Weapon 1", "Weapon 1 Swap" }
+			if wsCount >= 3 then
+				validSlots[#validSlots + 1] = "Weapon 1 Set 3"
+			end
 		end
 	elseif primary == "Weapon 2" then
 		validSlots = { "Weapon 2", "Weapon 2 Swap" }
+		if wsCount >= 3 then
+			validSlots[#validSlots + 1] = "Weapon 2 Set 3"
+		end
 	elseif primary == "Flask 1" or primary == "Flask" then
 		validSlots = { "Flask 1", "Flask 2" }
 	elseif primary == "Charm 1" or primary == "Charm" then
@@ -332,17 +363,77 @@ local CORE_GEAR_SLOTS = {
 	"Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt",
 }
 
-local DISPLAY_SLOTS = {
-	"Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap",
-	"Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt",
-	"Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3",
-}
+local function getDisplaySlots(wsCount)
+	local slots = {
+		"Weapon 1", "Weapon 2", "Weapon 1 Swap", "Weapon 2 Swap",
+	}
+	local hasSet3Item = false
+	if build and build.itemsTab and build.itemsTab.slots then
+		local s3a = build.itemsTab.slots["Weapon 1 Set 3"]
+		local s3b = build.itemsTab.slots["Weapon 2 Set 3"]
+		hasSet3Item = (s3a and num(s3a.selItemId) > 0) or (s3b and num(s3b.selItemId) > 0)
+	end
+	if (wsCount or 2) >= 3 or hasSet3Item then
+		slots[#slots + 1] = "Weapon 1 Set 3"
+		slots[#slots + 1] = "Weapon 2 Set 3"
+	end
+	local rest = {
+		"Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt",
+		"Flask 1", "Flask 2", "Charm 1", "Charm 2", "Charm 3",
+	}
+	for _, r in ipairs(rest) do slots[#slots + 1] = r end
+	return slots
+end
 
 local function activeSlotKey(slotName, weaponSet)
-	if (slotName == "Weapon 1" or slotName == "Weapon 2") and weaponSet == 2 then
-		return slotName .. " Swap"
+	if slotName == "Weapon 1" or slotName == "Weapon 2" then
+		if weaponSet == 2 then
+			return slotName .. " Swap"
+		elseif weaponSet == 3 then
+			return slotName .. " Set 3"
+		end
 	end
 	return slotName
+end
+
+-- Mirrors ItemsTab.lua:2880-2905 off-hand eligibility rules for Two-Handed weapons
+local function checkOffhandOccupiedBy2H(offSlotName)
+	local mainSlotName = nil
+	if offSlotName == "Weapon 2" then mainSlotName = "Weapon 1"
+	elseif offSlotName == "Weapon 2 Swap" then mainSlotName = "Weapon 1 Swap"
+	elseif offSlotName == "Weapon 2 Set 3" then mainSlotName = "Weapon 1 Set 3"
+	end
+	if not mainSlotName or not build or not build.itemsTab or not build.itemsTab.slots then
+		return false, ""
+	end
+	local mainCtrl = build.itemsTab.slots[mainSlotName]
+	local mainId = mainCtrl and num(mainCtrl.selItemId) or 0
+	local mainItem = mainId > 0 and build.itemsTab.items[mainId] or nil
+	if not mainItem or not mainItem.base then
+		return false, ""
+	end
+	local wBase = mainItem.base
+	local wType = wBase.type or ""
+	local wInfo = data and data.weaponTypeInfo and data.weaponTypeInfo[wType]
+	local isTwoHand = (wInfo and wInfo.oneHand == false) or (wBase.tags and wBase.tags.twohand == true)
+	if not isTwoHand then
+		return false, ""
+	end
+	local modDB = build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.modDB
+	-- Bows always allow a Quiver in Weapon 2
+	if wType == "Bow" then
+		return false, ""
+	end
+	if wType == "Talisman" and modDB and modDB:Flag(nil, "LordOfTheWilds") then
+		return false, ""
+	end
+	if wType == "Staff" and modDB and modDB:Flag(nil, "InstrumentsOfPower") then
+		return false, ""
+	end
+	if modDB and modDB:Flag(nil, "GiantsBlood") and wBase.tags and (wBase.tags.axe or wBase.tags.mace or wBase.tags.sword) then
+		return false, ""
+	end
+	return true, stripColorCodes(mainItem.name or mainItem.baseName or wType)
 end
 
 local function computeWeakestSlots()
@@ -363,15 +454,18 @@ local function computeWeakestSlots()
 		local itemId = slotCtrl and slotCtrl.selItemId or 0
 		local item = itemId > 0 and build.itemsTab.items[itemId] or nil
 		if not item then
-			rows[#rows + 1] = {
-				slotName = slotKey,
-				itemName = "(Empty)",
-				rarity = "EMPTY",
-				empty = true,
-				dpsContributionPct = 0,
-				ehpContributionPct = 0,
-				score = -100,
-			}
+			local occ2H = (baseSlot == "Weapon 2") and checkOffhandOccupiedBy2H(slotKey) or false
+			if not occ2H then
+				rows[#rows + 1] = {
+					slotName = slotKey,
+					itemName = "(Empty)",
+					rarity = "EMPTY",
+					empty = true,
+					dpsContributionPct = 0,
+					ehpContributionPct = 0,
+					score = -100,
+				}
+			end
 		else
 			local okRun, outWithout = pcall(calcFunc, { repSlotName = slotKey, repItem = nil })
 			local dpsLossPct = 0
@@ -584,6 +678,7 @@ local function extractTreeStatic()
 					ascendancyName = n.ascendancyName or "",
 					isAttribute = (n.isAttribute == true),
 					isQuestReward = (n.isQuestReward == true),
+					isMultipleChoiceVariant = (n.isMultipleChoiceVariant == true),
 					isOnlyWeaponSet = (n.isOnlyWeaponSet == true),
 					icon = tostring(n.icon or ""),
 					effectImage = tostring(n.activeEffectImage or ""),
@@ -663,12 +758,18 @@ local function extractTree()
 	local frontierSeen = {}
 	local questNodes = {}
 	local jewels = {}
-	local ws1, ws2 = 0, 0
+	local ws1, ws2, ws3 = 0, 0, 0
 
 	for nid, node in pairs(spec.allocNodes or {}) do
 		if type(nid) == "number" and node then
 			local am = num(node.allocMode)
-			if am == 1 then ws1 = ws1 + 1 elseif am == 2 then ws2 = ws2 + 1 end
+			if am == 1 then
+				ws1 = ws1 + 1
+			elseif am == 2 then
+				ws2 = ws2 + 1
+			elseif am == 3 then
+				ws3 = ws3 + 1
+			end
 			allocNodes[#allocNodes + 1] = {
 				id = nid,
 				allocMode = am,
@@ -704,8 +805,29 @@ local function extractTree()
 		end
 	end
 
+	local hiddenNodes = {}
 	for nid, n in pairs(spec.nodes or {}) do
 		if type(nid) == "number" and type(n) == "table" then
+			-- Mirror PassiveTreeView.lua:887-894 & 1028-1030 visibility checks
+			local isHidden = false
+			if n.variantRequirement and spec.IsNodeVariantVisible then
+				local okVis, vis = pcall(function() return spec:IsNodeVariantVisible(n) end)
+				if okVis and not vis then
+					isHidden = true
+				end
+			end
+			if not isHidden and n.unlockConstraint and type(n.unlockConstraint.nodes) == "table" then
+				for _, reqId in ipairs(n.unlockConstraint.nodes) do
+					if reqId and not (spec.nodes[reqId] and spec.nodes[reqId].alloc) then
+						isHidden = true
+						break
+					end
+				end
+			end
+			if isHidden then
+				hiddenNodes[#hiddenNodes + 1] = nid
+			end
+
 			if n.isQuestReward and n.options and #n.options > 0 then
 				local opts = {}
 				for _, opt in ipairs(n.options) do
@@ -755,8 +877,10 @@ local function extractTree()
 		allocMode = num(spec.allocMode),
 		weaponSet1Used = ws1,
 		weaponSet2Used = ws2,
+		weaponSet3Used = ws3,
 		weaponSetMax = num(build.maxWeaponSets or 24),
 		allocNodes = allocNodes,
+		hiddenNodes = hiddenNodes,
 		frontier = frontier,
 		overrides = overrides,
 		questNodes = questNodes,
@@ -842,35 +966,143 @@ local function extractSets()
 	}
 end
 
+local function resolveGroupWeaponSetNum(g, wsCount)
+	if build.skillsTab and build.skillsTab.IsSocketGroupInAllWeaponSets then
+		local okAll, isAll = pcall(function() return build.skillsTab:IsSocketGroupInAllWeaponSets(g) end)
+		if okAll and isAll then
+			return 0
+		end
+	end
+	local s1 = (g.set1 ~= false)
+	local s2 = (g.set2 ~= false)
+	local s3 = (wsCount >= 3) and (g.set3 ~= false) or false
+	if s1 and not s2 and not s3 then return 1 end
+	if s2 and not s1 and not s3 then return 2 end
+	if s3 and not s1 and not s2 then return 3 end
+	if g.weaponSet == 1 or g.weaponSet == 2 or g.weaponSet == 3 then
+		return num(g.weaponSet)
+	end
+	if build.skillsTab and build.skillsTab.GetSocketGroupWeaponSet then
+		local okWs, ws = pcall(function() return build.skillsTab:GetSocketGroupWeaponSet(g) end)
+		if okWs and type(ws) == "number" then return ws end
+	end
+	return 0
+end
+
 local function extractSkills()
 	local groups = {}
 	local mainOut = build.calcsTab and build.calcsTab.mainOutput or {}
+	local wsCount = getWeaponSetCount()
+	local charLvl = math.max(1, num(build.characterLevel or 1))
+	local curStr, curDex, curInt = num(mainOut.Str), num(mainOut.Dex), num(mainOut.Int)
 	local fullDpsCount = 0
+	local simQueue = {}
+
 	for gi, g in ipairs(build.skillsTab.socketGroupList or {}) do
 		if g.includeInFullDPS then fullDpsCount = fullDpsCount + 1 end
 		local gems = {}
 		local activeContext = {}
+		local firstActiveName = ""
 		for mi, gem in ipairs(g.gemList or {}) do
-			local ge = gem.grantedEffect or (gem.gemData and gem.gemData.grantedEffect)
+			local gd = gem.gemData
+			local ge = gem.grantedEffect or (gd and gd.grantedEffect)
 			local isSupport = (ge and ge.support == true) or false
+			local gemName = stripColorCodes(gem.nameSpec or (gd and gd.name) or "Gem")
+			if not isSupport and firstActiveName == "" and gemName ~= "" then
+				firstActiveName = gemName
+			end
 			local spiritCost = 0
-			if gem.gemData and gem.gemData.grantedEffect and gem.gemData.grantedEffect.levels then
-				local lvlData = gem.gemData.grantedEffect.levels[gem.level or 1] or gem.gemData.grantedEffect.levels[1]
+			if gd and gd.grantedEffect and gd.grantedEffect.levels then
+				local lvlData = gd.grantedEffect.levels[gem.level or 1] or gd.grantedEffect.levels[1]
 				if lvlData and lvlData.spiritReservationFlat then
 					spiritCost = num(lvlData.spiritReservationFlat)
 				end
 			end
+
+			-- Check if gem is under-leveled relative to character level & attributes
+			local advisory = nil
+			local curLvl = math.max(1, math.floor(num(gem.level or 1)))
+			if (g.enabled ~= false) and (gem.enabled ~= false) and gd and ge and type(ge.levels) == "table" then
+				local natMax = num(gd.naturalMaxLevel)
+				if natMax <= 0 or not ge.levels[natMax] then
+					natMax = #ge.levels
+				end
+				local charMax = curLvl
+				for lvl = natMax, 1, -1 do
+					local ld = ge.levels[lvl]
+					if ld and num(ld.levelRequirement) <= charLvl then
+						charMax = lvl
+						break
+					end
+				end
+				if curLvl < charMax then
+					local attrMax = curLvl
+					local attrBlocker = nil
+					for lvl = curLvl + 1, charMax do
+						local ld = ge.levels[lvl]
+						local reqLvl = ld and num(ld.levelRequirement) or 1
+						local rStr = (gd.reqStr and gd.reqStr > 0 and calcLib and calcLib.getGemStatRequirement)
+							and calcLib.getGemStatRequirement(reqLvl, gd.reqStr, isSupport) or 0
+						local rDex = (gd.reqDex and gd.reqDex > 0 and calcLib and calcLib.getGemStatRequirement)
+							and calcLib.getGemStatRequirement(reqLvl, gd.reqDex, isSupport) or 0
+						local rInt = (gd.reqInt and gd.reqInt > 0 and calcLib and calcLib.getGemStatRequirement)
+							and calcLib.getGemStatRequirement(reqLvl, gd.reqInt, isSupport) or 0
+						if rStr > curStr then
+							attrBlocker = string.format("Needs %d Str (have %d)", math.ceil(rStr), math.floor(curStr))
+							break
+						elseif rDex > curDex then
+							attrBlocker = string.format("Needs %d Dex (have %d)", math.ceil(rDex), math.floor(curDex))
+							break
+						elseif rInt > curInt then
+							attrBlocker = string.format("Needs %d Int (have %d)", math.ceil(rInt), math.floor(curInt))
+							break
+						else
+							attrMax = lvl
+						end
+					end
+					advisory = {
+						groupIndex = gi,
+						gemIndex = mi,
+						gemName = gemName,
+						isSupport = isSupport,
+						currentLevel = curLvl,
+						charMaxLevel = charMax,
+						safeMaxLevel = attrMax,
+						dpsGainPct = 0,
+						manaCostNow = 0,
+						manaCostAtTarget = 0,
+						manaPerSecAtTarget = 0,
+						manaRegen = num(mainOut.ManaRegenRecovery),
+						attrBlocker = attrBlocker,
+						manaWarning = nil,
+						canUpgradeNow = (attrMax > curLvl),
+					}
+					local prio = (gi == num(build.mainSocketGroup or 1)) and 3 or (g.includeInFullDPS and 2 or (not isSupport and 1 or 0))
+					if attrMax > curLvl then
+						simQueue[#simQueue + 1] = {
+							prio = prio,
+							gi = gi,
+							mi = mi,
+							grp = g,
+							gem = gem,
+							adv = advisory,
+						}
+					end
+				end
+			end
+
 			gems[#gems + 1] = {
 				index = mi,
-				gemId = gem.gemId or (gem.gemData and gem.gemData.id) or "",
-				name = stripColorCodes(gem.nameSpec or (gem.gemData and gem.gemData.name) or "Gem"),
-				level = num(gem.level or 1),
+				gemId = gem.gemId or (gd and gd.id) or "",
+				name = gemName,
+				level = curLvl,
 				quality = num(gem.quality or 0),
 				count = num(gem.count or 1),
 				enabled = gem.enabled ~= false,
 				isSupport = isSupport,
 				spiritCost = spiritCost,
 				skillMinion = gem.skillMinion or "",
+				advisory = advisory,
 			}
 			if not isSupport and ge then
 				local parts = {}
@@ -918,24 +1150,162 @@ local function extractSkills()
 				displayList[#displayList + 1] = stripColorCodes(ge.name or "")
 			end
 		end
+		local cleanLabel = stripColorCodes(g.label or "")
+		local displayName = (cleanLabel ~= "" and cleanLabel)
+			or (displayList[1] and displayList[1] ~= "" and displayList[1])
+			or (firstActiveName ~= "" and firstActiveName)
+			or ("Skill Group " .. tostring(gi))
+		local wsLabel = ""
+		if build.skillsTab and build.skillsTab.GetSocketGroupWeaponSetLabel then
+			local okLbl, lbl = pcall(function() return build.skillsTab:GetSocketGroupWeaponSetLabel(g) end)
+			if okLbl and type(lbl) == "string" then wsLabel = stripColorCodes(lbl) end
+		end
 		groups[#groups + 1] = {
 			index = gi,
-			label = stripColorCodes(g.label or ""),
+			label = cleanLabel,
+			displayName = displayName,
 			enabled = g.enabled ~= false,
 			slot = g.slot or "",
 			includeInFullDPS = (g.includeInFullDPS == true),
 			groupCount = num(g.groupCount or 1) > 0 and num(g.groupCount or 1) or 1,
-			weaponSet = num(g.weaponSet or 0),
+			weaponSet = resolveGroupWeaponSetNum(g, wsCount),
+			weaponSetLabel = wsLabel,
 			mainActiveSkill = num(g.mainActiveSkill or 1),
 			displaySkills = displayList,
 			activeContext = activeContext,
 			gems = gems,
 		}
 	end
+
+	-- Simulate DPS & Mana Cost / Mana Regen safety for top priority under-leveled gems without mutating saved state
+	if #simQueue > 0 and build.calcsTab and build.calcsTab.calcs and build.calcsTab.calcs.buildOutput then
+		table.sort(simQueue, function(a, b)
+			if a.prio ~= b.prio then return a.prio > b.prio end
+			if a.gi ~= b.gi then return a.gi < b.gi end
+			return a.mi < b.mi
+		end)
+		local prevMain = build.mainSocketGroup
+		local prevCalcsGrp = build.calcsTab.input and build.calcsTab.input.skill_number
+		local function pickDps(o)
+			if not o then return 0 end
+			local cd = num(o.CombinedDPS)
+			return cd > 0 and cd or num(o.TotalDPS)
+		end
+		local function pickManaPerSec(o)
+			if not o then return 0 end
+			local mps = num(o.ManaPerSecondCost)
+			if mps > 0 then return mps end
+			return num(o.ManaCost) * math.max(0.5, num(o.Speed))
+		end
+		local groupBaseCache = {}
+		local simCap = math.min(#simQueue, 8)
+		for idx = 1, simCap do
+			local entry = simQueue[idx]
+			local gi = entry.gi
+			local grp = entry.grp
+			local gem = entry.gem
+			local adv = entry.adv
+			build.mainSocketGroup = gi
+			if build.calcsTab.input then build.calcsTab.input.skill_number = gi end
+			if not groupBaseCache[gi] then
+				local okB, bEnv = pcall(function() return build.calcsTab.calcs.buildOutput(build, "MAIN") end)
+				groupBaseCache[gi] = (okB and bEnv and bEnv.player and bEnv.player.output) or {}
+			end
+			local bOut = groupBaseCache[gi]
+			local bDps = pickDps(bOut)
+			local bManaCost = num(bOut.ManaCost)
+			local bManaUnres = num(bOut.ManaUnreserved)
+			local bManaRegen = num(bOut.ManaRegenRecovery)
+			adv.manaCostNow = bManaCost
+			adv.manaRegen = bManaRegen
+
+			local origLvl = gem.level
+			local targetLvl = adv.safeMaxLevel
+			gem.level = targetLvl
+			pcall(function() build.skillsTab:ProcessSocketGroup(grp) end)
+			local okT, tEnv = pcall(function() return build.calcsTab.calcs.buildOutput(build, "MAIN") end)
+			local tOut = (okT and tEnv and tEnv.player and tEnv.player.output) or nil
+
+			if tOut then
+				local tCost = num(tOut.ManaCost)
+				local tUnres = num(tOut.ManaUnreserved)
+				-- If target level makes single-cast ManaCost exceed unreserved mana, step down to highest payable level
+				if tUnres > 0 and tCost > tUnres and tCost > bManaCost then
+					local unpayableCost = tCost
+					local foundSafe = adv.currentLevel
+					local safeOut = bOut
+					for tryLvl = targetLvl - 1, adv.currentLevel + 1, -1 do
+						gem.level = tryLvl
+						pcall(function() build.skillsTab:ProcessSocketGroup(grp) end)
+						local okS, sEnv = pcall(function() return build.calcsTab.calcs.buildOutput(build, "MAIN") end)
+						local sOut = (okS and sEnv and sEnv.player and sEnv.player.output) or nil
+						if sOut and num(sOut.ManaCost) <= num(sOut.ManaUnreserved) then
+							foundSafe = tryLvl
+							safeOut = sOut
+							break
+						end
+					end
+					adv.safeMaxLevel = foundSafe
+					adv.canUpgradeNow = (foundSafe > adv.currentLevel)
+					adv.manaWarning = string.format(
+						"Lv %d costs %d Mana (exceeds %d unreserved Mana)%s",
+						targetLvl,
+						math.ceil(unpayableCost),
+						math.floor(tUnres),
+						foundSafe > adv.currentLevel and ("; safe max is Lv " .. tostring(foundSafe)) or ""
+					)
+					tOut = safeOut
+				end
+
+				local finalDps = pickDps(tOut)
+				local finalCost = num(tOut.ManaCost)
+				local finalMps = pickManaPerSec(tOut)
+				local finalRegen = num(tOut.ManaRegenRecovery)
+				adv.dpsGainPct = (bDps > 0 and adv.safeMaxLevel > adv.currentLevel) and pctDiff(finalDps, bDps) or 0
+				adv.manaCostAtTarget = finalCost
+				adv.manaPerSecAtTarget = finalMps
+				if finalRegen > 0 then adv.manaRegen = finalRegen end
+				if not adv.manaWarning and adv.safeMaxLevel > adv.currentLevel and finalCost > bManaCost and finalRegen > 0 and finalMps > finalRegen * 1.15 then
+					adv.manaWarning = string.format(
+						"Mana cost %d -> %d (%.1f/s spend vs %.1f/s regen)",
+						math.floor(bManaCost + 0.5),
+						math.floor(finalCost + 0.5),
+						finalMps,
+						finalRegen
+					)
+				end
+			end
+
+			gem.level = origLvl
+			pcall(function() build.skillsTab:ProcessSocketGroup(grp) end)
+		end
+		build.mainSocketGroup = prevMain
+		if build.calcsTab.input then build.calcsTab.input.skill_number = prevCalcsGrp end
+		pcall(function() build.calcsTab:BuildOutput() end)
+	end
+
+	local advisories = {}
+	for _, grp in ipairs(groups) do
+		for _, gm in ipairs(grp.gems or {}) do
+			if gm.advisory then
+				gm.advisory.groupLabel = grp.displayName
+				advisories[#advisories + 1] = gm.advisory
+			end
+		end
+	end
+	table.sort(advisories, function(a, b)
+		local aMain = (a.groupIndex == num(build.mainSocketGroup or 1)) and 1 or 0
+		local bMain = (b.groupIndex == num(build.mainSocketGroup or 1)) and 1 or 0
+		if aMain ~= bMain then return aMain > bMain end
+		if math.abs(a.dpsGainPct - b.dpsGainPct) > 0.05 then return a.dpsGainPct > b.dpsGainPct end
+		return (a.safeMaxLevel - a.currentLevel) > (b.safeMaxLevel - b.currentLevel)
+	end)
+
 	return {
 		mainSocketGroup = num(build.mainSocketGroup or 1),
 		fullDPS = num(mainOut.FullDPS),
 		fullDPSGroupCount = fullDpsCount,
+		advisories = advisories,
 		groups = groups,
 	}
 end
@@ -1046,6 +1416,7 @@ local function extractSnapshot()
 		pointsUsed, ascUsed = spec:CountAllocNodes()
 	end
 	local weaponSet = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
+	local wsCount = getWeaponSetCount()
 	local rawWarnings = (build.controls and build.controls.warnings and build.controls.warnings.lines) or {}
 	local warnings = {}
 	local seenWarn = {}
@@ -1059,7 +1430,7 @@ local function extractSnapshot()
 
 	local equippedByItem = {}
 	local gearSlots = {}
-	for _, slotName in ipairs(DISPLAY_SLOTS) do
+	for _, slotName in ipairs(getDisplaySlots(wsCount)) do
 		local slotCtrl = build.itemsTab.slots[slotName]
 		local itemId = slotCtrl and slotCtrl.selItemId or 0
 		local item = itemId > 0 and build.itemsTab.items[itemId] or nil
@@ -1074,18 +1445,24 @@ local function extractSnapshot()
 				or (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet[slotName] and build.itemsTab.activeItemSet[slotName].active == true)
 				or false
 		end
+		local occ2H, occName = false, ""
+		if item == nil and slotName:find("^Weapon 2") then
+			occ2H, occName = checkOffhandOccupiedBy2H(slotName)
+		end
 		gearSlots[#gearSlots + 1] = {
 			slotName = slotName,
 			itemId = itemId,
 			empty = (item == nil),
+			occupiedBy2H = occ2H,
+			occupiedByName = occName,
 			active = isActive,
-			name = summary and summary.name or "",
+			name = summary and summary.name or (occ2H and ("(2H: " .. occName .. ")") or ""),
 			baseName = summary and summary.baseName or "",
 			rarity = summary and summary.rarity or "EMPTY",
 			type = summary and summary.type or "",
 			raw = summary and summary.raw or "",
 			mods = summary and summary.mods or {},
-			isWeaponSwap = (slotName:find("Swap") ~= nil),
+			isWeaponSwap = (slotName:find("Swap") ~= nil or slotName:find("Set 3") ~= nil),
 		}
 	end
 
@@ -1139,6 +1516,7 @@ local function extractSnapshot()
 			className = className,
 			ascendClassName = ascName,
 			weaponSet = weaponSet,
+			weaponSetCount = wsCount,
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			pointsUsed = num(pointsUsed),
@@ -1161,7 +1539,7 @@ end
 
 local boot_ms = math.floor((os.clock() - boot_t0) * 1000)
 
--- Helper: map UI slot name to PoB 2 item base type filter
+-- Helper: map UI slot or PoE 2 item-type filter to PoB 2 item base types
 local SLOT_TO_BASE_TYPES = {
 	["Helmet"] = { ["Helmet"] = true },
 	["Body Armour"] = { ["Body Armour"] = true },
@@ -1172,12 +1550,56 @@ local SLOT_TO_BASE_TYPES = {
 	["Ring 2"] = { ["Ring"] = true },
 	["Ring"] = { ["Ring"] = true },
 	["Belt"] = { ["Belt"] = true },
+	["Flask"] = { ["Flask"] = true },
 	["Flask 1"] = { ["Flask"] = true },
 	["Flask 2"] = { ["Flask"] = true },
+	["Charm"] = { ["Charm"] = true },
 	["Charm 1"] = { ["Charm"] = true },
 	["Charm 2"] = { ["Charm"] = true },
 	["Charm 3"] = { ["Charm"] = true },
 	["Jewel"] = { ["Jewel"] = true },
+	-- Exact PoE 2 1-Handed Weapons
+	["One Hand Sword"] = { ["One Hand Sword"] = true, ["Thrusting One Hand Sword"] = true },
+	["One Hand Mace"] = { ["One Hand Mace"] = true },
+	["One Hand Axe"] = { ["One Hand Axe"] = true },
+	["Dagger"] = { ["Dagger"] = true },
+	["Claw"] = { ["Claw"] = true },
+	["Flail"] = { ["Flail"] = true },
+	["Spear"] = { ["Spear"] = true },
+	["Wand"] = { ["Wand"] = true },
+	["Sceptre"] = { ["Sceptre"] = true },
+	-- Exact PoE 2 2-Handed Weapons
+	["Two Hand Sword"] = { ["Two Hand Sword"] = true },
+	["Two Hand Mace"] = { ["Two Hand Mace"] = true },
+	["Two Hand Axe"] = { ["Two Hand Axe"] = true },
+	["Quarterstaff"] = { ["Quarterstaff"] = true },
+	["Bow"] = { ["Bow"] = true },
+	["Crossbow"] = { ["Crossbow"] = true },
+	["Staff"] = { ["Staff"] = true },
+	["Talisman"] = { ["Talisman"] = true },
+	-- Exact PoE 2 Off-Hand Types
+	["Shield"] = { ["Shield"] = true, ["Targe"] = true, ["Crest Shield"] = true, ["Tower Shield"] = true },
+	["Buckler"] = { ["Buckler"] = true },
+	["Focus"] = { ["Focus"] = true },
+	["Quiver"] = { ["Quiver"] = true },
+}
+
+local SHIELD_TYPES = {
+	["Shield"] = true,
+	["Targe"] = true,
+	["Buckler"] = true,
+	["Crest Shield"] = true,
+	["Tower Shield"] = true,
+}
+
+local OFFHAND_ONLY_TYPES = {
+	["Shield"] = true,
+	["Targe"] = true,
+	["Buckler"] = true,
+	["Crest Shield"] = true,
+	["Tower Shield"] = true,
+	["Focus"] = true,
+	["Quiver"] = true,
 }
 
 local SLOT_TO_RUNE_TYPE = {
@@ -1187,8 +1609,10 @@ local SLOT_TO_RUNE_TYPE = {
 	["Boots"] = "boots",
 	["Weapon 1"] = "weapon",
 	["Weapon 1 Swap"] = "weapon",
+	["Weapon 1 Set 3"] = "weapon",
 	["Weapon 2"] = "weapon",
 	["Weapon 2 Swap"] = "weapon",
+	["Weapon 2 Set 3"] = "weapon",
 }
 
 local SLOT_TO_TRADE_CAT = {
@@ -1202,8 +1626,10 @@ local SLOT_TO_TRADE_CAT = {
 	["Belt"] = "accessory.belt",
 	["Weapon 1"] = "weapon",
 	["Weapon 1 Swap"] = "weapon",
+	["Weapon 1 Set 3"] = "weapon",
 	["Weapon 2"] = "weapon",
 	["Weapon 2 Swap"] = "weapon",
+	["Weapon 2 Set 3"] = "weapon",
 	["Flask 1"] = "flask",
 	["Flask 2"] = "flask",
 }
@@ -1240,13 +1666,47 @@ local TRADE_STAT_SPECS = {
 local function matchesSlotType(itemType, slotName)
 	if not slotName or slotName == "" or slotName == "Any" then return true end
 	if slotName:find("^Jewel") then return itemType == "Jewel" end
+	if slotName == "1H Weapon" then
+		local wi = data.weaponTypeInfo and data.weaponTypeInfo[itemType]
+		return (wi and wi.oneHand == true) or itemType == "Sceptre"
+	elseif slotName == "2H Weapon" then
+		local wi = data.weaponTypeInfo and data.weaponTypeInfo[itemType]
+		return (wi and wi.oneHand == false) or false
+	elseif slotName == "Off-Hand" then
+		return OFFHAND_ONLY_TYPES[itemType] == true
+	end
 	local map = SLOT_TO_BASE_TYPES[slotName]
 	if map then return map[itemType] == true end
+	if slotName == itemType then return true end
 	if slotName:find("Weapon") then
 		return (data.weaponTypeInfo and data.weaponTypeInfo[itemType] ~= nil)
-			or itemType == "Shield" or itemType == "Focus" or itemType == "Quiver" or itemType == "Buckler"
+			or itemType == "Sceptre" or OFFHAND_ONLY_TYPES[itemType] == true
 	end
 	return true
+end
+
+local function resolveTargetSlotForFilter(slotFilter, itemType, primarySlot, weaponSet)
+	if slotFilter and slotFilter ~= "" and slotFilter ~= "Any" and build.itemsTab and build.itemsTab.slots and build.itemsTab.slots[slotFilter] then
+		if slotFilter == "Weapon 1" or slotFilter == "Weapon 2" then
+			return activeSlotKey(slotFilter, weaponSet)
+		end
+		return slotFilter
+	end
+	if primarySlot and primarySlot ~= "" and build.itemsTab and build.itemsTab.slots and build.itemsTab.slots[primarySlot] then
+		return activeSlotKey(primarySlot, weaponSet)
+	end
+	local f = tostring(slotFilter or itemType or "")
+	if f == "Ring" then return "Ring 1"
+	elseif f == "Flask" then return "Flask 1"
+	elseif f == "Charm" then return "Charm 1"
+	elseif OFFHAND_ONLY_TYPES[f] or f == "Off-Hand" or OFFHAND_ONLY_TYPES[itemType or ""] then
+		return activeSlotKey("Weapon 2", weaponSet)
+	elseif (data.weaponTypeInfo and (data.weaponTypeInfo[f] or data.weaponTypeInfo[itemType or ""])) or f == "Sceptre" or itemType == "Sceptre" or f == "1H Weapon" or f == "2H Weapon" then
+		return activeSlotKey("Weapon 1", weaponSet)
+	elseif build.itemsTab and build.itemsTab.slots and build.itemsTab.slots[f] then
+		return f
+	end
+	return activeSlotKey("Weapon 1", weaponSet)
 end
 
 local function findGemDataByNameOrId(gemName, gemId)
@@ -1452,12 +1912,90 @@ local function makeTradeBaseText(slotName)
 	return fallbacks[slotName] or "Gold Ring"
 end
 
+-- When an imported character or build defaults to a 0-DPS buff/utility skill or mismatched weapon set,
+-- automatically pick the highest-DPS active damaging skill group without touching builds that already have >0 DPS.
+local function autoSelectBestMainSkill()
+	local out = build.calcsTab and build.calcsTab.mainOutput or {}
+	local curDps = num(out.CombinedDPS) > 0 and num(out.CombinedDPS) or num(out.TotalDPS)
+	local groups = (build.skillsTab and build.skillsTab.socketGroupList) or {}
+	if curDps > 0 or #groups <= 1 then
+		return
+	end
+	if not (build.calcsTab and build.calcsTab.calcs and build.calcsTab.calcs.buildOutput) then
+		return
+	end
+
+	local prevMain = num(build.mainSocketGroup or 1)
+	local prevCalcsSkill = build.calcsTab.input and build.calcsTab.input.skill_number or prevMain
+	local prevWs = (build.itemsTab and build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
+	local wsCount = getWeaponSetCount()
+
+	local bestGi = prevMain
+	local bestWs = prevWs
+	local bestDps = 0
+
+	local function evalCurrentSet(ws)
+		if build.itemsTab and build.itemsTab.activeItemSet then
+			build.itemsTab.activeItemSet.weaponSet = ws
+		end
+		for gi, grp in ipairs(groups) do
+			if grp.enabled ~= false then
+				build.mainSocketGroup = gi
+				if build.calcsTab.input then
+					build.calcsTab.input.skill_number = gi
+				end
+				local okRun, env = pcall(function() return build.calcsTab.calcs.buildOutput(build, "MAIN") end)
+				local pOut = (okRun and env and env.player and env.player.output) or nil
+				if pOut then
+					local d = num(pOut.CombinedDPS) > 0 and num(pOut.CombinedDPS) or num(pOut.TotalDPS)
+					if d > bestDps then
+						bestDps = d
+						bestGi = gi
+						bestWs = ws
+					end
+				end
+			end
+		end
+	end
+
+	-- Pass 1: evaluate all enabled groups on current weapon set
+	evalCurrentSet(prevWs)
+	-- Pass 2: if still 0 DPS across all groups, also probe alternate weapon sets (1..wsCount)
+	if bestDps <= 0 then
+		for ws = 1, wsCount do
+			if ws ~= prevWs then
+				evalCurrentSet(ws)
+			end
+		end
+	end
+
+	if bestDps > 0 then
+		build.mainSocketGroup = bestGi
+		if build.calcsTab.input then
+			build.calcsTab.input.skill_number = bestGi
+		end
+		if build.itemsTab and build.itemsTab.activeItemSet then
+			build.itemsTab.activeItemSet.weaponSet = bestWs
+		end
+		runRecalc()
+	else
+		build.mainSocketGroup = prevMain
+		if build.calcsTab.input then
+			build.calcsTab.input.skill_number = prevCalcsSkill
+		end
+		if build.itemsTab and build.itemsTab.activeItemSet then
+			build.itemsTab.activeItemSet.weaponSet = prevWs
+		end
+		runRecalc()
+	end
+end
+
 -- Command dispatcher
 local function dispatch(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "1.1.0",
+			version = "1.2.0",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -1466,14 +2004,16 @@ local function dispatch(cmd, params)
 		return extractTreeStatic()
 	elseif cmd == "new_blank_build" then
 		local cid = math.floor(tonumber(params.classId) or 0)
-		local bname = tostring(params.name or "New Build")
-		local blankXml = string.format(
-			'<PathOfBuilding2><Build level="1" targetVersion="0_1" className="" ascendClassName="None" mainSocketGroup="1"/><Tree activeSpec="1"><Spec title="Default" treeVersion="%s" classId="%d" ascendClassId="0" nodes=""/></Tree><Skills activeSkillSet="1"><SkillSet id="1"/></Skills><Items activeItemSet="1"><ItemSet id="1"/></Items><Config activeConfigSet="1"><ConfigSet id="1" title="Default"/></Config></PathOfBuilding2>',
-			tostring(latestTreeVersion or "1_0"),
-			cid
-		)
-		loadBuildFromXML(blankXml, bname)
-		if build.spec and build.spec.SelectClass then
+		local bname = tostring(params.name or "Current Build")
+		if GlobalCache and GlobalCache.cachedData and wipeGlobalCache then
+			wipeGlobalCache()
+		end
+		if __mainObject__ and __mainObject__.main and __mainObject__.main.popups then
+			__mainObject__.main.popups = {}
+		end
+		__mainObject__.main:SetMode("BUILD", false, bname)
+		runCallback("OnFrame")
+		if build.spec and build.spec.SelectClass and cid ~= num(build.spec.curClassId) then
 			pcall(function() build.spec:SelectClass(cid) end)
 		end
 		runRecalc()
@@ -1589,6 +2129,7 @@ local function dispatch(cmd, params)
 		end
 		loadBuildFromXML(xml, params.name or "Imported Build")
 		runRecalc()
+		autoSelectBestMainSkill()
 		return extractSnapshot()
 	elseif cmd == "load_json" then
 		local rawJson = params.json
@@ -1618,6 +2159,7 @@ local function dispatch(cmd, params)
 				end
 			end
 			runRecalc()
+			autoSelectBestMainSkill()
 			return extractSnapshot()
 		end
 
@@ -1662,6 +2204,7 @@ local function dispatch(cmd, params)
 		build.itemsTab:PopulateSlots()
 		build.configTab:BuildModList()
 		runRecalc()
+		autoSelectBestMainSkill()
 		return extractSnapshot()
 	elseif cmd == "get_snapshot" then
 		return extractSnapshot()
@@ -1775,8 +2318,9 @@ local function dispatch(cmd, params)
 		runRecalc()
 		return extractSnapshot()
 	elseif cmd == "set_weapon_set" then
-		local setNum = tonumber(params.set) or 1
-		if setNum < 1 or setNum > 2 then setNum = 1 end
+		local maxWs = getWeaponSetCount()
+		local setNum = math.floor(tonumber(params.set) or 1)
+		if setNum < 1 or setNum > maxWs then setNum = 1 end
 		build.itemsTab.activeItemSet.weaponSet = setNum
 		build.itemsTab:AddUndoState()
 		runRecalc()
@@ -1933,9 +2477,22 @@ local function dispatch(cmd, params)
 			end
 		elseif op == "set_group_weapon_set" then
 			local gi = math.floor(tonumber(params.groupIndex) or 0)
-			if groups[gi] then
+			local grp = groups[gi]
+			if grp then
 				local ws = math.floor(tonumber(params.weaponSet) or 0)
-				groups[gi].weaponSet = (ws == 1 or ws == 2) and ws or nil
+				if ws == 1 then
+					grp.set1, grp.set2, grp.set3 = true, false, false
+					grp.weaponSet = 1
+				elseif ws == 2 then
+					grp.set1, grp.set2, grp.set3 = false, true, false
+					grp.weaponSet = 2
+				elseif ws == 3 then
+					grp.set1, grp.set2, grp.set3 = false, false, true
+					grp.weaponSet = 3
+				else
+					grp.set1, grp.set2, grp.set3 = true, true, true
+					grp.weaponSet = nil
+				end
 				build.skillsTab:AddUndoState()
 			end
 		elseif op == "toggle_gem" then
@@ -1952,7 +2509,10 @@ local function dispatch(cmd, params)
 			local grp = groups[gi]
 			if grp and grp.gemList[mi] then
 				if params.level ~= nil then
-					grp.gemList[mi].level = math.max(1, math.min(20, math.floor(tonumber(params.level) or 1)))
+					local gm = grp.gemList[mi]
+					local ge = gm.grantedEffect or (gm.gemData and gm.gemData.grantedEffect)
+					local maxL = (ge and ge.levels and #ge.levels) or 30
+					gm.level = math.max(1, math.min(maxL, math.floor(tonumber(params.level) or 1)))
 				end
 				if params.quality ~= nil then
 					grp.gemList[mi].quality = math.max(0, math.min(23, math.floor(tonumber(params.quality) or 0)))
@@ -2018,13 +2578,17 @@ local function dispatch(cmd, params)
 			build.skillsTab:ProcessSocketGroup(grp)
 			build.skillsTab:AddUndoState()
 		elseif op == "bulk_gem_level_quality" then
-			local targetLvl = params.level and math.max(1, math.min(20, math.floor(tonumber(params.level) or 20))) or nil
+			local targetLvl = params.level and math.max(1, math.min(30, math.floor(tonumber(params.level) or 20))) or nil
 			local targetQual = params.quality and math.max(0, math.min(23, math.floor(tonumber(params.quality) or 20))) or nil
 			local onlyGroup = params.groupIndex and math.floor(tonumber(params.groupIndex) or 0) or nil
 			for gi, grp in ipairs(groups) do
 				if not onlyGroup or onlyGroup == gi then
 					for _, gm in ipairs(grp.gemList or {}) do
-						if targetLvl then gm.level = targetLvl end
+						if targetLvl then
+							local ge = gm.grantedEffect or (gm.gemData and gm.gemData.grantedEffect)
+							local maxL = (ge and ge.levels and #ge.levels) or 20
+							gm.level = math.min(maxL, targetLvl)
+						end
 						if targetQual then gm.quality = targetQual end
 					end
 					build.skillsTab:ProcessSocketGroup(grp)
@@ -2242,7 +2806,7 @@ local function dispatch(cmd, params)
 									local pSlot = ""
 									pcall(function() pSlot = parsed:GetPrimarySlot() or "" end)
 									if slotFilter == "" or slotFilter == "Any" or matchesSlotType(parsed.base.type or "", slotFilter) then
-										local targetSlot = (slotFilter ~= "" and slotFilter ~= "Any") and slotFilter or activeSlotKey(pSlot ~= "" and pSlot or "Ring 1", weaponSet)
+										local targetSlot = resolveTargetSlotForFilter(slotFilter, parsed.base.type or "", pSlot, weaponSet)
 										matches[#matches + 1] = {
 											item = parsed,
 											raw = table.concat(builtLines, "\n"),
@@ -2370,11 +2934,20 @@ local function dispatch(cmd, params)
 		table.sort(prefixes, function(a, b) return a.preview < b.preview end)
 		table.sort(suffixes, function(a, b) return a.preview < b.preview end)
 
-		local runeSlotKey = SLOT_TO_RUNE_TYPE[slotName] or "armour"
+		local weaponSet = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
+		local sampleType = trimmedBases[1] and trimmedBases[1].type or ""
+		local resolvedCrafterSlot = resolveTargetSlotForFilter(slotName, sampleType, "", weaponSet)
+		local runeSlotKey = SLOT_TO_RUNE_TYPE[slotName] or SLOT_TO_RUNE_TYPE[resolvedCrafterSlot] or "armour"
+		if SHIELD_TYPES[slotName] or SHIELD_TYPES[sampleType] then
+			runeSlotKey = "shield"
+		end
 		local runes = {}
 		for rName, rData in pairs(data.itemMods and data.itemMods.Runes or {}) do
 			if type(rData) == "table" then
-				local sub = rData[runeSlotKey] or (runeSlotKey == "body armour" and rData["armour"]) or nil
+				local sub = rData[runeSlotKey]
+					or (runeSlotKey == "shield" and rData["armour"])
+					or (runeSlotKey == "body armour" and rData["armour"])
+					or nil
 				if type(sub) == "table" and sub[1] then
 					runes[#runes + 1] = {
 						name = stripColorCodes(rName),
@@ -2449,6 +3022,7 @@ local function dispatch(cmd, params)
 
 		return {
 			slotName = slotName,
+			resolvedSlot = resolvedCrafterSlot,
 			bases = trimmedBases,
 			prefixes = prefixes,
 			suffixes = suffixes,
@@ -2465,11 +3039,7 @@ local function dispatch(cmd, params)
 		end
 		local summary = itemSummary(item)
 		local weaponSet = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
-		local slotName = params.slotName
-		if not slotName or slotName == "" then
-			slotName = summary.resolvedSlot ~= "" and summary.resolvedSlot or "Ring 1"
-			slotName = activeSlotKey(slotName, weaponSet)
-		end
+		local slotName = resolveTargetSlotForFilter(params.slotName, item.base and item.base.type or "", summary.resolvedSlot, weaponSet)
 		if action == "bench" then
 			build.itemsTab:AddItem(item, true)
 			build.itemsTab:AddUndoState()
@@ -2774,42 +3344,72 @@ local function dispatch(cmd, params)
 		end
 	elseif cmd == "tree_action" then
 		local op = params.op
+		local maxAllocMode = getWeaponSetCount()
 		if op == "set_alloc_mode" then
-			local am = math.max(0, math.min(2, math.floor(tonumber(params.allocMode) or 0)))
+			local am = math.max(0, math.min(maxAllocMode, math.floor(tonumber(params.allocMode) or 0)))
 			build.spec.allocMode = am
 			build.spec:BuildAllDependsAndPaths()
 			runRecalc()
 			return extractSnapshot()
 		elseif op == "power_report" then
 			local stat = tostring(params.stat or "CombinedDPS")
-			local maxDepth = math.max(1, math.min(6, math.floor(tonumber(params.maxDepth) or 4)))
+			local maxDepth = math.max(1, math.min(8, math.floor(tonumber(params.maxDepth) or 6)))
 			local limit = math.max(5, math.min(40, math.floor(tonumber(params.limit) or 15)))
-			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
-			baseOut = baseOut or build.calcsTab.mainOutput or {}
 			local function pickStat(out)
 				if stat == "TotalEHP" then return num(out.TotalEHP)
 				elseif stat == "Life" then return num(out.Life)
 				else return num(out.CombinedDPS > 0 and out.CombinedDPS or out.TotalDPS) end
 			end
+			if stat == "CombinedDPS" and pickStat(build.calcsTab and build.calcsTab.mainOutput or {}) <= 0 then
+				autoSelectBestMainSkill()
+			end
+			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+			baseOut = baseOut or build.calcsTab.mainOutput or {}
 			local baseVal = pickStat(baseOut)
 			local ascName = build.spec.curAscendClass and build.spec.curAscendClass.name or ""
+			local usedPassives, ascUsed = build.spec:CountAllocNodes()
+			local ascMax = num(build.maxAscendancyPoints or 8)
+			if ascMax <= 0 then ascMax = 8 end
+			local curAllocMode = num(build.spec.allocMode)
 			local candidates = {}
 			for nid, n in pairs(build.spec.nodes or {}) do
 				if type(nid) == "number" and not n.alloc and n.path and #n.path >= 1 and #n.path <= maxDepth then
-					if (n.type == "Notable" or n.type == "Keystone") and ((not n.ascendancyName) or n.ascendancyName == "" or n.ascendancyName == ascName) then
+					local visible = true
+					if n.variantRequirement and build.spec.IsNodeVariantVisible and not build.spec:IsNodeVariantVisible(n) then
+						visible = false
+					elseif type(n.unlockConstraint) == "table" and type(n.unlockConstraint.nodes) == "table" then
+						for _, reqId in ipairs(n.unlockConstraint.nodes) do
+							if not (build.spec.allocNodes and build.spec.allocNodes[reqId]) then
+								visible = false
+								break
+							end
+						end
+					end
+					if n.isOnlyWeaponSet and curAllocMode == 0 then
+						visible = false
+					end
+					local isAsc = (n.ascendancyName ~= nil and n.ascendancyName ~= "")
+					if isAsc and (n.ascendancyName ~= ascName or (num(ascUsed) + #n.path) > ascMax) then
+						visible = false
+					end
+					if visible and (n.type == "Notable" or n.type == "Keystone") then
 						candidates[#candidates + 1] = n
 					end
 				end
 			end
-			-- Cap evaluations at 120 closest notables so heatmap stays sub-second
+			-- Cap evaluations at 160 closest notables so heatmap stays sub-second while covering wider clusters
 			table.sort(candidates, function(a, b) return #a.path < #b.path end)
 			local results = {}
 			local maxPerPt = 0
-			local maxEval = math.min(#candidates, 120)
+			local maxEval = math.min(#candidates, 160)
 			for i = 1, maxEval do
 				local n = candidates[i]
 				local add = {}
-				for _, pn in ipairs(n.path) do add[pn] = true end
+				local pathIds = {}
+				for _, pn in ipairs(n.path) do
+					add[pn] = true
+					pathIds[#pathIds + 1] = pn.id
+				end
 				local okRun, newOut = pcall(calcFunc, { addNodes = add })
 				if okRun and newOut then
 					local newVal = pickStat(newOut)
@@ -2820,10 +3420,12 @@ local function dispatch(cmd, params)
 					if perPt > maxPerPt then maxPerPt = perPt end
 					if diff > 0.01 then
 						results[#results + 1] = {
+							rank = 0,
 							nodeId = n.id,
 							name = stripColorCodes(n.dn or n.name or ""),
 							type = n.type or "Notable",
 							points = pts,
+							pathIds = pathIds,
 							diff = diff,
 							pct = pct,
 							perPointPct = perPt,
@@ -2837,16 +3439,27 @@ local function dispatch(cmd, params)
 			local top = {}
 			local scores = {}
 			for i, r in ipairs(results) do
+				r.rank = i
 				local norm = maxPerPt > 0 and math.min(1, r.perPointPct / maxPerPt) or 0
 				scores[tostring(r.nodeId)] = math.floor(norm * 1000 + 0.5) / 1000
 				if i <= limit then
 					top[#top + 1] = r
 				end
 			end
+			local emptyReason = ""
+			if #top == 0 then
+				if stat == "CombinedDPS" and baseVal <= 0 then
+					emptyReason = "Your active Main Skill currently deals 0 DPS. Pick a damaging skill in the top Main Skill selector (or add an active attack/spell gem) to rank DPS passives."
+				else
+					emptyReason = string.format("No notables within %d passive points increase this stat. Try widening the reach to 8 pts or allocating toward a cluster first.", maxDepth)
+				end
+			end
 			return {
 				stat = stat,
 				maxDepth = maxDepth,
 				evaluated = maxEval,
+				baseValue = baseVal,
+				emptyReason = emptyReason,
 				top = top,
 				scores = scores,
 			}
@@ -2890,7 +3503,7 @@ local function dispatch(cmd, params)
 		elseif op == "toggle" then
 			local prevMode = build.spec.allocMode
 			if params.allocMode ~= nil then
-				build.spec.allocMode = math.max(0, math.min(2, math.floor(tonumber(params.allocMode) or 0)))
+				build.spec.allocMode = math.max(0, math.min(maxAllocMode, math.floor(tonumber(params.allocMode) or 0)))
 			end
 			if node.alloc then
 				build.spec:DeallocNode(node)
@@ -2911,7 +3524,7 @@ local function dispatch(cmd, params)
 			build.spec.attributeIndex = idx
 			local prevMode = build.spec.allocMode
 			if params.allocMode ~= nil then
-				build.spec.allocMode = math.max(0, math.min(2, math.floor(tonumber(params.allocMode) or 0)))
+				build.spec.allocMode = math.max(0, math.min(maxAllocMode, math.floor(tonumber(params.allocMode) or 0)))
 			end
 			if not node.alloc then
 				build.spec:AllocNode(node)
@@ -2943,6 +3556,9 @@ local function dispatch(cmd, params)
 			error("Unknown tree_action op: " .. tostring(op))
 		end
 	elseif cmd == "export_xml" then
+		if not build.calcsTab or not build.calcsTab.mainOutput or build.buildFlag then
+			runRecalc()
+		end
 		local xml = build:SaveDB("code")
 		if not xml or xml == "" then error("SaveDB returned empty XML") end
 		return { xml = xml }

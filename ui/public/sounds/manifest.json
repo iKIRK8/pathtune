@@ -1,0 +1,5 @@
+{
+  "pack": "webaudio-default",
+  "description": "Drop custom .wav/.mp3/.ogg files (e.g. from Whisper Flow Sound Maker) into ui/public/sounds/ and map node_alloc, node_refund, gem_socket, item_equip, verdict_up, verdict_down in cues below.",
+  "cues": {}
+}

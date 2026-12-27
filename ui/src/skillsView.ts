@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { playGemSocket } from "./sound";
 import type { BuildSnapshot, RankedGemsResponse, SkillGroup } from "./types";
 
 export interface SkillsViewCtx {
@@ -36,27 +37,95 @@ const uiState: {
   minionOptions: {},
 };
 
-const GEAR_SLOTS = [
-  "",
-  "Weapon 1",
-  "Weapon 2",
-  "Weapon 1 Swap",
-  "Weapon 2 Swap",
-  "Helmet",
-  "Body Armour",
-  "Gloves",
-  "Boots",
-  "Amulet",
-  "Ring 1",
-  "Ring 2",
-  "Belt",
-];
+function getGearSlots(wsCount: number): string[] {
+  const slots = [
+    "",
+    "Weapon 1",
+    "Weapon 2",
+    "Weapon 1 Swap",
+    "Weapon 2 Swap",
+  ];
+  if (wsCount >= 3) {
+    slots.push("Weapon 1 Set 3", "Weapon 2 Set 3");
+  }
+  slots.push("Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt");
+  return slots;
+}
+
+function renderInlineGemPicker(ctx: SkillsViewCtx): string {
+  const { esc, fmtSignedPct, deltaClass } = ctx;
+  const p = uiState.picker;
+  if (!p) return "";
+  return `
+    <div class="card picker-drawer inline-gem-picker" id="gem-picker-panel">
+      <div class="panel-header-row" style="margin-bottom:8px;">
+        <div>
+          <strong>${p.replaceGemIndex ? `Replace Gem #${p.replaceGemIndex}` : p.mode === "support" ? "Add DPS-Ranked Support Gem" : "Add Active Skill Gem"}</strong>
+          <span class="muted"> &middot; Group #${p.groupIndex}${p.result ? ` (${p.result.totalCompatible} compatible)` : ""}</span>
+        </div>
+        <button type="button" id="btn-picker-close" class="btn btn-xs">Close</button>
+      </div>
+      <div class="btn-row" style="margin-bottom:8px;">
+        <input id="gem-picker-search" type="search" value="${esc(p.search)}" placeholder="Search PoE 2 gems..." class="field-input field-xs" style="flex:1;min-width:180px;" />
+        <button type="button" id="btn-picker-run" class="btn btn-xs btn-primary">Filter &amp; Rank</button>
+        <button type="button" id="btn-picker-mode" class="btn btn-xs">${p.mode === "support" ? "Switch to Active" : "Switch to Supports"}</button>
+      </div>
+      ${
+        p.loading
+          ? `<p class="muted small-label" style="margin:4px 0;">Calculating exact PoB 2 DPS impact for compatible gems…</p>`
+          : p.error
+            ? `<p class="warn-strip">${esc(p.error)}</p>`
+            : !p.result || p.result.gems.length === 0
+              ? `<p class="muted small-label" style="margin:4px 0;">No matching gems found.</p>`
+              : `
+              <div class="table-wrap" style="max-height:260px;overflow:auto;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>Gem</th>
+                      <th class="num">DPS &Delta;</th>
+                      <th class="num">eHP &Delta;</th>
+                      <th class="num">Spirit &Delta;</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${p.result.gems
+                      .map(
+                        (g) => `
+                      <tr>
+                        <td class="tabular muted">${g.rank}</td>
+                        <td>
+                          <strong>${esc(g.name)}</strong>
+                          ${g.alreadyIn === "same_group" ? `<span class="badge badge-warn">In group</span>` : g.alreadyIn === "other_group" ? `<span class="badge badge-warn">Already in build</span>` : ""}
+                        </td>
+                        <td class="num tabular ${deltaClass(g.dpsPct)}">${p.mode === "support" ? `${fmtSignedPct(g.dpsPct)}` : "—"}</td>
+                        <td class="num tabular ${deltaClass(g.ehpDiff)}">${p.mode === "support" ? `${Math.round(g.ehpDiff)}` : "—"}</td>
+                        <td class="num tabular ${g.spiritDelta < 0 ? "text-neg" : ""}">${g.spiritDelta !== 0 ? Math.round(g.spiritDelta) : "0"}</td>
+                        <td>
+                          <button type="button" class="btn btn-xs btn-primary btn-pick-gem" data-gem-name="${esc(g.name)}" data-gem-id="${esc(g.gemId)}">
+                            ${p.replaceGemIndex ? "Replace" : "Add"}
+                          </button>
+                        </td>
+                      </tr>
+                    `
+                      )
+                      .join("")}
+                  </tbody>
+                </table>
+              </div>
+            `
+      }
+    </div>
+  `;
+}
 
 export function renderSkillsView(ctx: SkillsViewCtx): string {
-  const { snapshot: s, esc, fmtInt, fmtSignedPct, deltaClass } = ctx;
+  const { snapshot: s, esc, fmtInt } = ctx;
   const fullDps = s.skills.fullDPS ?? 0;
   const fullCount = s.skills.fullDPSGroupCount ?? 0;
-  const p = uiState.picker;
+  const advisories = s.skills.advisories || [];
 
   return `
     <section class="panel-header-row">
@@ -64,6 +133,7 @@ export function renderSkillsView(ctx: SkillsViewCtx): string {
         <h2>Skills &amp; Spirit Manager</h2>
         <p class="muted">
           Spirit Free: <strong class="tabular">${fmtInt(s.vitals.SpiritUnreserved)}</strong> / ${fmtInt(s.vitals.Spirit)}
+          &middot; Mana Cost: <strong class="tabular">${fmtInt(s.vitals.ManaCost || 0)}</strong> (${(s.vitals.ManaPerSecondCost || 0).toFixed(1)}/s vs ${(s.vitals.ManaRegenRecovery || 0).toFixed(1)}/s regen)
           ${fullCount > 0 ? ` &middot; Combo Full DPS (${fullCount} skills): <strong class="tabular text-pos">${fmtInt(fullDps)}</strong>` : ""}
         </p>
       </div>
@@ -73,6 +143,40 @@ export function renderSkillsView(ctx: SkillsViewCtx): string {
         <button type="button" id="btn-sk-toggle-paste" class="btn btn-sm">+ Paste Group</button>
       </div>
     </section>
+
+    ${
+      advisories.length > 0
+        ? `
+      <div class="card gem-advisor-banner" style="margin-bottom:12px;">
+        <div class="panel-header-row" style="margin-bottom:4px;">
+          <strong>Gem Level-Up &amp; Mana Safety Advisor (${advisories.length} under-leveled gem${advisories.length === 1 ? "" : "s"} for Lv ${s.meta.level})</strong>
+          <span class="small-label muted">Checks attribute requirements &amp; mana sustain via PoB 2</span>
+        </div>
+        <div class="stack-gap" style="gap:6px;">
+          ${advisories
+            .slice(0, 4)
+            .map(
+              (adv) => `
+            <div class="gem-advisor-row">
+              <div>
+                <strong>${esc(adv.gemName)}</strong> <span class="muted">(Lv ${adv.currentLevel} &rarr; Lv ${adv.charMaxLevel})</span>
+                ${adv.dpsGainPct > 0.05 ? `<span class="badge badge-ok">+${adv.dpsGainPct.toFixed(1)}% DPS</span>` : ""}
+                ${adv.manaWarning ? `<span class="badge badge-caution">${esc(adv.manaWarning)}</span>` : ""}
+                ${adv.attrBlocker ? `<span class="badge badge-warn">${esc(adv.attrBlocker)}</span>` : ""}
+              </div>
+              ${
+                adv.safeMaxLevel > adv.currentLevel
+                  ? `<button type="button" class="btn btn-xs btn-primary btn-sk-level-safe" data-group="${adv.groupIndex}" data-gem="${adv.gemIndex}" data-target-lvl="${adv.safeMaxLevel}">Level to Lv ${adv.safeMaxLevel}</button>`
+                  : `<span class="small-label text-caution">Blocked by attributes</span>`
+              }
+            </div>`
+            )
+            .join("")}
+        </div>
+      </div>
+    `
+        : ""
+    }
 
     ${
       uiState.showNewGroup
@@ -102,87 +206,27 @@ export function renderSkillsView(ctx: SkillsViewCtx): string {
         : ""
     }
 
-    ${
-      p
-        ? `
-      <div class="card picker-drawer" id="gem-picker-panel" style="margin-bottom:14px;">
-        <div class="panel-header-row" style="margin-bottom:8px;">
-          <div>
-            <strong>${p.replaceGemIndex ? "Replace Gem" : p.mode === "support" ? "Add DPS-Ranked Support Gem" : "Add Active Skill Gem"}</strong>
-            <span class="muted"> &middot; Group #${p.groupIndex}${p.result ? ` (${p.result.totalCompatible} compatible)` : ""}</span>
-          </div>
-          <button type="button" id="btn-picker-close" class="btn btn-sm">Close</button>
-        </div>
-        <div class="btn-row" style="margin-bottom:8px;">
-          <input id="gem-picker-search" type="search" value="${esc(p.search)}" placeholder="Search PoE 2 gems..." class="field-input" style="flex:1;min-width:180px;" />
-          <button type="button" id="btn-picker-run" class="btn btn-sm btn-primary">Filter &amp; Rank</button>
-          <button type="button" id="btn-picker-mode" class="btn btn-sm">${p.mode === "support" ? "Switch to Active" : "Switch to Supports"}</button>
-        </div>
-        ${
-          p.loading
-            ? `<p class="muted">Calculating exact PoB 2 DPS impact for compatible gems…</p>`
-            : p.error
-              ? `<p class="warn-strip">${esc(p.error)}</p>`
-              : !p.result || p.result.gems.length === 0
-                ? `<p class="muted">No matching gems found.</p>`
-                : `
-                <div class="table-wrap" style="max-height:300px;overflow:auto;">
-                  <table class="data-table">
-                    <thead>
-                      <tr>
-                        <th>#</th>
-                        <th>Gem</th>
-                        <th class="num">DPS &Delta;</th>
-                        <th class="num">eHP &Delta;</th>
-                        <th class="num">Spirit &Delta;</th>
-                        <th>Action</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      ${p.result.gems
-                        .map(
-                          (g) => `
-                        <tr>
-                          <td class="tabular muted">${g.rank}</td>
-                          <td>
-                            <strong>${esc(g.name)}</strong>
-                            ${g.alreadyIn === "same_group" ? `<span class="badge badge-warn">In group</span>` : g.alreadyIn === "other_group" ? `<span class="badge badge-warn">Already in build</span>` : ""}
-                          </td>
-                          <td class="num tabular ${deltaClass(g.dpsPct)}">${p.mode === "support" ? `${fmtSignedPct(g.dpsPct)}` : "—"}</td>
-                          <td class="num tabular ${deltaClass(g.ehpDiff)}">${p.mode === "support" ? `${Math.round(g.ehpDiff)}` : "—"}</td>
-                          <td class="num tabular ${g.spiritDelta < 0 ? "text-neg" : ""}">${g.spiritDelta !== 0 ? Math.round(g.spiritDelta) : "0"}</td>
-                          <td>
-                            <button type="button" class="btn btn-xs btn-primary btn-pick-gem" data-gem-name="${esc(g.name)}" data-gem-id="${esc(g.gemId)}">
-                              ${p.replaceGemIndex ? "Replace" : "Add"}
-                            </button>
-                          </td>
-                        </tr>
-                      `
-                        )
-                        .join("")}
-                    </tbody>
-                  </table>
-                </div>
-              `
-        }
-      </div>
-    `
-        : ""
-    }
-
     <div class="stack-gap">
-      ${s.skills.groups.map((grp) => renderGroupCard(grp, s.skills.mainSocketGroup, s.skills.groups.length, ctx)).join("")}
+      ${
+        s.skills.groups.length === 0
+          ? `<div class="card"><p class="muted" style="margin:0">No skill groups yet. Click <strong>+ New Skill Group</strong> above or import a build to manage active and support gems.</p></div>`
+          : s.skills.groups.map((grp) => renderGroupCard(grp, s.skills.mainSocketGroup, s.skills.groups.length, ctx)).join("")
+      }
     </div>
   `;
 }
 
 function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, ctx: SkillsViewCtx): string {
-  const { esc } = ctx;
+  const { snapshot: s, esc } = ctx;
   const isMain = grp.index === mainIdx;
   const activeContexts = grp.activeContext || [];
   const primaryCtx = activeContexts[0];
   const isRenaming = uiState.renamingGroup === grp.index;
   const isConfirmDel = uiState.pendingDeleteGroup === grp.index;
+  const wsCount = s.meta.weaponSetCount ?? 2;
+  const gearSlots = getGearSlots(wsCount);
+  const p = uiState.picker;
+  const showAddPickerHere = Boolean(p && p.groupIndex === grp.index && !p.replaceGemIndex);
 
   return `
     <article class="card skill-group-card ${isMain ? "is-main" : ""}" data-group-index="${grp.index}">
@@ -201,7 +245,7 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
             </form>
           `
               : `
-            <strong>${esc(grp.label || grp.gems.find((g) => !g.isSupport)?.name || `Skill Group #${grp.index}`)}</strong>
+            <strong>${esc(grp.displayName || grp.label || grp.gems.find((g) => !g.isSupport)?.name || `Skill Group #${grp.index}`)}</strong>
           `
           }
           ${isMain ? `<span class="badge badge-accent">Main</span>` : `<button type="button" class="btn btn-xs btn-sk-set-main" data-group="${grp.index}">Set Main</button>`}
@@ -213,8 +257,14 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
             <span class="small-label muted">Count</span>
             <input type="number" min="1" max="50" value="${grp.groupCount || 1}" class="field-num sk-group-count" data-group="${grp.index}" />
           </label>
+          <select class="field-select field-xs sk-group-wset" data-group="${grp.index}" aria-label="Skill Weapon Set">
+            <option value="0" ${(grp.weaponSet ?? 0) === 0 ? "selected" : ""}>All Weapon Sets</option>
+            <option value="1" ${grp.weaponSet === 1 ? "selected" : ""}>Weapon Set I</option>
+            <option value="2" ${grp.weaponSet === 2 ? "selected" : ""}>Weapon Set II</option>
+            ${wsCount >= 3 ? `<option value="3" ${grp.weaponSet === 3 ? "selected" : ""}>Weapon Set III</option>` : ""}
+          </select>
           <select class="field-select field-xs sk-group-slot" data-group="${grp.index}" aria-label="Bound gear slot">
-            ${GEAR_SLOTS.map((sl) => `<option value="${esc(sl)}" ${grp.slot === sl ? "selected" : ""}>${sl || "Unbound"}</option>`).join("")}
+            ${gearSlots.map((sl) => `<option value="${esc(sl)}" ${grp.slot === sl ? "selected" : ""}>${sl || "Unbound"}</option>`).join("")}
           </select>
         </div>
         <div class="btn-row">
@@ -276,6 +326,8 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
           : ""
       }
 
+      ${showAddPickerHere ? `<div style="margin-bottom:10px;">${renderInlineGemPicker(ctx)}</div>` : ""}
+
       <div class="table-wrap">
         <table class="data-table">
           <thead>
@@ -286,7 +338,7 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
               <th class="num">Level</th>
               <th class="num">Quality</th>
               <th class="num">Spirit</th>
-              <th style="width:120px;">Actions</th>
+              <th style="width:130px;">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -294,22 +346,41 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
               grp.gems.length === 0
                 ? `<tr><td colspan="7" class="muted">No gems yet — click "+ Active" or "+ Support" above.</td></tr>`
                 : grp.gems
-                    .map(
-                      (gm) => `
+                    .map((gm) => {
+                      const adv = gm.advisory;
+                      const showReplaceHere = Boolean(p && p.groupIndex === grp.index && p.replaceGemIndex === gm.index);
+                      return `
                   <tr>
                     <td><input type="checkbox" class="sk-toggle-gem" data-group="${grp.index}" data-gem="${gm.index}" ${gm.enabled ? "checked" : ""} /></td>
-                    <td><strong>${esc(gm.name)}</strong></td>
+                    <td>
+                      <strong>${esc(gm.name)}</strong>
+                      ${
+                        adv
+                          ? `<div class="gem-inline-advisory">
+                              <span class="small-label ${adv.attrBlocker ? "text-neg" : adv.manaWarning ? "text-caution" : "text-pos"}">
+                                Up to Lv ${adv.charMaxLevel}${adv.dpsGainPct > 0.05 ? ` (+${adv.dpsGainPct.toFixed(1)}% DPS)` : ""}${adv.manaWarning ? ` · ${esc(adv.manaWarning)}` : ""}${adv.attrBlocker ? ` · ${esc(adv.attrBlocker)}` : ""}
+                              </span>
+                              ${
+                                adv.safeMaxLevel > adv.currentLevel
+                                  ? `<button type="button" class="btn btn-xs btn-sk-level-safe" data-group="${grp.index}" data-gem="${gm.index}" data-target-lvl="${adv.safeMaxLevel}">Lv ${adv.safeMaxLevel}</button>`
+                                  : ""
+                              }
+                            </div>`
+                          : ""
+                      }
+                    </td>
                     <td><span class="badge ${gm.isSupport ? "badge-muted" : "badge-accent"}">${gm.isSupport ? "Support" : "Active"}</span></td>
-                    <td class="num"><input type="number" min="1" max="20" value="${gm.level}" class="field-num sk-gem-lvl" data-group="${grp.index}" data-gem="${gm.index}" /></td>
+                    <td class="num"><input type="number" min="1" max="30" value="${gm.level}" class="field-num sk-gem-lvl" data-group="${grp.index}" data-gem="${gm.index}" /></td>
                     <td class="num"><input type="number" min="0" max="23" value="${gm.quality}" class="field-num sk-gem-qual" data-group="${grp.index}" data-gem="${gm.index}" /></td>
                     <td class="num tabular">${gm.spiritCost > 0 ? gm.spiritCost : "—"}</td>
                     <td>
-                      <button type="button" class="btn btn-xs btn-sk-replace-gem" data-group="${grp.index}" data-gem="${gm.index}" data-mode="${gm.isSupport ? "support" : "active"}">Replace</button>
+                      <button type="button" class="btn btn-xs ${showReplaceHere ? "btn-primary" : ""} btn-sk-replace-gem" data-group="${grp.index}" data-gem="${gm.index}" data-mode="${gm.isSupport ? "support" : "active"}">${showReplaceHere ? "Replacing…" : "Replace"}</button>
                       <button type="button" class="btn btn-xs btn-sk-rm-gem" data-group="${grp.index}" data-gem="${gm.index}" aria-label="Remove gem">&times;</button>
                     </td>
                   </tr>
-                `
-                    )
+                  ${showReplaceHere ? `<tr class="inline-picker-row"><td colspan="7" style="padding:8px 0;">${renderInlineGemPicker(ctx)}</td></tr>` : ""}
+                `;
+                    })
                     .join("")
             }
           </tbody>
@@ -408,6 +479,14 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
       safeAction({ op: "set_group_count", groupIndex: Number(el.dataset.group), groupCount: Number(el.value) || 1 })
     );
   });
+  document.querySelectorAll<HTMLSelectElement>(".sk-group-wset").forEach((el) => {
+    el.addEventListener("change", () =>
+      safeAction(
+        { op: "set_group_weapon_set", groupIndex: Number(el.dataset.group), weaponSet: Number(el.value) },
+        "Updated skill weapon set"
+      )
+    );
+  });
   document.querySelectorAll<HTMLSelectElement>(".sk-group-slot").forEach((el) => {
     el.addEventListener("change", () =>
       safeAction({ op: "set_group_slot", groupIndex: Number(el.dataset.group), slot: el.value })
@@ -464,9 +543,20 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
     );
   });
   document.querySelectorAll<HTMLInputElement>(".sk-gem-lvl").forEach((el) => {
-    el.addEventListener("change", () =>
-      safeAction({ op: "set_gem_stats", groupIndex: Number(el.dataset.group), gemIndex: Number(el.dataset.gem), level: Number(el.value) || 1 })
-    );
+    el.addEventListener("change", () => {
+      playGemSocket();
+      void safeAction({ op: "set_gem_stats", groupIndex: Number(el.dataset.group), gemIndex: Number(el.dataset.gem), level: Number(el.value) || 1 });
+    });
+  });
+  document.querySelectorAll<HTMLButtonElement>(".btn-sk-level-safe").forEach((el) => {
+    el.addEventListener("click", () => {
+      const targetLvl = Number(el.dataset.targetLvl) || 1;
+      playGemSocket();
+      void safeAction(
+        { op: "set_gem_stats", groupIndex: Number(el.dataset.group), gemIndex: Number(el.dataset.gem), level: targetLvl },
+        `Leveled gem to Lv ${targetLvl}`
+      );
+    });
   });
   document.querySelectorAll<HTMLInputElement>(".sk-gem-qual").forEach((el) => {
     el.addEventListener("change", () =>
@@ -510,6 +600,16 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
 
   // Gem picker open/filter/pick
   const openPicker = (groupIndex: number, mode: "support" | "active", replaceGemIndex: number | null = null) => {
+    if (
+      uiState.picker &&
+      uiState.picker.groupIndex === groupIndex &&
+      uiState.picker.replaceGemIndex === replaceGemIndex &&
+      uiState.picker.mode === mode
+    ) {
+      uiState.picker = null;
+      ctx.rerender();
+      return;
+    }
     uiState.picker = { groupIndex, mode, replaceGemIndex, search: "", loading: true, result: null, error: "" };
     void runGemPicker(ctx);
   };
@@ -552,6 +652,7 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
       const gemName = el.dataset.gemName || "";
       const gemId = el.dataset.gemId || "";
       uiState.picker = null;
+      playGemSocket();
       if (p.replaceGemIndex) {
         await safeAction(
           { op: "replace_gem", groupIndex: p.groupIndex, gemIndex: p.replaceGemIndex, gemName, gemId },

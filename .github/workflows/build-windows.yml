@@ -116,12 +116,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v1.1.0-beta)
+      - name: Publish GitHub Release (v1.2.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.1.0-beta"
+          $tag = "v1.2.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -131,17 +131,19 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Authentic In-Game PoE 2 Tree + 1-Click Character Import)**"
+              "**PathTune $tag - Windows Installer (Live Playtest Polish: Center Ascendancy Wheel, Weapon Set III, Live Heatmap, Gem & Mana Advisor, Tactile Audio)**"
               ""
-              "What's new in ``v1.1.0-beta``:"
-              "- **Authentic In-Game PoE 2 Passive Tree Artwork** — Decodes all 745 PoE 2 passive/keystone/bonus/jewel icons and all 309 BC7 ornate metallic node frames (``PSSkillFrame``, ``NotableFrame``, ``KeystoneFrame``, ``JewelFrame``, Ascendancy frames), ``BGTree`` + rotated ``BGTreeActive`` center wheel, all 39 painted Class & Ascendancy wheel medallions, and all 436 engraved cluster watermarks on PoE 2's dark obsidian tree backdrop (with a 1-click ``Canvas: PoE Dark / Paper`` toggle)."
-              "- **Effortless Build & Character Import** — Prominent **Import My Build** and **Connect PoE 2 Account** buttons right in the top header & sidebar, 1-click **Sign in with Path of Exile** (official OAuth 2.1 PKCE on ``localhost:49082`` with live PoE 2 character picker — zero Client ID or cookies needed!), 1-click **Paste from Clipboard**, **Choose ``.xml`` or ``.build`` File…** picker, and automatic classic PoB 2 Builds folder detection."
-              "- **Full PoB 2 Parity Workbench** — DPS-ranked Gem Picker, 500+ PoE 2 Unique DB, 3-step Visual Rare Crafter, Side-by-Side Build Compare + Green/Red Tree Diff, click-any-stat ``Calcs`` breakdowns + SVG mitigation curves, weighted ``pathofexile.com/trade2`` upgrade finder, 1-click ``pobb.in`` sharing, Soft Paper Light default theme, and **0.0000% PoB 2 Math Parity**."
+              "What's new in ``v1.2.0-beta``:"
+              "- **In-Game Center Ascendancy Wheel + Choice Notables** — Docks your selected Ascendancy directly inside the ``(0, 0)`` center passive wheel like in-game PoE 2 (with a ``Wheel: Center / Outer`` toggle), fixes ``2x`` PoB half-extent artwork scaling, hides unselected ``variantRequirement`` / ``unlockConstraint`` duplicates, and supports clicking multiple-choice Ascendancy notables (e.g. Duelist Master at Arms ``Lessons in War``, ``Formative Years``, ``Defensive Styles``)."
+              "- **Duelist Master at Arms Weapon Set III & 2H Off-Hand Detection** — Full ``Set I | Set II | Set III`` support across Gear, Skills, and Passive Tree split-allocation (``#b36ef2`` violet Set III paths), plus automatic Two-Handed main-hand detection so ``Weapon 2`` displays ``(2H: <Weapon>)`` instead of falsely alerting as empty."
+              "- **Auto Main-Skill DPS Fix + Always-Visible Top Main Skill Selector** — Automatically selects your highest-DPS active damaging skill on character import so imported builds never start on a ``0 DPS`` utility/unarmed slot, paired with a top-header **Main Skill** dropdown."
+              "- **Live Upgrade Heatmap Pills & 1-Click Notable Allocation** — Prominent **Best DPS / Best Survival (eHP) / Best Life** pills (``<=6 pts`` / ``<=8 pts``), glowing dashed path trails, top-of-frame beacons, floating ``#1 Name +X.X%`` callouts, 1-click ``+ Alloc`` buttons, and automatic live recalculation as you allocate nodes."
+              "- **Smart Gem Level-Up & Mana / Attribute Advisor, Inline Gem Picker & Tactile Audio** — Detects under-leveled gems for your character level while checking attribute requirements and mana sustain; opens the gem ``Replace`` picker inline beneath the exact gem row with zero scroll jump; includes exact PoE 2 1H / 2H / Off-Hand weapon filters, live **PoE 2 Connected** + **Re-sync** header pill, sticky split-screen/mobile navigation down to ``520x480``, and subtle WebAudio tactile cues (with 1-click ``Sound: On / Muted`` and drop-in ``/sounds/manifest.json`` custom sound-pack support)."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_1.1.0_x64-setup.exe`` below."
-              "2. Run the installer (it cleanly upgrades any earlier PathTune install; if Windows SmartScreen shows *Windows protected your PC*, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (`v1.1` badge in top-left)."
+              "1. Download ``PathTune_1.2.0_x64-setup.exe`` below."
+              "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
+              "3. Launch **PathTune** (``v1.2`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

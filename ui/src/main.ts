@@ -4,6 +4,15 @@ import { bindCompareView, renderCompareView } from "./compareView";
 import { bindGearCrafterView, renderGearCrafterView } from "./gearCrafter";
 import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog } from "./notesParty";
 import { bindSkillsView, renderSkillsView } from "./skillsView";
+import {
+  isSoundEnabled,
+  playGemSocket,
+  playItemEquip,
+  playNodeAlloc,
+  playNodeRefund,
+  playVerdict,
+  toggleSound,
+} from "./sound";
 import { TreeCanvasController } from "./treeCanvas";
 import type {
   AskResponse,
@@ -43,7 +52,6 @@ const state: {
   tab: TabId;
   snapshot: BuildSnapshot | null;
   golden: GoldenBuildMeta[];
-  activeGoldenId: string;
   health: HealthStatus | null;
   lastLatencyLabel: string;
   selectedSlot: string;
@@ -57,6 +65,8 @@ const state: {
   treeStatic: TreeStaticPayload | null;
   treeAllocMode: number;
   treeHeatmapStat: "off" | "CombinedDPS" | "TotalEHP" | "Life";
+  treeHeatmapDepth: 6 | 8;
+  treeHeatmapLoading: boolean;
   treePowerReport: TreePowerReport | null;
   treeCompareDiff: { onlyInMine: number[]; onlyInRef: number[] } | null;
   treePickerNode: TreeNode | null;
@@ -106,7 +116,6 @@ const state: {
   tab: "overview",
   snapshot: null,
   golden: [],
-  activeGoldenId: "invoker_monk",
   health: null,
   lastLatencyLabel: "live",
   selectedSlot: "Weapon 1",
@@ -120,6 +129,8 @@ const state: {
   treeStatic: null,
   treeAllocMode: 0,
   treeHeatmapStat: "off",
+  treeHeatmapDepth: 6,
+  treeHeatmapLoading: false,
   treePowerReport: null,
   treeCompareDiff: null,
   treePickerNode: null,
@@ -170,6 +181,7 @@ const state: {
 let toastTimer: number | undefined;
 let hoverTimer: number | undefined;
 let oauthPollTimer: number | undefined;
+let lastRenderedTab: TabId = "overview";
 
 async function ensureTreeStatic(version?: string): Promise<void> {
   if (state.treeStatic && (!version || state.treeStatic.treeVersion === version)) return;
@@ -180,11 +192,34 @@ async function ensureTreeStatic(version?: string): Promise<void> {
   }
 }
 
+async function refreshActiveHeatmap(fitCamera = false): Promise<void> {
+  if (state.treeHeatmapStat === "off") return;
+  const targetStat = state.treeHeatmapStat;
+  state.treeHeatmapLoading = true;
+  render();
+  try {
+    const res = await api.treePowerReport(targetStat, state.treeHeatmapDepth, 15);
+    if (state.treeHeatmapStat !== targetStat) return;
+    state.treePowerReport = res.data;
+    state.lastLatencyLabel = renderLatency(res);
+    state.treeHeatmapLoading = false;
+    render();
+    if (fitCamera && (res.data.top?.length || 0) > 0) {
+      state.treeController?.fitHeatmap();
+    }
+  } catch (err) {
+    state.treeHeatmapLoading = false;
+    showToast(`Heatmap failed: ${(err as Error).message}`);
+    render();
+  }
+}
+
 async function resetBuildViewState(snap: BuildSnapshot, savedPath: string | null = null): Promise<void> {
   state.snapshot = snap;
   state.activeSavedPath = savedPath;
   state.treePowerReport = null;
   state.treeHeatmapStat = "off";
+  state.treeHeatmapLoading = false;
   state.treeCompareDiff = null;
   state.treePickerNode = null;
   state.treeCamera = null;
@@ -282,7 +317,7 @@ function toggleTheme(): void {
     // ignore storage failures
   }
   const btn = document.getElementById("theme-toggle");
-  if (btn) btn.textContent = next === "dark" ? "Light Theme" : "Dark Theme";
+  if (btn) btn.textContent = next === "dark" ? "Light" : "Dark";
   state.treeController?.draw();
 }
 
@@ -332,12 +367,23 @@ function warningCount(): number {
   if (s.vitals.FireResist < 75) n++;
   if (s.vitals.ColdResist < 75) n++;
   if (s.vitals.LightningResist < 75) n++;
+  if ((s.skills.advisories?.length || 0) > 0) n++;
   return n;
+}
+
+function weaponSetRoman(ws: number): string {
+  if (ws === 3) return "III";
+  if (ws === 2) return "II";
+  return "I";
 }
 
 function render(): void {
   const app = document.getElementById("app");
   if (!app) return;
+
+  const preserveScroll = lastRenderedTab === state.tab;
+  const prevScrollY = preserveScroll ? window.scrollY : 0;
+  lastRenderedTab = state.tab;
 
   if (state.treeController) {
     state.treeCamera = state.treeController.getCamera();
@@ -347,6 +393,7 @@ function render(): void {
 
   const s = state.snapshot;
   const theme = getCurrentTheme();
+  const soundOn = isSoundEnabled();
   const wCount = warningCount();
 
   if (!s) {
@@ -359,9 +406,19 @@ function render(): void {
   }
 
   const v = s.vitals;
+  const wsCount = s.meta.weaponSetCount ?? 2;
   const dps = v.CombinedDPS > 0 ? v.CombinedDPS : v.TotalDPS;
   const resShortfalls =
     (v.FireResist < 75 ? 1 : 0) + (v.ColdResist < 75 ? 1 : 0) + (v.LightningResist < 75 ? 1 : 0);
+  const mainGroup = s.skills.groups.find((g) => g.index === s.skills.mainSocketGroup) || s.skills.groups[0];
+  const mainSkillLabel =
+    mainGroup?.displayName ||
+    mainGroup?.label ||
+    mainGroup?.gems.find((g) => !g.isSupport)?.name ||
+    (mainGroup ? `Skill #${mainGroup.index}` : "Unarmed");
+
+  const oauthAuthed = Boolean(state.oauthSession?.authenticated);
+  const oauthLastChar = state.oauthSession?.lastCharacter || "";
 
   const chipQueries = [
     "Why is my resist low?",
@@ -380,36 +437,13 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.1.0-beta">v1.1</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.2.0-beta">v1.2</span>
         </div>
-        <button type="button" id="theme-toggle" class="btn btn-sm">${theme === "dark" ? "Light Theme" : "Dark Theme"}</button>
-      </div>
-
-      <button type="button" id="btn-engine-proof" class="engine-pill" aria-haspopup="dialog">
-        <span class="ok-label">PoB 2 · 0.00% Verified</span>
-        <span class="lat-label tabular">${esc(state.lastLatencyLabel)}</span>
-      </button>
-
-      <div class="rail-section">
-        <button type="button" id="btn-import-export" class="btn btn-primary" style="width:100%">Import My Build</button>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
-          <button type="button" id="btn-my-builds" class="btn btn-sm">My Builds${state.library?.builds.length ? ` (${state.library.builds.length})` : ""}</button>
-          <button type="button" id="btn-rail-share" class="btn btn-sm">Share / Export</button>
+        <div class="rail-top-actions">
+          <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
+          <button type="button" id="theme-toggle" class="btn btn-xs">${theme === "dark" ? "Light" : "Dark"}</button>
+          <button type="button" id="btn-mobile-drawer" class="btn btn-xs mobile-only-btn" aria-expanded="false" aria-controls="rail-collapsible">Actions ▾</button>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">
-          <button type="button" id="btn-save-build" class="btn btn-sm" title="Save to My Builds">Save</button>
-          <button type="button" id="btn-undo" class="btn btn-sm" title="Undo (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>Undo</button>
-          <button type="button" id="btn-redo" class="btn btn-sm" title="Redo (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
-        </div>
-        <label class="rail-label" for="golden-select" style="margin-top:4px">Starter / Reference Builds</label>
-        <select id="golden-select" class="select-control">
-          ${state.golden
-            .map(
-              (g) =>
-                `<option value="${esc(g.id)}" ${g.id === state.activeGoldenId ? "selected" : ""}>${esc(g.name)}</option>`
-            )
-            .join("")}
-        </select>
       </div>
 
       <nav class="rail-nav" aria-label="Primary">
@@ -424,28 +458,54 @@ function render(): void {
         </ul>
       </nav>
 
-      <div class="rail-section">
-        <span class="rail-label">Weapon Set</span>
-        <div class="seg-group" role="group" aria-label="Active Weapon Set">
-          <button type="button" class="seg-btn" data-wset="1" aria-pressed="${s.meta.weaponSet === 1}">Set I</button>
-          <button type="button" class="seg-btn" data-wset="2" aria-pressed="${s.meta.weaponSet === 2}">Set II</button>
+      <div id="rail-collapsible" class="rail-collapsible">
+        <button type="button" id="btn-engine-proof" class="engine-pill" aria-haspopup="dialog">
+          <span class="ok-label">PoB 2 · 0.00% Verified</span>
+          <span class="lat-label tabular">${esc(state.lastLatencyLabel)}</span>
+        </button>
+
+        <div class="rail-section">
+          <div class="current-build-card">
+            <span class="rail-label">Current Build</span>
+            <strong class="current-build-title" title="${esc(s.meta.name)}">${esc(s.meta.name)}</strong>
+            <span class="small-label muted">Lv ${s.meta.level} ${esc(s.meta.ascendClassName !== "None" ? s.meta.ascendClassName : s.meta.className)}${state.activeSavedPath ? " · Saved" : ""}</span>
+          </div>
+          <button type="button" id="btn-import-export" class="btn btn-primary" style="width:100%">Import My Build</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
+            <button type="button" id="btn-my-builds" class="btn btn-sm">My Builds${state.library?.builds.length ? ` (${state.library.builds.length})` : ""}</button>
+            <button type="button" id="btn-rail-share" class="btn btn-sm">Share / Export</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">
+            <button type="button" id="btn-save-build" class="btn btn-sm" title="Save to My Builds">Save</button>
+            <button type="button" id="btn-undo" class="btn btn-sm" title="Undo (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>Undo</button>
+            <button type="button" id="btn-redo" class="btn btn-sm" title="Redo (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
+          </div>
         </div>
-      </div>
 
-      <div class="rail-section">
-        <label class="rail-label" for="boss-select">Boss Preset</label>
-        <select id="boss-select" class="select-control">
-          <option value="None" ${s.config.enemyIsBoss === "None" ? "selected" : ""}>Standard Monster</option>
-          <option value="Boss" ${s.config.enemyIsBoss === "Boss" ? "selected" : ""}>Map Boss</option>
-          <option value="Pinnacle" ${s.config.enemyIsBoss === "Pinnacle" ? "selected" : ""}>Pinnacle Boss</option>
-        </select>
-      </div>
+        <div class="rail-section">
+          <span class="rail-label">Weapon Set${wsCount >= 3 ? " (Master at Arms)" : ""}</span>
+          <div class="seg-group" role="group" aria-label="Active Weapon Set" style="grid-template-columns:repeat(${wsCount}, 1fr)">
+            <button type="button" class="seg-btn" data-wset="1" aria-pressed="${s.meta.weaponSet === 1}">Set I</button>
+            <button type="button" class="seg-btn" data-wset="2" aria-pressed="${s.meta.weaponSet === 2}">Set II</button>
+            ${wsCount >= 3 ? `<button type="button" class="seg-btn" data-wset="3" aria-pressed="${s.meta.weaponSet === 3}">Set III</button>` : ""}
+          </div>
+        </div>
 
-      <div class="rail-footer">
-        <button type="button" id="btn-check-item" class="btn btn-primary">Check Item (Ctrl+V)</button>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
-          <button type="button" id="btn-open-party" class="btn btn-sm">Party${partyActiveCount(state.partyState) > 0 ? ` (${partyActiveCount(state.partyState)})` : ""}</button>
-          <button type="button" id="btn-inspect-math" class="btn btn-sm">Inspect Math</button>
+        <div class="rail-section">
+          <label class="rail-label" for="boss-select">Boss Preset</label>
+          <select id="boss-select" class="select-control">
+            <option value="None" ${s.config.enemyIsBoss === "None" ? "selected" : ""}>Standard Monster</option>
+            <option value="Boss" ${s.config.enemyIsBoss === "Boss" ? "selected" : ""}>Map Boss</option>
+            <option value="Pinnacle" ${s.config.enemyIsBoss === "Pinnacle" ? "selected" : ""}>Pinnacle Boss</option>
+          </select>
+        </div>
+
+        <div class="rail-footer">
+          <button type="button" id="btn-check-item" class="btn btn-primary">Check Item (Ctrl+V)</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
+            <button type="button" id="btn-open-party" class="btn btn-sm">Party${partyActiveCount(state.partyState) > 0 ? ` (${partyActiveCount(state.partyState)})` : ""}</button>
+            <button type="button" id="btn-inspect-math" class="btn btn-sm">Inspect Math</button>
+          </div>
         </div>
       </div>
     </aside>
@@ -478,10 +538,29 @@ function render(): void {
                     })()
                   : `<span>${esc(s.meta.ascendClassName)} (${esc(s.meta.className)})</span>`
               }
-              <span>· Weapon Set ${s.meta.weaponSet === 2 ? "II" : "I"} · ${s.meta.pointsUsed} passives, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
+              <span>· Weapon Set ${weaponSetRoman(s.meta.weaponSet)} · ${s.meta.pointsUsed} passives, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
             </div>
             <div class="loadout-bar">
-              <span class="text-muted" style="font-size:11.5px;font-weight:600">Stage / Loadout:</span>
+              <label for="header-main-skill-select" class="text-muted" style="font-size:11.5px;font-weight:600">Main Skill:</label>
+              ${
+                s.skills.groups.length > 0
+                  ? `<select id="header-main-skill-select" class="char-select" aria-label="Active Main Skill">
+                      ${s.skills.groups
+                        .map((grp) => {
+                          const title =
+                            grp.displayName ||
+                            grp.label ||
+                            grp.gems.find((g) => !g.isSupport)?.name ||
+                            `Skill Group #${grp.index}`;
+                          const wsSuffix =
+                            grp.weaponSet && grp.weaponSet > 0 ? ` [Set ${weaponSetRoman(grp.weaponSet)}]` : "";
+                          return `<option value="${grp.index}" ${grp.index === s.skills.mainSocketGroup ? "selected" : ""}>${esc(title + wsSuffix)}</option>`;
+                        })
+                        .join("")}
+                    </select>`
+                  : `<span class="small-label muted">Unarmed (no skills yet)</span>`
+              }
+              <span class="text-muted" style="font-size:11.5px;font-weight:600;margin-left:6px">Stage:</span>
               ${
                 (s.sets?.loadouts?.length || 0) >= 1
                   ? `<select id="loadout-select" class="char-select" aria-label="Progression Loadout">
@@ -500,14 +579,21 @@ function render(): void {
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
             ${state.loading ? `<span class="badge badge-neutral">Recalculating…</span>` : ""}
-            <button type="button" id="btn-header-connect" class="btn btn-sm">Connect PoE 2 Account</button>
+            <button type="button" id="btn-header-connect" class="btn btn-sm ${oauthAuthed ? "oauth-connected-pill" : ""}">
+              ${oauthAuthed ? `<span class="oauth-dot" aria-hidden="true"></span>${oauthLastChar ? `PoE 2: ${esc(oauthLastChar)}` : "PoE 2 Connected"}` : "Connect PoE 2 Account"}
+            </button>
+            ${
+              oauthAuthed && oauthLastChar
+                ? `<button type="button" id="btn-header-resync" class="btn btn-sm" title="Re-pull ${esc(oauthLastChar)} from pathofexile.com">Re-sync</button>`
+                : ""
+            }
             <button type="button" id="btn-header-import" class="btn btn-sm btn-primary">Import Build</button>
           </div>
         </div>
 
         <div class="ledger" aria-label="Vital build metrics">
           <button type="button" class="ledger-chunk ledger-btn" data-bd-stat="CombinedDPS" title="Click for exact PoB 2 formula & source breakdown">
-            <span class="ledger-label">Offence</span>
+            <span class="ledger-label">Offence · ${esc(mainSkillLabel)}</span>
             <span class="ledger-value tabular" id="vital-dps">${fmtInt(dps)} <span class="ledger-label">DPS</span></span>
             <span class="ledger-sub tabular">Crit ${v.CritChance.toFixed(1)}% · ${v.Speed.toFixed(2)}/s · Hit ${v.HitChance.toFixed(0)}%</span>
           </button>
@@ -585,12 +671,16 @@ function render(): void {
       }
       state.treeController.setSearch(state.treeSearch);
       if (state.treeHeatmapStat !== "off" && state.treePowerReport) {
-        state.treeController.setHeatmap(state.treePowerReport.scores);
+        state.treeController.setHeatmapReport(state.treePowerReport);
       }
       if (state.treeCompareDiff) {
         state.treeController.setCompareDiff(state.treeCompareDiff.onlyInMine, state.treeCompareDiff.onlyInRef);
       }
     }
+  }
+
+  if (preserveScroll && prevScrollY > 0) {
+    window.scrollTo({ top: prevScrollY, behavior: "instant" as ScrollBehavior });
   }
 }
 
@@ -606,6 +696,9 @@ function getSkillsCtx(s: BuildSnapshot) {
       state.calcsOverview = null;
       await refreshHealth();
       render();
+      if (state.treeHeatmapStat !== "off") {
+        void refreshActiveHeatmap(false);
+      }
     },
     showToast,
     rerender: () => render(),
@@ -642,6 +735,9 @@ function getGearCtx(s: BuildSnapshot) {
       state.calcsOverview = null;
       await refreshHealth();
       render();
+      if (state.treeHeatmapStat !== "off") {
+        void refreshActiveHeatmap(false);
+      }
     },
     showToast,
     rerender: () => render(),
@@ -735,20 +831,69 @@ function renderTabBody(s: BuildSnapshot): string {
 
 function renderOverview(s: BuildSnapshot): string {
   const v = s.vitals;
+  const isFreshBlank =
+    s.meta.pointsUsed === 0 &&
+    s.skills.groups.length === 0 &&
+    s.gear.every((g) => g.empty);
   const alerts: string[] = [];
-  if (v.FireResist < 75) alerts.push(`Fire Resistance is ${Math.round(v.FireResist)}% (${75 - Math.round(v.FireResist)}% below the 75% cap).`);
-  if (v.ColdResist < 75) alerts.push(`Cold Resistance is ${Math.round(v.ColdResist)}% (${75 - Math.round(v.ColdResist)}% below the 75% cap).`);
-  if (v.LightningResist < 75) alerts.push(`Lightning Resistance is ${Math.round(v.LightningResist)}% (${75 - Math.round(v.LightningResist)}% below the 75% cap).`);
-  alerts.push(...s.warnings);
+  if (!isFreshBlank) {
+    if (v.FireResist < 75) alerts.push(`Fire Resistance is ${Math.round(v.FireResist)}% (${75 - Math.round(v.FireResist)}% below the 75% cap).`);
+    if (v.ColdResist < 75) alerts.push(`Cold Resistance is ${Math.round(v.ColdResist)}% (${75 - Math.round(v.ColdResist)}% below the 75% cap).`);
+    if (v.LightningResist < 75) alerts.push(`Lightning Resistance is ${Math.round(v.LightningResist)}% (${75 - Math.round(v.LightningResist)}% below the 75% cap).`);
+    alerts.push(...s.warnings);
+  }
+  const advisories = s.skills.advisories || [];
 
   return `
     ${
-      alerts.length > 0
-        ? `<div class="warn-strip" role="alert">
-            <strong>${alerts.length} Active Alert${alerts.length === 1 ? "" : "s"}</strong>
-            <ul>${alerts.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
-          </div>`
-        : `<div class="section-card" style="padding:10px 14px"><span class="text-pos" style="font-weight:600">All elemental resistances capped · Zero PoB 2 warnings</span></div>`
+      isFreshBlank
+        ? `<section class="section-card welcome-card">
+            <h2><span>Ready for Your Path of Exile 2 Character</span></h2>
+            <p class="text-muted" style="margin:0;font-size:13px">Connect your official Path of Exile 2 account to pull your live passive tree, equipped gear, jewels, and skills in one click — or paste a pobb.in / maxroll / PoB 2 share code.</p>
+            <div class="btn-row" style="margin-top:4px">
+              <button type="button" id="btn-welcome-connect" class="btn btn-primary">Connect PoE 2 Account</button>
+              <button type="button" id="btn-welcome-import" class="btn">Import Build Link / Code</button>
+              ${state.library?.builds.length ? `<button type="button" id="btn-welcome-library" class="btn">Open My Builds (${state.library.builds.length})</button>` : ""}
+            </div>
+          </section>`
+        : alerts.length > 0
+          ? `<div class="warn-strip" role="alert">
+              <strong>${alerts.length} Active Alert${alerts.length === 1 ? "" : "s"}</strong>
+              <ul>${alerts.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
+            </div>`
+          : `<div class="section-card" style="padding:10px 14px"><span class="text-pos" style="font-weight:600">All elemental resistances capped · Zero PoB 2 warnings</span></div>`
+    }
+
+    ${
+      advisories.length > 0
+        ? `<section class="section-card gem-advisor-banner">
+            <h2>
+              <span>Gem Level-Up &amp; Mana Safety Advisor (${advisories.length})</span>
+              <span class="badge badge-caution">Lv ${s.meta.level} Character Check</span>
+            </h2>
+            <div class="stack-gap" style="gap:6px">
+              ${advisories
+                .slice(0, 5)
+                .map(
+                  (adv) => `
+                <div class="gem-advisor-row">
+                  <div>
+                    <strong>${esc(adv.gemName)}</strong> <span class="text-muted">(Lv ${adv.currentLevel} &rarr; Lv ${adv.charMaxLevel})</span>
+                    ${adv.dpsGainPct > 0.05 ? `<span class="badge badge-ok">+${adv.dpsGainPct.toFixed(1)}% DPS</span>` : ""}
+                    ${adv.manaWarning ? `<span class="badge badge-caution">${esc(adv.manaWarning)}</span>` : ""}
+                    ${adv.attrBlocker ? `<span class="badge badge-warn">${esc(adv.attrBlocker)}</span>` : ""}
+                  </div>
+                  ${
+                    adv.safeMaxLevel > adv.currentLevel
+                      ? `<button type="button" class="btn btn-xs btn-primary btn-ov-level-gem" data-group="${adv.groupIndex}" data-gem="${adv.gemIndex}" data-target-lvl="${adv.safeMaxLevel}">Level to Lv ${adv.safeMaxLevel}</button>`
+                      : `<span class="small-label text-caution">Attribute gated</span>`
+                  }
+                </div>`
+                )
+                .join("")}
+            </div>
+          </section>`
+        : ""
     }
 
     <div class="grid-2">
@@ -757,7 +902,7 @@ function renderOverview(s: BuildSnapshot): string {
           <span>Weakest Gear Slots</span>
           <span class="badge badge-neutral">PoB 2 removed-slot simulation</span>
         </h2>
-        <p class="text-muted" style="margin:0;font-size:12px">Ranked by how much Combined DPS and eHP drop when each item is removed via unmodified <code>GetMiscCalculator()</code>.</p>
+        <p class="text-muted" style="margin:0;font-size:12px">Ranked by how much Combined DPS and eHP drop when each item is removed via unmodified <code>GetMiscCalculator()</code> (2H-occupied off-hands automatically excluded).</p>
         <table class="data-table">
           <thead>
             <tr>
@@ -797,7 +942,7 @@ function renderOverview(s: BuildSnapshot): string {
           <div class="kv-item"><span class="kv-k">Armour</span><span class="kv-v">${fmtInt(v.Armour)}</span></div>
           <div class="kv-item"><span class="kv-k">Evasion</span><span class="kv-v">${fmtInt(v.Evasion)}</span></div>
           <div class="kv-item"><span class="kv-k">Block Chance</span><span class="kv-v">${v.BlockChance.toFixed(0)}%</span></div>
-          <div class="kv-item"><span class="kv-k">Mana</span><span class="kv-v">${fmtInt(v.Mana)}</span></div>
+          <div class="kv-item"><span class="kv-k">Mana / Cost</span><span class="kv-v">${fmtInt(v.Mana)} / ${fmtInt(v.ManaCost || 0)}</span></div>
           <div class="kv-item"><span class="kv-k">Movement Speed</span><span class="kv-v">${Math.round((v.MovementSpeedMod || 1) * 100)}%</span></div>
         </div>
         <div style="padding-top:8px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-muted)">
@@ -816,38 +961,72 @@ function renderTree(s: BuildSnapshot): string {
   const tp = state.treePreview?.data;
   const totalNodes = state.treeStatic?.nodes.length || 0;
   const allocMode = state.treeAllocMode;
+  const wsCount = s.meta.weaponSetCount ?? 2;
   const picker = state.treePickerNode;
   const report = state.treeHeatmapStat !== "off" ? state.treePowerReport : null;
   const questNodes = s.tree.questNodes || [];
+  const ascCentered = !(typeof localStorage !== "undefined" && localStorage.getItem("pathtune-tree-asc-pos") === "outer");
 
   return `
     <div class="tree-toolbar">
       <div>
         <h2 style="margin:0;font-size:15px">Passive Tree — ${esc(s.meta.ascendClassName)} (${esc(s.meta.className)})</h2>
-        <div class="text-muted" style="font-size:12px">${totalNodes.toLocaleString("en-US")} real PoE 2 nodes · ${s.meta.pointsUsed} allocated · Set I: ${s.tree.weaponSet1Used}/${s.tree.weaponSetMax}, Set II: ${s.tree.weaponSet2Used}/${s.tree.weaponSetMax}</div>
+        <div class="text-muted" style="font-size:12px">
+          ${totalNodes.toLocaleString("en-US")} PoE 2 nodes · ${s.meta.pointsUsed} allocated ·
+          Set I: ${s.tree.weaponSet1Used}/${s.tree.weaponSetMax}, Set II: ${s.tree.weaponSet2Used}/${s.tree.weaponSetMax}${wsCount >= 3 ? `, Set III: ${s.tree.weaponSet3Used ?? 0}/${s.tree.weaponSetMax}` : ""}
+        </div>
       </div>
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
         <div class="seg-group" role="group" aria-label="Passive Allocation Mode" style="display:flex">
           <button type="button" class="seg-btn" data-alloc-mode="0" aria-pressed="${allocMode === 0}">Shared</button>
           <button type="button" class="seg-btn" data-alloc-mode="1" aria-pressed="${allocMode === 1}"><span class="ws1-dot"></span>Set I</button>
           <button type="button" class="seg-btn" data-alloc-mode="2" aria-pressed="${allocMode === 2}"><span class="ws2-dot"></span>Set II</button>
+          ${wsCount >= 3 ? `<button type="button" class="seg-btn" data-alloc-mode="3" aria-pressed="${allocMode === 3}"><span class="ws3-dot"></span>Set III</button>` : ""}
         </div>
-        <select id="tree-heatmap-select" class="char-select" aria-label="Highlight Best Upgrades">
-          <option value="off" ${state.treeHeatmapStat === "off" ? "selected" : ""}>Heatmap: Off</option>
-          <option value="CombinedDPS" ${state.treeHeatmapStat === "CombinedDPS" ? "selected" : ""}>Best DPS Nodes</option>
-          <option value="TotalEHP" ${state.treeHeatmapStat === "TotalEHP" ? "selected" : ""}>Best Survival (eHP)</option>
-          <option value="Life" ${state.treeHeatmapStat === "Life" ? "selected" : ""}>Best Life Nodes</option>
-        </select>
         <label for="tree-search" class="visually-hidden">Search passive nodes</label>
         <input id="tree-search" class="ask-input" style="width:165px;flex:none" type="search" placeholder="Search 5,400+ nodes…" value="${esc(state.treeSearch)}" />
         <button type="button" id="tree-zoom-in" class="btn btn-sm" title="Zoom In">+</button>
         <button type="button" id="tree-zoom-out" class="btn btn-sm" title="Zoom Out">−</button>
         <button type="button" id="tree-fit" class="btn btn-sm" title="Focus My Allocated Path">My Path</button>
         <button type="button" id="tree-fit-all" class="btn btn-sm" title="Show Full PoE 2 Tree">Full Tree</button>
-        ${s.meta.ascendClassName !== "None" ? `<button type="button" id="tree-focus-asc" class="btn btn-sm" title="Focus Ascendancy Wheel">Ascendancy</button>` : ""}
+        ${
+          s.meta.ascendClassName !== "None"
+            ? `<button type="button" id="tree-focus-asc" class="btn btn-sm" title="Focus Ascendancy Wheel">Ascendancy</button>
+               <button type="button" id="tree-toggle-asc-pos" class="btn btn-sm" aria-pressed="${ascCentered}" title="Dock active Ascendancy inside the center wheel like in-game PoE 2">${ascCentered ? "Wheel: Center" : "Wheel: Outer"}</button>`
+            : ""
+        }
         ${questNodes.length > 0 ? `<button type="button" id="tree-toggle-quests" class="btn btn-sm" aria-pressed="${state.showQuestDrawer}">Campaign Bonuses</button>` : ""}
         <button type="button" id="tree-toggle-bg" class="btn btn-sm" title="Toggle PoE 2 Dark Stone vs Soft Paper tree canvas">${(typeof localStorage !== "undefined" && localStorage.getItem("pathtune-tree-bg") === "paper") ? "Canvas: Paper" : "Canvas: PoE Dark"}</button>
       </div>
+    </div>
+
+    <div class="heatmap-bar" role="region" aria-label="Passive Tree Upgrade Heatmap">
+      <div class="btn-row">
+        <span class="heatmap-bar-label">Upgrade Heatmap:</span>
+        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "off" ? "active" : ""}" data-heatmap-stat="off" aria-pressed="${state.treeHeatmapStat === "off"}">Off</button>
+        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "CombinedDPS" ? "active" : ""}" data-heatmap-stat="CombinedDPS" aria-pressed="${state.treeHeatmapStat === "CombinedDPS"}">Best DPS</button>
+        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "TotalEHP" ? "active" : ""}" data-heatmap-stat="TotalEHP" aria-pressed="${state.treeHeatmapStat === "TotalEHP"}">Best Survival (eHP)</button>
+        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "Life" ? "active" : ""}" data-heatmap-stat="Life" aria-pressed="${state.treeHeatmapStat === "Life"}">Best Life</button>
+      </div>
+      ${
+        state.treeHeatmapStat !== "off"
+          ? `<div class="btn-row">
+              <span class="small-label muted">Reach:</span>
+              <button type="button" class="btn btn-xs ${state.treeHeatmapDepth === 6 ? "btn-primary" : ""}" data-heatmap-depth="6">≤6 pts</button>
+              <button type="button" class="btn btn-xs ${state.treeHeatmapDepth === 8 ? "btn-primary" : ""}" data-heatmap-depth="8">≤8 pts</button>
+              <button type="button" id="btn-heatmap-fit" class="btn btn-xs">Frame Upgrades</button>
+              <span class="small-label muted tabular">
+                ${
+                  state.treeHeatmapLoading
+                    ? "Scanning notables…"
+                    : report
+                      ? `${report.top.length} upgrades (${report.evaluated} notables checked)`
+                      : ""
+                }
+              </span>
+            </div>`
+          : `<span class="small-label muted">Click Best DPS, Best Survival, or Best Life to highlight glowing upgrade trails &amp; ranked notables.</span>`
+      }
     </div>
 
     ${
@@ -910,13 +1089,13 @@ function renderTree(s: BuildSnapshot): string {
                        <button type="button" class="btn btn-sm" data-pick-attr="Dexterity">+5 DEX</button>
                        <button type="button" class="btn btn-sm" data-pick-attr="Intelligence">+5 INT</button>
                      </div>`
-                  : picker.isQuestReward && picker.options?.length
-                    ? `<div class="text-muted" style="font-size:11.5px">Choose permanent campaign reward:</div>
-                       <div style="display:flex;flex-direction:column;gap:5px">
+                  : (picker.isQuestReward || picker.isMultipleChoiceVariant) && picker.options?.length
+                    ? `<div class="text-muted" style="font-size:11.5px">${picker.isQuestReward ? "Choose permanent campaign reward:" : "Choose Ascendancy / Mastery effect:"}</div>
+                       <div style="display:flex;flex-direction:column;gap:5px;max-height:260px;overflow-y:auto">
                          ${picker.options
                            .map(
                              (o) =>
-                               `<button type="button" class="btn btn-sm" style="text-align:left;height:auto;padding:5px 8px" data-pick-quest="${o.id}"><strong>${esc(o.name)}</strong>${o.stats[0] ? `<div class="text-muted" style="font-size:11px">${esc(o.stats[0])}</div>` : ""}</button>`
+                               `<button type="button" class="btn btn-sm" style="text-align:left;height:auto;padding:5px 8px" data-pick-quest="${o.id}"><strong>${esc(o.name)}</strong>${o.stats[0] ? `<div class="text-muted" style="font-size:11px">${esc(o.stats.slice(0, 2).join(" · "))}</div>` : ""}</button>`
                            )
                            .join("")}
                        </div>`
@@ -932,22 +1111,31 @@ function renderTree(s: BuildSnapshot): string {
       }
 
       ${
-        report && report.top.length > 0
+        state.treeHeatmapStat !== "off"
           ? `<div class="tree-heatmap-panel" aria-label="Top Passive Tree Upgrades">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
-                <strong>Best Next Notables (${esc(report.stat === "CombinedDPS" ? "DPS" : report.stat === "TotalEHP" ? "eHP" : "Life")})</strong>
-                <span class="text-muted" style="font-size:11px">≤${report.maxDepth} pts</span>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+                <strong>Best Next Notables (${esc(state.treeHeatmapStat === "CombinedDPS" ? "DPS" : state.treeHeatmapStat === "TotalEHP" ? "eHP" : "Life")})</strong>
+                <span class="text-muted" style="font-size:11px">≤${state.treeHeatmapDepth} pts</span>
               </div>
-              ${report.top
-                .slice(0, 10)
-                .map(
-                  (r) => `
-                  <button type="button" class="heatmap-row" data-focus-node="${r.nodeId}">
-                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.name)} <span class="text-muted">(${r.points}pt)</span></span>
-                    <span class="text-pos tabular" style="font-weight:600;white-space:nowrap">+${r.pct.toFixed(1)}%</span>
-                  </button>`
-                )
-                .join("")}
+              ${
+                state.treeHeatmapLoading
+                  ? `<p class="muted small-label" style="margin:4px 0">Calculating exact PoB 2 node upgrades…</p>`
+                  : !report || report.top.length === 0
+                    ? `<p class="muted small-label" style="margin:4px 0">${esc(report?.emptyReason || "No positive notables found within reach. Try ≤8 pts or allocate your starting passive node.")}</p>`
+                    : report.top
+                        .slice(0, 10)
+                        .map(
+                          (r, idx) => `
+                          <div class="heatmap-row-wrap">
+                            <button type="button" class="heatmap-row" data-focus-node="${r.nodeId}">
+                              <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong class="tabular">#${r.rank || idx + 1}</strong> ${esc(r.name)} <span class="text-muted">(${r.points}pt)</span></span>
+                              <span class="text-pos tabular" style="font-weight:600;white-space:nowrap">+${r.pct.toFixed(1)}%</span>
+                            </button>
+                            <button type="button" class="btn btn-xs btn-primary" data-alloc-heatmap="${r.nodeId}" title="Allocate ${esc(r.name)} (+${r.points} pts)">+ Alloc</button>
+                          </div>`
+                        )
+                        .join("")
+              }
             </div>`
           : ""
       }
@@ -1548,6 +1736,7 @@ async function runItemPreview(): Promise<void> {
     const res = await api.previewItem(state.itemCheckText, state.itemCheckSlot || undefined);
     state.itemPreview = res;
     state.lastLatencyLabel = renderLatency(res);
+    playVerdict(res.data.deltas.dpsDiff > 0 || (res.data.deltas.ehpDiff > 0 && res.data.deltas.dpsDiff >= 0));
     await refreshHealth();
     const out = document.getElementById("item-preview-output");
     const equipBtn = document.getElementById("btn-equip-preview-item") as HTMLButtonElement | null;
@@ -1604,20 +1793,28 @@ function handleTreeHover(node: TreeNode | null): void {
 }
 
 async function handleTreeClick(node: TreeNode): Promise<void> {
-  if (node.isAttribute || (node.isQuestReward && node.options && node.options.length > 0)) {
+  if (
+    node.isAttribute ||
+    ((node.isQuestReward || node.isMultipleChoiceVariant) && node.options && node.options.length > 0)
+  ) {
     state.treePickerNode = node;
     render();
     return;
   }
   try {
+    const wasAlloc = node.alloc;
     state.loading = true;
     state.treePickerNode = null;
     state.snapshot = await api.toggleTreeNode(node.id, state.treeAllocMode);
-    state.treePowerReport = null;
     state.loading = false;
+    if (wasAlloc) playNodeRefund();
+    else playNodeAlloc();
     await refreshHealth();
-    showToast(`${node.alloc ? "Refunded" : "Allocated"} ${node.name}`);
+    showToast(`${wasAlloc ? "Refunded" : "Allocated"} ${node.name}`);
     render();
+    if (state.treeHeatmapStat !== "off") {
+      void refreshActiveHeatmap(false);
+    }
   } catch (e) {
     state.loading = false;
     showToast(`Tree update failed: ${(e as Error).message}`);
@@ -1626,6 +1823,25 @@ async function handleTreeClick(node: TreeNode): Promise<void> {
 
 function bindEvents(s: BuildSnapshot): void {
   document.getElementById("theme-toggle")?.addEventListener("click", toggleTheme);
+  document.getElementById("btn-toggle-sound")?.addEventListener("click", () => {
+    const on = toggleSound();
+    const btn = document.getElementById("btn-toggle-sound");
+    if (btn) {
+      btn.textContent = on ? "Sound: On" : "Muted";
+      btn.setAttribute("aria-pressed", String(on));
+    }
+    showToast(on ? "Tactile UI sound enabled" : "UI sound muted");
+  });
+
+  document.getElementById("btn-mobile-drawer")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget as HTMLButtonElement;
+    const panel = document.getElementById("rail-collapsible");
+    if (!panel) return;
+    const expanded = btn.getAttribute("aria-expanded") === "true";
+    btn.setAttribute("aria-expanded", String(!expanded));
+    panel.classList.toggle("is-open", !expanded);
+    btn.textContent = !expanded ? "Actions ▴" : "Actions ▾";
+  });
 
   document.getElementById("btn-engine-proof")?.addEventListener("click", async () => {
     await refreshHealth();
@@ -1655,7 +1871,9 @@ function bindEvents(s: BuildSnapshot): void {
       const res = await api.oauthListCharacters();
       state.oauthCharacters = res.characters || [];
       if (state.oauthCharacters.length > 0 && !state.oauthCharacters.some((c) => c.name === state.oauthSelectedChar)) {
-        state.oauthSelectedChar = state.oauthCharacters[0].name;
+        const preferred = state.oauthSession?.lastCharacter;
+        state.oauthSelectedChar =
+          (preferred && state.oauthCharacters.some((c) => c.name === preferred) ? preferred : state.oauthCharacters[0].name);
       }
     } catch (e) {
       state.oauthErr = (e as Error).message;
@@ -1740,7 +1958,7 @@ function bindEvents(s: BuildSnapshot): void {
       } else {
         snap = await api.loadCode(raw, labelHint || "Imported Share Code");
       }
-      state.activeGoldenId = "";
+      playItemEquip();
       await resetBuildViewState(snap, null);
       (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
       showToast(`Loaded ${snap.meta.name}`);
@@ -1756,6 +1974,29 @@ function bindEvents(s: BuildSnapshot): void {
   document.getElementById("btn-import-export")?.addEventListener("click", () => void openImportDialogInMode("import"));
   document.getElementById("btn-header-import")?.addEventListener("click", () => void openImportDialogInMode("import"));
   document.getElementById("btn-header-connect")?.addEventListener("click", () => void openImportDialogInMode("oauth"));
+  document.getElementById("btn-welcome-connect")?.addEventListener("click", () => void openImportDialogInMode("oauth"));
+  document.getElementById("btn-welcome-import")?.addEventListener("click", () => void openImportDialogInMode("import"));
+  document.getElementById("btn-welcome-library")?.addEventListener("click", async () => {
+    await refreshLibrary();
+    render();
+    openDialog("dlg-library");
+  });
+  document.getElementById("btn-header-resync")?.addEventListener("click", async () => {
+    const lastChar = state.oauthSession?.lastCharacter;
+    if (!lastChar) return;
+    try {
+      showToast(`Re-syncing ${lastChar} from Path of Exile 2…`);
+      const snap = await api.oauthImportCharacter(lastChar);
+      state.oauthSession = await api.oauthStatus().catch(() => state.oauthSession);
+      await refreshLibrary();
+      playItemEquip();
+      await resetBuildViewState(snap, `${lastChar}.xml`);
+      showToast(`Re-synced ${snap.meta.name}`);
+      render();
+    } catch (e) {
+      showToast(`Re-sync failed: ${(e as Error).message}`);
+    }
+  });
   document.getElementById("btn-ie-go-oauth")?.addEventListener("click", () => void openImportDialogInMode("oauth"));
   document.getElementById("btn-rail-share")?.addEventListener("click", () => void openImportDialogInMode("share"));
 
@@ -1862,8 +2103,10 @@ function bindEvents(s: BuildSnapshot): void {
       state.oauthErr = "";
       showToast(`Importing ${sel} from Path of Exile 2…`);
       const snap = await api.oauthImportCharacter(sel);
-      state.activeGoldenId = "";
-      await resetBuildViewState(snap, null);
+      state.oauthSession = await api.oauthStatus().catch(() => state.oauthSession);
+      await refreshLibrary();
+      playItemEquip();
+      await resetBuildViewState(snap, `${sel}.xml`);
       (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
       showToast(`Imported ${snap.meta.name}`);
       render();
@@ -1945,20 +2188,39 @@ function bindEvents(s: BuildSnapshot): void {
     URL.revokeObjectURL(a.href);
   });
 
-  document.getElementById("golden-select")?.addEventListener("change", async (e) => {
-    const id = (e.target as HTMLSelectElement).value;
+  document.getElementById("header-main-skill-select")?.addEventListener("change", async (e) => {
+    const groupIndex = Number((e.target as HTMLSelectElement).value);
+    if (!groupIndex) return;
     try {
-      state.loading = true;
-      state.activeGoldenId = id;
-      const snap = await api.loadGolden(id);
-      await resetBuildViewState(snap, null);
-      state.loading = false;
-      showToast(`Loaded ${snap.meta.name}`);
+      state.snapshot = await api.skillAction({ op: "select_main", groupIndex });
+      state.calcsOverview = null;
+      playGemSocket();
+      await refreshHealth();
       render();
+      if (state.treeHeatmapStat !== "off") {
+        void refreshActiveHeatmap(false);
+      }
     } catch (err) {
-      state.loading = false;
-      showToast(`Load failed: ${(err as Error).message}`);
+      showToast(`Main skill update failed: ${(err as Error).message}`);
     }
+  });
+
+  document.querySelectorAll<HTMLButtonElement>(".btn-ov-level-gem").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const gi = Number(btn.dataset.group);
+      const mi = Number(btn.dataset.gem);
+      const lvl = Number(btn.dataset.targetLvl);
+      try {
+        state.snapshot = await api.skillAction({ op: "set_gem_stats", groupIndex: gi, gemIndex: mi, level: lvl });
+        state.calcsOverview = null;
+        playGemSocket();
+        await refreshHealth();
+        showToast(`Leveled gem to Lv ${lvl}`);
+        render();
+      } catch (err) {
+        showToast((err as Error).message);
+      }
+    });
   });
 
   document.querySelectorAll<HTMLButtonElement>(".nav-btn").forEach((btn) => {
@@ -1991,9 +2253,13 @@ function bindEvents(s: BuildSnapshot): void {
     btn.addEventListener("click", async () => {
       const set = Number(btn.dataset.wset);
       state.snapshot = await api.setWeaponSet(set);
+      playItemEquip();
       await refreshHealth();
-      showToast(`Switched to Weapon Set ${set === 2 ? "II" : "I"}`);
+      showToast(`Switched to Weapon Set ${weaponSetRoman(set)}`);
       render();
+      if (state.treeHeatmapStat !== "off") {
+        void refreshActiveHeatmap(false);
+      }
     });
   });
 
@@ -2002,6 +2268,9 @@ function bindEvents(s: BuildSnapshot): void {
     state.snapshot = await api.setConfig({ enemyIsBoss });
     await refreshHealth();
     render();
+    if (state.treeHeatmapStat !== "off") {
+      void refreshActiveHeatmap(false);
+    }
   });
 
   document.getElementById("ask-form")?.addEventListener("submit", (e) => {
@@ -2047,10 +2316,14 @@ function bindEvents(s: BuildSnapshot): void {
       state.snapshot = await api.equipItem(state.itemCheckText, state.itemPreview.data.slotName);
       const slotName = state.itemPreview.data.slotName;
       state.itemPreview = null;
+      playItemEquip();
       await refreshHealth();
       (document.getElementById("dlg-item-check") as HTMLDialogElement | null)?.close();
       showToast(`Equipped in ${slotName}`);
       render();
+      if (state.treeHeatmapStat !== "off") {
+        void refreshActiveHeatmap(false);
+      }
     } catch (e) {
       showToast(`Equip failed: ${(e as Error).message}`);
     }
@@ -2102,6 +2375,7 @@ function bindEvents(s: BuildSnapshot): void {
     if (!text.trim()) return;
     try {
       state.snapshot = await api.skillAction({ op: "paste_group", text });
+      playGemSocket();
       (document.getElementById("dlg-paste-skill") as HTMLDialogElement | null)?.close();
       showToast("Socket group added");
       render();
@@ -2113,6 +2387,7 @@ function bindEvents(s: BuildSnapshot): void {
   document.querySelectorAll<HTMLButtonElement>("[data-set-main]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       state.snapshot = await api.skillAction({ op: "select_main", groupIndex: Number(btn.dataset.setMain) });
+      playGemSocket();
       render();
     });
   });
@@ -2155,7 +2430,7 @@ function bindEvents(s: BuildSnapshot): void {
     });
   });
 
-  // Tree toolbar & Phase 1 tree interactions
+  // Tree toolbar, Center Ascendancy & Live Upgrade Heatmap
   document.getElementById("tree-search")?.addEventListener("input", (e) => {
     state.treeSearch = (e.target as HTMLInputElement).value;
     state.treeController?.setSearch(state.treeSearch);
@@ -2165,6 +2440,18 @@ function bindEvents(s: BuildSnapshot): void {
   document.getElementById("tree-fit")?.addEventListener("click", () => state.treeController?.fitAllocated());
   document.getElementById("tree-fit-all")?.addEventListener("click", () => state.treeController?.fitWholeTree());
   document.getElementById("tree-focus-asc")?.addEventListener("click", () => state.treeController?.focusAscendancy());
+  document.getElementById("tree-toggle-asc-pos")?.addEventListener("click", () => {
+    if (!state.treeController) return;
+    const next = !state.treeController.getCenterAscendancy();
+    state.treeController.setCenterAscendancy(next);
+    state.treeController.focusAscendancy();
+    const btn = document.getElementById("tree-toggle-asc-pos");
+    if (btn) {
+      btn.textContent = next ? "Wheel: Center" : "Wheel: Outer";
+      btn.setAttribute("aria-pressed", String(next));
+    }
+    showToast(next ? "Ascendancy docked inside center wheel (in-game layout)" : "Ascendancy shown at outer PoB ring");
+  });
   document.getElementById("tree-toggle-quests")?.addEventListener("click", () => {
     state.showQuestDrawer = !state.showQuestDrawer;
     render();
@@ -2191,30 +2478,57 @@ function bindEvents(s: BuildSnapshot): void {
     });
   });
 
-  document.getElementById("tree-heatmap-select")?.addEventListener("change", async (e) => {
-    const val = (e.target as HTMLSelectElement).value as "off" | "CombinedDPS" | "TotalEHP" | "Life";
-    state.treeHeatmapStat = val;
-    if (val === "off") {
-      state.treePowerReport = null;
-      state.treeController?.setHeatmap({});
-      render();
-      return;
-    }
-    try {
-      showToast("Computing best passive upgrades…");
-      const res = await api.treePowerReport(val, 4, 15);
-      state.treePowerReport = res.data;
-      state.lastLatencyLabel = renderLatency(res);
-      render();
-    } catch (err) {
-      showToast(`Heatmap failed: ${(err as Error).message}`);
-    }
+  document.querySelectorAll<HTMLButtonElement>("[data-heatmap-stat]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const val = (btn.dataset.heatmapStat || "off") as "off" | "CombinedDPS" | "TotalEHP" | "Life";
+      state.treeHeatmapStat = val;
+      if (val === "off") {
+        state.treePowerReport = null;
+        state.treeHeatmapLoading = false;
+        state.treeController?.setHeatmapReport(null);
+        render();
+        return;
+      }
+      void refreshActiveHeatmap(true);
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-heatmap-depth]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const d = Number(btn.dataset.heatmapDepth) === 8 ? 8 : 6;
+      state.treeHeatmapDepth = d;
+      void refreshActiveHeatmap(true);
+    });
+  });
+
+  document.getElementById("btn-heatmap-fit")?.addEventListener("click", () => {
+    state.treeController?.fitHeatmap();
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-focus-node]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const nid = Number(btn.dataset.focusNode);
       state.treeController?.focusNode(nid);
+    });
+  });
+
+  document.querySelectorAll<HTMLButtonElement>("[data-alloc-heatmap]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const nid = Number(btn.dataset.allocHeatmap);
+      if (!nid) return;
+      try {
+        state.loading = true;
+        state.snapshot = await api.toggleTreeNode(nid, state.treeAllocMode);
+        state.loading = false;
+        playNodeAlloc();
+        await refreshHealth();
+        showToast("Allocated notable path");
+        render();
+        void refreshActiveHeatmap(false);
+      } catch (err) {
+        state.loading = false;
+        showToast(`Allocation failed: ${(err as Error).message}`);
+      }
     });
   });
 
@@ -2227,8 +2541,12 @@ function bindEvents(s: BuildSnapshot): void {
     try {
       state.snapshot = await api.toggleTreeNode(state.treePickerNode.id, state.treeAllocMode);
       state.treePickerNode = null;
+      playNodeRefund();
       await refreshHealth();
       render();
+      if (state.treeHeatmapStat !== "off") {
+        void refreshActiveHeatmap(false);
+      }
     } catch (err) {
       showToast(`Refund failed: ${(err as Error).message}`);
     }
@@ -2240,9 +2558,13 @@ function bindEvents(s: BuildSnapshot): void {
       try {
         state.snapshot = await api.treeSetAttribute(state.treePickerNode.id, attr, state.treeAllocMode);
         state.treePickerNode = null;
+        playNodeAlloc();
         await refreshHealth();
         showToast(`Set node to +5 ${attr}`);
         render();
+        if (state.treeHeatmapStat !== "off") {
+          void refreshActiveHeatmap(false);
+        }
       } catch (err) {
         showToast(`Attribute update failed: ${(err as Error).message}`);
       }
@@ -2251,15 +2573,20 @@ function bindEvents(s: BuildSnapshot): void {
   document.querySelectorAll<HTMLButtonElement>("[data-pick-quest]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!state.treePickerNode) return;
+      const isQuest = state.treePickerNode.isQuestReward;
       const effId = Number(btn.dataset.pickQuest);
       try {
         state.snapshot = await api.treeSetQuestVariant(state.treePickerNode.id, effId);
         state.treePickerNode = null;
+        playNodeAlloc();
         await refreshHealth();
-        showToast("Updated campaign bonus");
+        showToast(isQuest ? "Updated campaign bonus" : "Selected Ascendancy / Mastery choice");
         render();
+        if (state.treeHeatmapStat !== "off") {
+          void refreshActiveHeatmap(false);
+        }
       } catch (err) {
-        showToast(`Quest bonus failed: ${(err as Error).message}`);
+        showToast(`Selection failed: ${(err as Error).message}`);
       }
     });
   });
@@ -2269,6 +2596,7 @@ function bindEvents(s: BuildSnapshot): void {
       const effId = Number(sel.value);
       try {
         state.snapshot = await api.treeSetQuestVariant(nid, effId);
+        playNodeAlloc();
         await refreshHealth();
         showToast("Campaign bonus updated");
         render();
@@ -2904,20 +3232,22 @@ window.addEventListener("paste", (e) => {
 
 async function bootstrap(): Promise<void> {
   try {
-    const [golden, health, snapshot, treeStatic, library] = await Promise.all([
-      api.listGolden(),
+    const [golden, health, snapshot, treeStatic, library, oauthSession] = await Promise.all([
+      api.listGolden().catch(() => []),
       api.health(),
       api.getSnapshot(),
       api.getTreeStatic(),
       api.libraryList().catch(() => null),
+      api.oauthStatus().catch(() => null),
     ]);
     state.golden = golden;
     state.health = health;
     state.snapshot = snapshot;
     state.treeStatic = treeStatic;
     state.library = library;
-    const matched = golden.find((g) => g.name === snapshot.meta.name);
-    if (matched) state.activeGoldenId = matched.id;
+    state.oauthSession = oauthSession;
+    const savedMatch = library?.builds?.find((b) => b.name === snapshot.meta.name);
+    if (savedMatch) state.activeSavedPath = savedMatch.relPath;
     render();
   } catch (e) {
     state.error = `Could not connect to PathTune engine: ${(e as Error).message}`;

@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { playVerdict } from "./sound";
 import type { BuildSnapshot, CompareReport, GoldenBuildMeta, LibraryState } from "./types";
 
 export interface CompareViewCtx {
@@ -18,11 +19,10 @@ export interface CompareViewCtx {
 }
 
 const cmpState = {
-  source: "golden" as "golden" | "library" | "loadout" | "code" | "url",
+  source: "library" as "library" | "loadout" | "code" | "url",
   loading: false,
   error: "",
   textInput: "",
-  selectedGolden: "deadeye_la",
   selectedLib: "",
   selectedLoadout: "",
 };
@@ -35,7 +35,7 @@ function fmtVal(v: number, fmt: "num" | "pct" | "dec"): string {
 }
 
 export function renderCompareView(ctx: CompareViewCtx): string {
-  const { report, golden, library, snapshot, esc, fmtSignedPct, deltaClass } = ctx;
+  const { report, library, snapshot, esc, fmtSignedPct, deltaClass } = ctx;
   const libBuilds = library?.builds || [];
   const loadouts = snapshot.sets.loadouts || [];
 
@@ -43,35 +43,30 @@ export function renderCompareView(ctx: CompareViewCtx): string {
     <section class="panel-header-row">
       <div>
         <h2>Side-by-Side Build Compare</h2>
-        <p class="muted">Compare your active build against another PoB 2 build, guide URL, saved profile, or stage without altering your current build.</p>
+        <p class="muted">Compare your current build against a saved profile, another stage/loadout, a guide URL, or a PoB 2 share code.</p>
       </div>
       ${report ? `<button type="button" id="btn-cmp-clear" class="btn btn-sm">Clear Comparison</button>` : ""}
     </section>
 
     <article class="card" style="margin-bottom:14px;">
       <div class="trade-controls-row">
-        <select id="cmp-source" class="field-select field-xs">
-          <option value="golden" ${cmpState.source === "golden" ? "selected" : ""}>Golden Sample Build</option>
+        <select id="cmp-source" class="field-select field-xs" aria-label="Comparison Reference Source">
           <option value="library" ${cmpState.source === "library" ? "selected" : ""}>My Builds Library</option>
-          <option value="loadout" ${cmpState.source === "loadout" ? "selected" : ""}>Another Stage / Loadout</option>
           <option value="url" ${cmpState.source === "url" ? "selected" : ""}>Build URL (pobb.in / maxroll / ninja)</option>
           <option value="code" ${cmpState.source === "code" ? "selected" : ""}>PoB 2 Share Code</option>
+          <option value="loadout" ${cmpState.source === "loadout" ? "selected" : ""}>Another Stage / Loadout</option>
         </select>
 
         ${
-          cmpState.source === "golden"
-            ? `<select id="cmp-golden" class="field-select field-xs">
-                ${golden.map((g) => `<option value="${esc(g.id)}" ${cmpState.selectedGolden === g.id ? "selected" : ""}>${esc(g.name)}</option>`).join("")}
+          cmpState.source === "library"
+            ? `<select id="cmp-lib" class="field-select field-xs">
+                ${libBuilds.length === 0 ? `<option value="">(No saved builds — switch to Build URL or Share Code)</option>` : libBuilds.map((b) => `<option value="${esc(b.relPath)}" ${cmpState.selectedLib === b.relPath ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
                </select>`
-            : cmpState.source === "library"
-              ? `<select id="cmp-lib" class="field-select field-xs">
-                  ${libBuilds.length === 0 ? `<option value="">(No saved builds)</option>` : libBuilds.map((b) => `<option value="${esc(b.relPath)}" ${cmpState.selectedLib === b.relPath ? "selected" : ""}>${esc(b.name)}</option>`).join("")}
+            : cmpState.source === "loadout"
+              ? `<select id="cmp-loadout" class="field-select field-xs">
+                  ${loadouts.length === 0 ? `<option value="Default">Default</option>` : loadouts.map((l) => `<option value="${esc(l.name)}" ${cmpState.selectedLoadout === l.name ? "selected" : ""}>${esc(l.name)}</option>`).join("")}
                  </select>`
-              : cmpState.source === "loadout"
-                ? `<select id="cmp-loadout" class="field-select field-xs">
-                    ${loadouts.length === 0 ? `<option value="Default">Default</option>` : loadouts.map((l) => `<option value="${esc(l.name)}" ${cmpState.selectedLoadout === l.name ? "selected" : ""}>${esc(l.name)}</option>`).join("")}
-                   </select>`
-                : `<input id="cmp-text" type="text" class="field-input field-xs" value="${esc(cmpState.textInput)}" placeholder="${cmpState.source === "url" ? "https://pobb.in/..." : "Paste PoB 2 share code..."}" style="flex:1;min-width:220px;" />`
+              : `<input id="cmp-text" type="text" class="field-input field-xs" value="${esc(cmpState.textInput)}" placeholder="${cmpState.source === "url" ? "https://pobb.in/..." : "Paste PoB 2 share code..."}" style="flex:1;min-width:220px;" />`
         }
 
         <button type="button" id="btn-cmp-load" class="btn btn-sm btn-primary" ${cmpState.loading ? "disabled" : ""}>${cmpState.loading ? "Loading…" : "Compare"}</button>
@@ -81,7 +76,7 @@ export function renderCompareView(ctx: CompareViewCtx): string {
 
     ${
       !report
-        ? `<article class="card"><p class="muted">Pick a reference build above and click <strong>Compare</strong> to see plain-English differences, vitals deltas, gear swaps, and a green/red passive tree overlay.</p></article>`
+        ? `<article class="card"><p class="muted">Pick a saved build, stage, or guide link above and click <strong>Compare</strong> to see plain-English differences, vitals deltas, gear swaps, and a green/red passive tree overlay.</p></article>`
         : `
         <article class="card" style="margin-bottom:14px;">
           <div class="panel-header-row" style="margin-bottom:8px;">
@@ -184,9 +179,6 @@ export function bindCompareView(ctx: CompareViewCtx): void {
     cmpState.source = (e.target as HTMLSelectElement).value as any;
     ctx.rerender();
   });
-  document.getElementById("cmp-golden")?.addEventListener("change", (e) => {
-    cmpState.selectedGolden = (e.target as HTMLSelectElement).value;
-  });
   document.getElementById("cmp-lib")?.addEventListener("change", (e) => {
     cmpState.selectedLib = (e.target as HTMLSelectElement).value;
   });
@@ -199,8 +191,7 @@ export function bindCompareView(ctx: CompareViewCtx): void {
 
   document.getElementById("btn-cmp-load")?.addEventListener("click", async () => {
     let val = "";
-    if (cmpState.source === "golden") val = (document.getElementById("cmp-golden") as HTMLSelectElement)?.value || cmpState.selectedGolden;
-    else if (cmpState.source === "library") val = (document.getElementById("cmp-lib") as HTMLSelectElement)?.value || cmpState.selectedLib;
+    if (cmpState.source === "library") val = (document.getElementById("cmp-lib") as HTMLSelectElement)?.value || cmpState.selectedLib;
     else if (cmpState.source === "loadout") val = (document.getElementById("cmp-loadout") as HTMLSelectElement)?.value || cmpState.selectedLoadout || "Default";
     else val = (document.getElementById("cmp-text") as HTMLInputElement)?.value.trim() || cmpState.textInput;
     if (!val) {
@@ -213,6 +204,10 @@ export function bindCompareView(ctx: CompareViewCtx): void {
     ctx.rerender();
     try {
       const rep = await api.compareLoad(cmpState.source, val);
+      const dpsRow = rep.vitalsDiff.find((r) => r.label.toLowerCase().includes("dps"));
+      const ehpRow = rep.vitalsDiff.find((r) => r.label.toLowerCase().includes("ehp"));
+      const mineAhead = (dpsRow ? dpsRow.diff >= 0 : true) && (ehpRow ? ehpRow.diff >= 0 : true);
+      playVerdict(mineAhead);
       ctx.onReport(rep);
       ctx.showToast(`Loaded comparison: ${rep.refMeta.name}`);
     } catch (e) {

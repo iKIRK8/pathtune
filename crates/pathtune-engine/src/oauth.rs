@@ -52,6 +52,8 @@ struct StoredToken {
     access_token: String,
     refresh_token: Option<String>,
     expires_at: u64,
+    #[serde(default)]
+    last_character: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -63,6 +65,7 @@ pub struct OAuthSessionStatus {
     pub error: Option<String>,
     pub client_id: String,
     pub expires_at: Option<u64>,
+    pub last_character: Option<String>,
     pub keychain_backend: &'static str,
 }
 
@@ -290,6 +293,7 @@ impl OAuthManager {
                 g.client_id.clone()
             },
             expires_at: g.token.as_ref().map(|t| t.expires_at),
+            last_character: g.token.as_ref().and_then(|t| t.last_character.clone()),
             keychain_backend: keychain_label(),
         }
     }
@@ -548,7 +552,8 @@ impl OAuthManager {
                 pct_encode(&tok.client_id),
                 pct_encode(refresh),
             );
-            if let Ok(new_tok) = exchange_token_http(&form_body, &tok.client_id) {
+            if let Ok(mut new_tok) = exchange_token_http(&form_body, &tok.client_id) {
+                new_tok.last_character = tok.last_character.clone();
                 Self::save_token_to_disk(&new_tok);
                 let access = new_tok.access_token.clone();
                 let mut g = self.inner.lock().unwrap();
@@ -645,8 +650,24 @@ impl OAuthManager {
             Err(e) => return Err(format!("Failed downloading character '{}': {}", cname, e)),
         };
 
-        resp.into_string()
-            .map_err(|e| format!("Failed reading character JSON: {}", e))
+        let body = resp
+            .into_string()
+            .map_err(|e| format!("Failed reading character JSON: {}", e))?;
+
+        let updated_tok = {
+            let mut g = self.inner.lock().unwrap();
+            if let Some(ref mut tok) = g.token {
+                tok.last_character = Some(cname.to_string());
+                Some(tok.clone())
+            } else {
+                None
+            }
+        };
+        if let Some(tok) = updated_tok {
+            Self::save_token_to_disk(&tok);
+        }
+
+        Ok(body)
     }
 }
 
@@ -696,6 +717,7 @@ fn exchange_token_http(form_body: &str, client_id: &str) -> Result<StoredToken, 
         access_token: parsed.access_token,
         refresh_token: parsed.refresh_token,
         expires_at,
+        last_character: None,
     })
 }
 
