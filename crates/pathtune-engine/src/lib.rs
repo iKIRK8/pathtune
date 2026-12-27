@@ -429,6 +429,46 @@ Implicits: 1
             !similar["weights"].as_array().unwrap().is_empty(),
             "Buy Similar on equipped Weapon 1 must produce matched weights"
         );
+
+        // Empty inactive weapon-set slot (Weapon 1 Swap while Set I is active) must infer weapon base & produce weights
+        let empty_swap_trade = sup
+            .trade_generate_query(serde_json::json!({
+                "slotName": "Weapon 1 Swap",
+                "league": "Conquerors of Wraeclast",
+                "mode": "balanced"
+            }))
+            .expect("trade_generate_query empty Weapon 1 Swap");
+        assert_eq!(empty_swap_trade["category"].as_str(), Some("weapon.warstaff"));
+        assert!(
+            !empty_swap_trade["weights"].as_array().unwrap().is_empty(),
+            "empty Weapon 1 Swap must infer active weapon base and return non-empty weights"
+        );
+
+        // Unique Buy Similar with no maxPrice must NEVER serialize `"filters": []` (JSON array)
+        let sable_raw = "\
+Item Class: Two Hand Swords
+Rarity: Unique
+Sable Edge
+Covetous Blade
+310% increased Physical Damage
++3 to Level of all Melee Skills
++25 to Strength and Dexterity";
+        sup.equip_item(sable_raw, Some("Weapon 1")).expect("equip Sable Edge");
+        let uniq_sim = sup
+            .trade_buy_similar(serde_json::json!({
+                "slotName": "Weapon 1",
+                "league": "Standard"
+            }))
+            .expect("trade_buy_similar Unique Sable Edge");
+        let uniq_q: serde_json::Value =
+            serde_json::from_str(uniq_sim["queryJson"].as_str().unwrap()).expect("unique queryJson");
+        assert_eq!(uniq_q["name"].as_str(), Some("Sable Edge"));
+        assert_eq!(uniq_q["type"].as_str(), Some("Covetous Blade"));
+        assert!(
+            uniq_q.get("filters").map(|f| f.is_object()).unwrap_or(true),
+            "Unique Buy Similar filters must be omitted or an object, never an array: {}",
+            uniq_sim["queryJson"]
+        );
     }
 
     #[test]

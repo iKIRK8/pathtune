@@ -2090,13 +2090,73 @@ local function applyPartyState(state)
 	pt.modFlag = true
 end
 
+local function findFirstBaseOfType(targetType)
+	if not (data and data.itemBases) then return nil end
+	local bestName, bestLvl = nil, -1
+	for bname, binfo in pairs(data.itemBases) do
+		if type(binfo) == "table" and binfo.type == targetType and not binfo.hidden then
+			local reqLvl = (binfo.req and tonumber(binfo.req.level)) or 0
+			if reqLvl > bestLvl then
+				bestLvl = reqLvl
+				bestName = bname
+			end
+		end
+	end
+	return bestName
+end
+
 local function makeTradeBaseText(slotName)
-	local slotCtrl = build.itemsTab.slots[slotName]
+	local slotCtrl = build.itemsTab.slots and build.itemsTab.slots[slotName]
 	local itemId = slotCtrl and slotCtrl.selItemId or 0
 	local cur = itemId > 0 and build.itemsTab.items[itemId] or nil
 	if cur and cur.baseName and cur.baseName ~= "" then
 		return cur.baseName
 	end
+
+	if slotName:find("^Weapon 1") then
+		for _, alt in ipairs({ "Weapon 1", "Weapon 1 Swap", "Weapon 1 Set 3" }) do
+			local sc = build.itemsTab.slots and build.itemsTab.slots[alt]
+			local it = sc and num(sc.selItemId) > 0 and build.itemsTab.items[sc.selItemId] or nil
+			if it and it.baseName and it.baseName ~= "" then
+				return it.baseName
+			end
+		end
+		local gi = math.floor(tonumber(build.mainSocketGroup or 1))
+		local grp = build.skillsTab and build.skillsTab.socketGroupList and build.skillsTab.socketGroupList[gi]
+		local as = grp and findActiveSkillForGroup(grp) or nil
+		local ge = as and as.activeEffect and as.activeEffect.grantedEffect or nil
+		if ge and type(ge.weaponTypes) == "table" then
+			for wType, ok in pairs(ge.weaponTypes) do
+				if ok and wType ~= "None" then
+					local found = findFirstBaseOfType(wType)
+					if found then return found end
+				end
+			end
+		elseif ge and ge.skillTypes and data and data.skillTypes and data.skillTypes.Spell and ge.skillTypes[data.skillTypes.Spell] then
+			local wand = findFirstBaseOfType("Wand") or findFirstBaseOfType("Staff")
+			if wand then return wand end
+		end
+		return findFirstBaseOfType("Two Hand Sword") or findFirstBaseOfType("One Hand Sword") or "Gold Ring"
+	elseif slotName:find("^Weapon 2") then
+		for _, alt in ipairs({ "Weapon 2", "Weapon 2 Swap", "Weapon 2 Set 3" }) do
+			local sc = build.itemsTab.slots and build.itemsTab.slots[alt]
+			local it = sc and num(sc.selItemId) > 0 and build.itemsTab.items[sc.selItemId] or nil
+			if it and it.baseName and it.baseName ~= "" then
+				return it.baseName
+			end
+		end
+		local mainAlt = slotName:gsub("^Weapon 2", "Weapon 1")
+		local msc = (build.itemsTab.slots and build.itemsTab.slots[mainAlt]) or (build.itemsTab.slots and build.itemsTab.slots["Weapon 1"])
+		local mit = msc and num(msc.selItemId) > 0 and build.itemsTab.items[msc.selItemId] or nil
+		local mType = mit and ((mit.base and mit.base.type) or mit.type) or ""
+		if mType == "Bow" then
+			return findFirstBaseOfType("Quiver") or "Gold Ring"
+		elseif mType == "Wand" or mType == "Sceptre" then
+			return findFirstBaseOfType("Focus") or findFirstBaseOfType("Shield") or "Gold Ring"
+		end
+		return findFirstBaseOfType("Shield") or findFirstBaseOfType("Buckler") or "Gold Ring"
+	end
+
 	local fallbacks = {
 		["Helmet"] = "Viper Cap",
 		["Body Armour"] = "Waxed Jacket",
@@ -3546,15 +3606,19 @@ local function dispatch(cmd, params)
 			local queryTable = {
 				status = { option = statusOpt },
 				stats = { { type = "and", filters = {} } },
-				filters = filters,
 			}
 			local matchedRows = {}
 			if isUnique then
-				queryTable.name = stripColorCodes(curItem.title or curItem.name or "")
+				local rawTitle = stripColorCodes(curItem.title or curItem.name or "")
+				if not curItem.title or curItem.title == "" then
+					rawTitle = rawTitle:match("^([^,]+)") or rawTitle
+				end
+				rawTitle = rawTitle:gsub("^Foulborn%s+", ""):gsub("%s+$", "")
+				queryTable.name = rawTitle
 				queryTable.type = stripColorCodes(curItem.baseName or "")
 				matchedRows[#matchedRows + 1] = {
 					id = "unique.name",
-					label = queryTable.name .. " (" .. queryTable.type .. ")",
+					label = queryTable.name .. (queryTable.type ~= "" and (" (" .. queryTable.type .. ")") or ""),
 					weight = 1.0,
 					dpsPct = 0,
 					ehpPct = 0,
@@ -3609,6 +3673,9 @@ local function dispatch(cmd, params)
 					end
 				end
 			end
+			if next(filters) ~= nil then
+				queryTable.filters = filters
+			end
 			local jsonStr, url = encodeTradeQuery(queryTable)
 			return {
 				slotName = slotName,
@@ -3627,23 +3694,40 @@ local function dispatch(cmd, params)
 		liveOut = liveOut or build.calcsTab.mainOutput or {}
 		local resistState = extractResistState(liveOut)
 		local baseItemText = makeTradeBaseText(slotName)
-		local curType = (curItem and curItem.base and curItem.base.type) or (curItem and curItem.type) or ""
+		local rawBlank = "Rarity: RARE\nBaseline\n" .. baseItemText .. "\nImplicits: 0"
+		local okBlank, blankItem = pcall(function() return new("Item"):Item(rawBlank) end)
+		local probeRefItem = curItem or (okBlank and blankItem) or nil
+		local curType = (probeRefItem and probeRefItem.base and probeRefItem.base.type) or (probeRefItem and probeRefItem.type) or ""
+		if not curItem and probeRefItem and okTH and tradeHelpers and tradeHelpers.getTradeCategory then
+			local okCat2, cat2 = pcall(tradeHelpers.getTradeCategory, slotName, probeRefItem)
+			if okCat2 and type(cat2) == "string" and cat2 ~= "" then
+				categoryStr = cat2
+			end
+		end
 		local isOffhandOnly = OFFHAND_ONLY_TYPES[curType] == true
 		local isWeaponSlot = (slotName:find("^Weapon") ~= nil) and not isOffhandOnly
 		local isBoots = (slotName == "Boots")
 
-		local rawBlank = "Rarity: RARE\nBaseline\n" .. baseItemText .. "\nImplicits: 0"
-		local okBlank, blankItem = pcall(function() return new("Item"):Item(rawBlank) end)
+		-- Map inactive weapon-set slots (e.g. Weapon 1 Set 3 while Set I is active) to the active weapon-set hand so probes reflect real active-skill scaling
+		local activeWs = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
+		local evalSlotName = slotName
+		if slotName:find("^Weapon 1") then
+			evalSlotName = activeSlotKey("Weapon 1", activeWs)
+		elseif slotName:find("^Weapon 2") then
+			evalSlotName = activeSlotKey("Weapon 2", activeWs)
+		end
+		local evalSlotCtrl = (build.itemsTab.slots and build.itemsTab.slots[evalSlotName]) or slotCtrl
+
 		local baselineOut = liveOut
-		if slotCtrl and okBlank and blankItem and blankItem.base then
-			local okBO, bo = pcall(calcFunc, { repSlotName = slotName, repItem = blankItem })
+		if evalSlotCtrl and okBlank and blankItem and blankItem.base then
+			local okBO, bo = pcall(calcFunc, { repSlotName = evalSlotName, repItem = blankItem })
 			if okBO and bo then baselineOut = bo end
 		end
 		local baseDps = num(baselineOut.CombinedDPS > 0 and baselineOut.CombinedDPS or baselineOut.TotalDPS)
 		local baseEhp = num(baselineOut.TotalEHP)
 
 		local statsOut = {}
-		if slotCtrl then
+		if evalSlotCtrl then
 			for _, spec in ipairs(TRADE_STAT_SPECS) do
 				local skip = false
 				if spec.resKey and resistState[spec.resKey] and (resistState[spec.resKey].locked or resistState[spec.resKey].ignored) then
@@ -3659,7 +3743,7 @@ local function dispatch(cmd, params)
 					local rawProbe = "Rarity: RARE\nProbe\n" .. baseItemText .. "\nImplicits: 0\n" .. spec.test
 					local okP, probeItem = pcall(function() return new("Item"):Item(rawProbe) end)
 					if okP and probeItem and probeItem.base then
-						local okCalc, outWith = pcall(calcFunc, { repSlotName = slotName, repItem = probeItem })
+						local okCalc, outWith = pcall(calcFunc, { repSlotName = evalSlotName, repItem = probeItem })
 						if okCalc and outWith then
 							local dDps = pctDiff(num(outWith.CombinedDPS > 0 and outWith.CombinedDPS or outWith.TotalDPS), baseDps)
 							local dEhp = pctDiff(num(outWith.TotalEHP), baseEhp)
