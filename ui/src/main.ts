@@ -1,7 +1,7 @@
 import { api } from "./api";
 import { bindCalcsView, loadStatBreakdown, renderBreakdownContent, renderCalcsView } from "./calcsView";
 import { bindCompareView, renderCompareView } from "./compareView";
-import { bindGearCrafterView, prepareCrafterSlot, renderGearCrafterView } from "./gearCrafter";
+import { bindGearCrafterView, openSlotCompare, prepareCrafterSlot, renderGearCrafterView } from "./gearCrafter";
 import { bindGuidesDialogEvents, renderGuidesDialog } from "./guidesModal";
 import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog } from "./notesParty";
 import { bindSkillsView, renderSkillsView } from "./skillsView";
@@ -572,7 +572,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.3.0-beta">v1.3</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.4.0-beta">v1.4</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -1691,6 +1691,7 @@ function renderDialogs(s: BuildSnapshot): string {
       <textarea id="item-raw-input" class="textarea-control" autofocus placeholder="Item Class: Rings&#10;Rarity: Rare&#10;...">${esc(state.itemCheckText)}</textarea>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button type="button" id="btn-run-item-preview" class="btn btn-primary">Preview Impact</button>
+        <button type="button" id="btn-open-side-by-side" class="btn" ${ip ? "" : "disabled"}>Compare Side-by-Side in Gear &rarr;</button>
         <button type="button" id="btn-equip-preview-item" class="btn" ${ip ? "" : "disabled"}>Equip Item</button>
       </div>
       <div id="item-preview-output">
@@ -2891,9 +2892,21 @@ function bindEvents(s: BuildSnapshot): void {
     }
   });
 
+  document.getElementById("btn-open-side-by-side")?.addEventListener("click", () => {
+    if (!state.itemPreview) return;
+    const slotName = state.itemPreview.data.slotName || state.selectedSlot || "Weapon 1";
+    state.selectedSlot = slotName;
+    openSlotCompare(slotName, state.itemCheckText);
+    (document.getElementById("dlg-item-check") as HTMLDialogElement | null)?.close();
+    state.tab = "gear";
+    render();
+  });
+
   document.querySelectorAll<HTMLButtonElement>("[data-inspect-slot]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.selectedSlot = btn.dataset.inspectSlot || "Weapon 1";
+      const slot = btn.dataset.inspectSlot || "Weapon 1";
+      state.selectedSlot = slot;
+      openSlotCompare(slot);
       state.tab = "gear";
       render();
     });
@@ -3925,8 +3938,23 @@ window.addEventListener("paste", (e) => {
   const active = document.activeElement?.tagName;
   if (active === "INPUT" || active === "TEXTAREA" || active === "SELECT") return;
   const text = e.clipboardData?.getData("text/plain") || "";
-  if (text.includes("Item Class:") && text.includes("Rarity:")) {
+  if ((text.includes("Item Class:") && text.includes("Rarity:")) || text.includes("Rarity: ")) {
     e.preventDefault();
+    if (state.tab === "gear" && !document.querySelector("dialog[open]")) {
+      void api
+        .previewItem(text)
+        .then((res) => {
+          const targetSlot = res.data.slotName || state.selectedSlot || "Weapon 1";
+          state.selectedSlot = targetSlot;
+          openSlotCompare(targetSlot, text);
+          render();
+        })
+        .catch(() => {
+          openSlotCompare(state.selectedSlot || "Weapon 1", text);
+          render();
+        });
+      return;
+    }
     state.itemCheckText = text;
     openDialog("dlg-item-check");
     const ta = document.getElementById("item-raw-input") as HTMLTextAreaElement | null;

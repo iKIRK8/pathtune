@@ -470,12 +470,20 @@ end
 local function itemSummary(item)
 	if not item then return nil end
 	local mods = {}
+	local implicitMods = {}
+	local explicitMods = {}
 	for _, listName in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
 		local list = item[listName]
 		if type(list) == "table" then
 			for _, m in ipairs(list) do
 				if m and m.line then
-					mods[#mods + 1] = stripColorCodes(m.line)
+					local clean = stripColorCodes(m.line)
+					mods[#mods + 1] = clean
+					if listName == "explicitModLines" then
+						explicitMods[#explicitMods + 1] = clean
+					else
+						implicitMods[#implicitMods + 1] = clean
+					end
 				end
 			end
 		end
@@ -514,6 +522,38 @@ local function itemSummary(item)
 	elseif primary ~= "" then
 		validSlots = { primary }
 	end
+
+	local reqs = {
+		level = num(item.requirements and item.requirements.level),
+		str = num(item.requirements and item.requirements.str),
+		dex = num(item.requirements and item.requirements.dex),
+		int = num(item.requirements and item.requirements.int),
+	}
+	local armourData = nil
+	if type(item.armourData) == "table" then
+		local ar = num(item.armourData.Armour)
+		local ev = num(item.armourData.Evasion)
+		local es = num(item.armourData.EnergyShield)
+		local blk = num(item.armourData.BlockChance)
+		if ar > 0 or ev > 0 or es > 0 or blk > 0 then
+			armourData = { armour = ar, evasion = ev, es = es, block = blk }
+		end
+	end
+	local weaponData = nil
+	if type(item.weaponData) == "table" and type(item.weaponData[1]) == "table" then
+		local wd = item.weaponData[1]
+		local tdps = num(wd.TotalDPS)
+		if tdps > 0 then
+			weaponData = {
+				totalDPS = tdps,
+				physDPS = num(wd.PhysicalDPS),
+				elemDPS = num(wd.ElementalDPS),
+				aps = num(wd.AttackRate),
+				crit = num(wd.CritChance),
+			}
+		end
+	end
+
 	return {
 		id = item.id,
 		name = stripColorCodes(item.name or item.title or item.baseName or "Item"),
@@ -523,6 +563,15 @@ local function itemSummary(item)
 		type = (item.base and item.base.type) or item.type or "",
 		raw = item.raw or (item.BuildRaw and item:BuildRaw()) or "",
 		mods = mods,
+		implicitMods = implicitMods,
+		explicitMods = explicitMods,
+		quality = num(item.quality),
+		sockets = (type(item.sockets) == "table" and #item.sockets) or 0,
+		usedRunes = (type(item.runeModLines) == "table" and #item.runeModLines) or 0,
+		corrupted = (item.corrupted == true),
+		requirements = reqs,
+		armourData = armourData,
+		weaponData = weaponData,
 		resolvedSlot = primary,
 		validSlots = validSlots,
 	}
@@ -1645,6 +1694,15 @@ local function extractSnapshot()
 			type = summary and summary.type or "",
 			raw = summary and summary.raw or "",
 			mods = summary and summary.mods or {},
+			implicitMods = summary and summary.implicitMods or {},
+			explicitMods = summary and summary.explicitMods or {},
+			quality = summary and summary.quality or 0,
+			sockets = summary and summary.sockets or 0,
+			usedRunes = summary and summary.usedRunes or 0,
+			corrupted = summary and summary.corrupted or false,
+			requirements = summary and summary.requirements or nil,
+			armourData = summary and summary.armourData or nil,
+			weaponData = summary and summary.weaponData or nil,
 			isWeaponSwap = (slotName:find("Swap") ~= nil or slotName:find("Set 3") ~= nil),
 		}
 	end
@@ -2170,6 +2228,232 @@ local function makeTradeBaseText(slotName)
 	return fallbacks[slotName] or "Gold Ring"
 end
 
+-- Parses full PoE 2 Ctrl+C / Alt+Ctrl+C / PoB item blocks OR bare stat lines copied off pathofexile.com/trade2
+local function parseOrWrapItemText(rawText, slotName)
+	local okDirect, directItem = pcall(function() return new("Item"):Item(rawText) end)
+	if okDirect and directItem and directItem.base then
+		return directItem, (directItem.raw or rawText), false
+	end
+
+	local targetSlot = (slotName and slotName ~= "") and slotName or "Helmet"
+	local rawLines = {}
+	for ln in tostring(rawText):gsub("\r\n", "\n"):gsub("\r", "\n"):gmatch("[^\n]+") do
+		local trimmed = ln:match("^%s*(.-)%s*$") or ""
+		if trimmed ~= "" then
+			rawLines[#rawLines + 1] = trimmed
+		end
+	end
+	if #rawLines == 0 then
+		error("Could not parse item text. Paste an in-game item (Ctrl+C), Trade2 Copy Item, or one stat modifier per line (e.g. +120 to maximum Life).")
+	end
+
+	local detectedBase = nil
+	local detectedBaseIdx = nil
+	local itemBases = data and data.itemBases or {}
+	for idx, ln in ipairs(rawLines) do
+		if itemBases[ln] then
+			detectedBase = ln
+			detectedBaseIdx = idx
+			break
+		end
+	end
+
+	local qualNum = nil
+	local ilvlNum = nil
+	local lvlReqNum, strReqNum, dexReqNum, intReqNum = nil, nil, nil, nil
+	local sockStr = nil
+	local isCorrupted = false
+	local runeOrImpl = {}
+	local explicitLines = {}
+	local customTitle = nil
+
+	for idx, ln in ipairs(rawLines) do
+		if idx == detectedBaseIdx then
+			-- already captured as base
+		elseif ln:match("^%-+$")
+			or ln:match("^Unidentified$")
+			or ln:match("^Verified$")
+			or ln:match("^Whisper$")
+			or ln:match("^Direct Whisper$")
+			or ln:match("^Note:")
+			or ln:match("^~b/o")
+			or ln:match("^~price")
+			or ln:match("^Item Class:")
+			or ln:match("^Rarity:")
+			or ln:match("^%{%s*Prefix")
+			or ln:match("^%{%s*Suffix")
+			or ln:match("^%{%s*Implicit")
+			or ln:match("^listed%s+")
+			or ln:match("^%d+[smhd]%s+ago$")
+		then
+			-- skip Trade2 webpage / tooltip framing noise
+		elseif ln == "Corrupted" then
+			isCorrupted = true
+		elseif ln:match("^Quality:%s*%+?(%d+)") then
+			qualNum = tonumber(ln:match("^Quality:%s*%+?(%d+)"))
+		elseif ln:match("^Item Level:%s*(%d+)") then
+			ilvlNum = tonumber(ln:match("^Item Level:%s*(%d+)"))
+		elseif ln:match("^Sockets:%s*(.+)$") then
+			sockStr = ln:match("^Sockets:%s*(.+)$")
+		elseif ln:match("^LevelReq:%s*(%d+)") then
+			lvlReqNum = tonumber(ln:match("^LevelReq:%s*(%d+)"))
+		elseif ln:match("^Requires:?") then
+			local lr = ln:match("Level%s+(%d+)")
+			local sr = ln:match("(%d+)%s*%b()%s*Str") or ln:match("(%d+)%s+Str")
+			local dr = ln:match("(%d+)%s*%b()%s*Dex") or ln:match("(%d+)%s+Dex")
+			local ir = ln:match("(%d+)%s*%b()%s*Int") or ln:match("(%d+)%s+Int")
+			if lr then lvlReqNum = tonumber(lr) end
+			if sr then strReqNum = tonumber(sr) end
+			if dr then dexReqNum = tonumber(dr) end
+			if ir then intReqNum = tonumber(ir) end
+		elseif ln:match("^Armour:%s*%d+") or ln:match("^Evasion Rating:%s*%d+") or ln:match("^Energy Shield:%s*%d+") or ln:match("^Block chance:%s*%d+") then
+			-- local defence header lines on Trade2 DOM; base item computes local defences from base + mods
+		else
+			-- Normalize inline tier roll ranges like "+237(225-250) to maximum Life" -> "+237 to maximum Life"
+			local cleaned = ln:gsub("(%d+)%(%d+%-%d+%)", "%1")
+			cleaned = cleaned:gsub("^%[rune%]%s*", "{rune}"):gsub("^%(rune%)%s*", "{rune}")
+			cleaned = cleaned:gsub("^%[enchant%]%s*", "{enchant}"):gsub("^%(enchant%)%s*", "{enchant}")
+			cleaned = cleaned:gsub("%s*%(rune%)%s*$", ""):gsub("%s*%(implicit%)%s*$", ""):gsub("%s*%(enchant%)%s*$", "")
+			if ln:find("%(rune%)") and not cleaned:find("^%{rune%}") then
+				cleaned = "{rune}" .. cleaned
+			elseif ln:find("%(enchant%)") and not cleaned:find("^%{enchant%}") then
+				cleaned = "{enchant}" .. cleaned
+			end
+
+			if idx == 1 and detectedBaseIdx == 2 and not cleaned:find("%d") then
+				customTitle = stripColorCodes(cleaned)
+			elseif cleaned:find("^%{rune%}") or cleaned:find("^%{enchant%}") or ln:find("%(implicit%)") then
+				runeOrImpl[#runeOrImpl + 1] = cleaned
+			else
+				explicitLines[#explicitLines + 1] = cleaned
+			end
+		end
+	end
+
+	local finalBase = detectedBase or makeTradeBaseText(targetSlot)
+	local header = {
+		"Rarity: RARE",
+		customTitle or "Marketplace Candidate",
+		finalBase,
+	}
+	if qualNum and qualNum > 0 then
+		header[#header + 1] = "Quality: " .. tostring(qualNum)
+	end
+	if sockStr and sockStr ~= "" then
+		header[#header + 1] = "Sockets: " .. sockStr
+	elseif #runeOrImpl > 0 then
+		local sp = {}
+		for _ = 1, #runeOrImpl do sp[#sp + 1] = "S" end
+		header[#header + 1] = "Sockets: " .. table.concat(sp, " ")
+	end
+	if lvlReqNum and lvlReqNum > 0 then
+		header[#header + 1] = "LevelReq: " .. tostring(lvlReqNum)
+	end
+	header[#header + 1] = "Item Level: " .. tostring(ilvlNum or 82)
+	header[#header + 1] = "Implicits: " .. tostring(#runeOrImpl)
+	for _, rl in ipairs(runeOrImpl) do header[#header + 1] = rl end
+	for _, el in ipairs(explicitLines) do header[#header + 1] = el end
+	if isCorrupted then header[#header + 1] = "Corrupted" end
+
+	local wrappedText = table.concat(header, "\n")
+	local okWrap, wrappedItem = pcall(function() return new("Item"):Item(wrappedText) end)
+	if not okWrap or not wrappedItem or not wrappedItem.base then
+		error("Could not parse item text. Include 'Item Class:', 'Rarity:', or paste valid PoE 2 stat lines.")
+	end
+
+	-- Apply explicit attribute/level requirement overrides if copied from a Trade2 listing line
+	wrappedItem.requirements = wrappedItem.requirements or {}
+	if lvlReqNum and lvlReqNum > num(wrappedItem.requirements.level) then
+		wrappedItem.requirements.level = lvlReqNum
+	end
+	if strReqNum and strReqNum > num(wrappedItem.requirements.str) then
+		wrappedItem.requirements.str = strReqNum
+	end
+	if dexReqNum and dexReqNum > num(wrappedItem.requirements.dex) then
+		wrappedItem.requirements.dex = dexReqNum
+	end
+	if intReqNum and intReqNum > num(wrappedItem.requirements.int) then
+		wrappedItem.requirements.int = intReqNum
+	end
+
+	local recognizedMods = 0
+	for _, listName in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
+		for _, m in ipairs(wrappedItem[listName] or {}) do
+			if type(m.modList) == "table" and #m.modList > 0 then
+				recognizedMods = recognizedMods + 1
+			end
+		end
+	end
+	if recognizedMods == 0 and not detectedBase then
+		error("Could not recognize any PoE 2 item modifiers. Paste an in-game item (Ctrl+C) or stat lines like '+120 to maximum Life'.")
+	end
+
+	return wrappedItem, wrappedText, true
+end
+
+-- Computes side-by-side slot comparison metadata: currently equipped item summary + unmet requirement warnings
+local function buildSlotComparisonMeta(candItem, slotName, baseOut, newOut)
+	local slotCtrl = build.itemsTab and build.itemsTab.slots and build.itemsTab.slots[slotName]
+	local curId = slotCtrl and num(slotCtrl.selItemId) or 0
+	local curItem = curId > 0 and build.itemsTab.items[curId] or nil
+	local equippedSummary = itemSummary(curItem)
+
+	local reqWarnings = {}
+	local charLvl = num(build.characterLevel or 1)
+	local oldStr = math.floor(num(baseOut and baseOut.Str) + 0.5)
+	local oldDex = math.floor(num(baseOut and baseOut.Dex) + 0.5)
+	local oldInt = math.floor(num(baseOut and baseOut.Int) + 0.5)
+	local newStr = math.floor(num(newOut and newOut.Str) + 0.5)
+	local newDex = math.floor(num(newOut and newOut.Dex) + 0.5)
+	local newInt = math.floor(num(newOut and newOut.Int) + 0.5)
+
+	local creq = (candItem and candItem.requirements) or {}
+	local reqLvl = num(creq.level)
+	local reqStr = num(creq.str)
+	local reqDex = num(creq.dex)
+	local reqInt = num(creq.int)
+
+	if reqLvl > charLvl then
+		reqWarnings[#reqWarnings + 1] = string.format("Requires Level %d (your character is Level %d)", reqLvl, charLvl)
+	end
+	if reqStr > newStr then
+		reqWarnings[#reqWarnings + 1] = string.format("Requires %d STR (you will have %d STR after equipping)", reqStr, newStr)
+	end
+	if reqDex > newDex then
+		reqWarnings[#reqWarnings + 1] = string.format("Requires %d DEX (you will have %d DEX after equipping)", reqDex, newDex)
+	end
+	if reqInt > newInt then
+		reqWarnings[#reqWarnings + 1] = string.format("Requires %d INT (you will have %d INT after equipping)", reqInt, newInt)
+	end
+
+	-- Check if losing STR/DEX/INT from the old item newly breaks any other currently equipped gear piece
+	local wsCount = getWeaponSetCount()
+	for _, otherSlot in ipairs(getDisplaySlots(wsCount)) do
+		if otherSlot ~= slotName and not otherSlot:find("Swap") and not otherSlot:find("Set 3") then
+			local osc = build.itemsTab.slots and build.itemsTab.slots[otherSlot]
+			local oid = osc and num(osc.selItemId) or 0
+			local oit = oid > 0 and build.itemsTab.items[oid] or nil
+			if oit and oit.requirements then
+				local oName = stripColorCodes(oit.name or oit.baseName or otherSlot)
+				local oStr = num(oit.requirements.str)
+				local oDex = num(oit.requirements.dex)
+				local oInt = num(oit.requirements.int)
+				if oldStr >= oStr and newStr < oStr then
+					reqWarnings[#reqWarnings + 1] = string.format("Drops STR to %d — %s (%s) requires %d STR", newStr, otherSlot, oName, oStr)
+				end
+				if oldDex >= oDex and newDex < oDex then
+					reqWarnings[#reqWarnings + 1] = string.format("Drops DEX to %d — %s (%s) requires %d DEX", newDex, otherSlot, oName, oDex)
+				end
+				if oldInt >= oInt and newInt < oInt then
+					reqWarnings[#reqWarnings + 1] = string.format("Drops INT to %d — %s (%s) requires %d INT", newInt, otherSlot, oName, oInt)
+				end
+			end
+		end
+	end
+
+	return equippedSummary, reqWarnings
+end
+
 -- When an imported character or build defaults to a 0-DPS buff/utility skill or mismatched weapon set,
 -- automatically pick the highest-DPS active damaging skill group without touching builds that already have >0 DPS.
 local function autoSelectBestMainSkill()
@@ -2253,7 +2537,7 @@ local function dispatch(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "1.3.0",
+			version = "1.4.0",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -2542,11 +2826,10 @@ local function dispatch(cmd, params)
 		if type(rawText) ~= "string" or rawText == "" then
 			error("missing rawText parameter")
 		end
-		local item = new("Item"):Item(rawText)
-		if not item or not item.base then
-			error("Could not parse item text. Include 'Item Class:', 'Rarity:', and a valid PoE 2 base item name.")
-		end
+		local item, normalizedRaw, wasWrapped = parseOrWrapItemText(rawText, params.slotName)
 		local summary = itemSummary(item)
+		summary.raw = normalizedRaw
+		summary.wrappedStats = wasWrapped
 		local weaponSet = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
 		local slotName = params.slotName
 		if not slotName or slotName == "" then
@@ -2556,11 +2839,21 @@ local function dispatch(cmd, params)
 		if not build.itemsTab.slots[slotName] then
 			error("Unknown target slot: " .. tostring(slotName))
 		end
+		local evalSlotName = slotName
+		if slotName:find("^Weapon 1") then
+			evalSlotName = activeSlotKey("Weapon 1", weaponSet)
+		elseif slotName:find("^Weapon 2") then
+			evalSlotName = activeSlotKey("Weapon 2", weaponSet)
+		end
 		local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
-		local newOut = calcFunc({ repSlotName = slotName, repItem = item })
+		local newOut = calcFunc({ repSlotName = evalSlotName, repItem = item })
+		local equippedItem, reqWarnings = buildSlotComparisonMeta(item, slotName, baseOut, newOut)
 		summary.resolvedSlot = slotName
 		return {
 			item = summary,
+			rawText = normalizedRaw,
+			equippedItem = equippedItem,
+			reqWarnings = reqWarnings,
 			slotName = slotName,
 			base = extractVitals(baseOut),
 			preview = extractVitals(newOut),
@@ -2571,10 +2864,7 @@ local function dispatch(cmd, params)
 		if type(rawText) ~= "string" or rawText == "" then
 			error("missing rawText parameter")
 		end
-		local item = new("Item"):Item(rawText)
-		if not item or not item.base then
-			error("Could not parse item text.")
-		end
+		local item = parseOrWrapItemText(rawText, params.slotName)
 		local summary = itemSummary(item)
 		local weaponSet = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
 		local slotName = params.slotName
@@ -2609,6 +2899,13 @@ local function dispatch(cmd, params)
 			build.itemsTab.slots[slotName]:SetSelItemId(iid)
 			build.itemsTab:PopulateSlots()
 			build.itemsTab:AddUndoState()
+		elseif op == "save_raw" then
+			local rawText = tostring(params.rawText or "")
+			if rawText == "" then error("missing rawText parameter") end
+			local item = parseOrWrapItemText(rawText, params.slotName)
+			build.itemsTab:AddItem(item, true)
+			build.itemsTab:PopulateSlots()
+			build.itemsTab:AddUndoState()
 		elseif op == "delete_item" then
 			local iid = math.floor(tonumber(params.itemId) or 0)
 			local item = build.itemsTab.items[iid]
@@ -2633,8 +2930,7 @@ local function dispatch(cmd, params)
 			if not slotCtrl then error("Unknown jewel socket: " .. slotName) end
 			local itemId = tonumber(params.itemId) or 0
 			if params.rawText and tostring(params.rawText) ~= "" then
-				local j = new("Item"):Item(tostring(params.rawText))
-				if not j or not j.base then error("Could not parse jewel text.") end
+				local j = parseOrWrapItemText(tostring(params.rawText), slotName)
 				build.itemsTab:AddItem(j, true)
 				itemId = j.id
 			end
@@ -3368,7 +3664,9 @@ local function dispatch(cmd, params)
 		end
 		local summary = itemSummary(item)
 		local weaponSet = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
-		local slotName = resolveTargetSlotForFilter(params.slotName, item.base and item.base.type or "", summary.resolvedSlot, weaponSet)
+		local slotName = (params.targetSlot and tostring(params.targetSlot) ~= "" and build.itemsTab.slots[tostring(params.targetSlot)])
+			and tostring(params.targetSlot)
+			or resolveTargetSlotForFilter(params.slotName, item.base and item.base.type or "", summary.resolvedSlot, weaponSet)
 		if action == "bench" then
 			build.itemsTab:AddItem(item, true)
 			build.itemsTab:AddUndoState()
@@ -3384,11 +3682,21 @@ local function dispatch(cmd, params)
 			return { rawText = rawText, item = summary, snapshot = extractSnapshot() }
 		else
 			if not build.itemsTab.slots[slotName] then error("Unknown target slot: " .. tostring(slotName)) end
+			local evalSlotName = slotName
+			if slotName:find("^Weapon 1") then
+				evalSlotName = activeSlotKey("Weapon 1", weaponSet)
+			elseif slotName:find("^Weapon 2") then
+				evalSlotName = activeSlotKey("Weapon 2", weaponSet)
+			end
 			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
-			local newOut = calcFunc({ repSlotName = slotName, repItem = item })
+			local newOut = calcFunc({ repSlotName = evalSlotName, repItem = item })
+			local equippedItem, reqWarnings = buildSlotComparisonMeta(item, slotName, baseOut, newOut)
+			summary.resolvedSlot = slotName
 			return {
 				rawText = rawText,
 				item = summary,
+				equippedItem = equippedItem,
+				reqWarnings = reqWarnings,
 				slotName = slotName,
 				base = extractVitals(baseOut),
 				preview = extractVitals(newOut),

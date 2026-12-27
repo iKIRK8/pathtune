@@ -103,6 +103,28 @@ export interface BuildMeta {
   ascMax: number;
 }
 
+export interface ItemRequirements {
+  level: number;
+  str: number;
+  dex: number;
+  int: number;
+}
+
+export interface ItemArmourData {
+  armour: number;
+  evasion: number;
+  es: number;
+  block: number;
+}
+
+export interface ItemWeaponData {
+  totalDPS: number;
+  physDPS: number;
+  elemDPS: number;
+  aps: number;
+  crit: number;
+}
+
 export interface GearSlot {
   slotName: string;
   itemId: number;
@@ -116,6 +138,15 @@ export interface GearSlot {
   type: string;
   raw: string;
   mods: string[];
+  implicitMods?: string[];
+  explicitMods?: string[];
+  quality?: number;
+  sockets?: number;
+  usedRunes?: number;
+  corrupted?: boolean;
+  requirements?: ItemRequirements | null;
+  armourData?: ItemArmourData | null;
+  weaponData?: ItemWeaponData | null;
   isWeaponSwap: boolean;
 }
 
@@ -430,14 +461,30 @@ export interface Deltas {
 
 export interface ItemPreviewPayload {
   item: {
+    id?: number;
     name: string;
+    title?: string;
     baseName: string;
     rarity: string;
     type: string;
+    raw?: string;
+    wrappedStats?: boolean;
     mods: string[];
+    implicitMods?: string[];
+    explicitMods?: string[];
+    quality?: number;
+    sockets?: number;
+    usedRunes?: number;
+    corrupted?: boolean;
+    requirements?: ItemRequirements | null;
+    armourData?: ItemArmourData | null;
+    weaponData?: ItemWeaponData | null;
     resolvedSlot: string;
     validSlots: string[];
   };
+  rawText?: string;
+  equippedItem?: BenchItem | null;
+  reqWarnings?: string[];
   slotName: string;
   base: Vitals;
   preview: Vitals;
@@ -543,6 +590,15 @@ export interface BenchItem {
   type: string;
   raw: string;
   mods: string[];
+  implicitMods?: string[];
+  explicitMods?: string[];
+  quality?: number;
+  sockets?: number;
+  usedRunes?: number;
+  corrupted?: boolean;
+  requirements?: ItemRequirements | null;
+  armourData?: ItemArmourData | null;
+  weaponData?: ItemWeaponData | null;
   resolvedSlot: string;
   validSlots: string[];
   equippedIn?: string[];

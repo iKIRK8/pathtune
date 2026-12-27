@@ -493,6 +493,8 @@ export const api = {
   async crafterBuildItem(params: Record<string, unknown>): Promise<{
     rawText: string;
     item: import("./types").BenchItem;
+    equippedItem?: import("./types").BenchItem | null;
+    reqWarnings?: string[];
     slotName?: string;
     base?: import("./types").Vitals;
     preview?: import("./types").Vitals;

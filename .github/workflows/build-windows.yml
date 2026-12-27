@@ -116,12 +116,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v1.3.0-beta)
+      - name: Publish GitHub Release (v1.4.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.3.0-beta"
+          $tag = "v1.4.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -131,20 +131,18 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Trade2 Fix, Locked Resist Intelligence, Guides Catalog, Selective Re-sync, Canvas Jewels & Bottleneck Coach)**"
+              "**PathTune $tag - Windows Installer (Inline Side-by-Side Compare & Replace Slot Workspace)**"
               ""
-              "What's new in ``v1.3.0-beta``:"
-              "- **Official PoE 2 Trade Upgrade Finder & Buy Similar Fix** — Marginal blank-base probes + local martial/caster weapon stat probes produce accurate non-empty Trade2 weights for equipped weapons (e.g. ``Weapon 1``), skips ``OVERRIDE``-locked/ignored resistances, switches to verified PoE 2 ``explicit.stat_*`` hashes, generates official ``https://www.pathofexile.com/trade2/search/poe2/<League>/<B64Gzip>`` links with ``Buy Similar`` support, auto-fills your character's real league, and opens Trade2 links reliably via the native system browser."
-              "- **Unique/Keystone Fixed-Resistance & Dynamic ResistMax Intelligence** — Items like *The Leviathan, Chieftain Cuirass* display ``L 0%`` as intentionally locked (with ``Armour applies to Lightning Damage Taken`` context) instead of false uncapped alerts across Top Vitals, Overview, Quick Ask, and Trade weights; ``multiplierLeviathanScale`` surfaces directly in Relevant Smart Config."
-              "- **Freshness-Gated Browse Meta & Community Guides Modal** — Live HTTPS ``guides/catalog.json`` with 6-hour cache + bundled fallback, engine-verified ``treeVersion == latestTreeVersion`` patch gate (``Current Patch Only`` ON by default), refreshable pinned creator links, zero left-rail clutter, and non-destructive **Compare With My Build**."
-              "- **Selective PoE 2 Account Re-sync & Unsaved-Changes Guard** — ``Re-sync ▾`` menu supports **Sync Gear & Jewels Only**, **Sync Gear & Skills**, and **Full Character Overwrite** without wiping passive tree planning, paired with a WebView2-safe **Unsaved Changes** guard before switching or overwriting builds."
-              "- **Canvas Click-to-Socket Jewels, Multi-Term Tree Search & 1-Click Patch Migration** — Click allocated Jewel Sockets right on the passive tree to inspect, swap ranked Bench jewels, paste, or jump to Craft Jewel; search supports multi-term/quoted phrases with ``Prev / Next`` match jumping; outdated patch trees display a 1-click migration banner."
-              "- **Fix My Build Bottleneck Coach & In-App Update Pill** — Overview Coach combines empty Rune socket resistance fixes, 1-click *Leviathan Scales (10x)* synergy activation, ``> +8% DPS`` zero-cost support gem upgrades, and the Gem/Mana Advisor, plus a non-blocking GitHub Releases update notification pill."
+              "What's new in ``v1.4.0-beta``:"
+              "- **Inline Side-by-Side Compare & Replace Slot Workspace** — Clicking any equipped gear slot (e.g. ``Helmet``) now keeps **Currently Wearing** pinned on the left (with local Armour/Evasion/ES/Weapon DPS, socket count, requirements, and categorized modifiers) alongside a **Compare Replacement** panel on the right."
+              "- **Paste Bare Trade2 Marketplace Stat Lines or In-Game Items** — Paste ``Ctrl+C`` / ``Alt+Ctrl+C`` in-game items, Trade2 ``Copy Item``, **or** bare stat lines copied straight off ``pathofexile.com/trade2`` (auto-wrapped onto your slot's base), plus **Clone & Tweak Stats** and **+ Test Rune** 1-click simulation."
+              "- **Inline Slot Crafter, Slot-Filtered Bench & Unique Try-Out** — Switch between **Paste / Marketplace**, **Craft Replacement**, **Saved Bench**, and **Try Unique** without ever hiding your equipped item."
+              "- **Buy / Sell / Equip Verdict (Attack · Defence · Resistances & Requirement Safety)** — Instant side-by-side ``Before -> After`` comparison across Attack, Defence, and Resistances/Spirit/Attributes, flagging newly uncapped resistances (while honoring locked unique resistances like *The Leviathan*) and unmet level/attribute or collateral gear requirement drops before you buy or equip."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_1.3.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_1.4.0_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v1.3`` badge in top-left)."
+              "3. Launch **PathTune** (``v1.4`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

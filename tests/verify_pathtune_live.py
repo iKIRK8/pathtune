@@ -410,11 +410,72 @@ def main():
             assert jp["nodeId"] == jewels[0]["nodeId"] and "candidates" in jp, jp
         print(f"OK: v1.3 Multi-term Tree Search ({cnt_txt}) & Jewel Preview API verified")
 
+        # 11. PathTune v1.4.0 Inline Side-by-Side "Compare & Replace" Slot Workspace
+        page.click('[data-tab="gear"]')
+        page.wait_for_selector('.slot-pick-btn[data-slot="Helmet"]', timeout=10000)
+        page.click('.slot-pick-btn[data-slot="Helmet"]')
+        page.wait_for_selector("#slot-equipped-pane", timeout=10000)
+        page.wait_for_selector("#slot-candidate-pane", timeout=10000)
+        equipped_before = page.locator("#slot-equipped-pane h3").inner_text().strip()
+        assert equipped_before != "" and equipped_before != "Empty Slot", f"Expected equipped Helmet on left pane, got: {equipped_before}"
+
+        # 11a. Paste bare Trade2 marketplace stat lines (no Item Class / Rarity header) -> Side-by-Side Verdict
+        bare_stats = (
+            "Requires: Level 95, 250 (unmet) Str\n"
+            "[rune] +12% to Cold Resistance\n"
+            "+185(170-200) to maximum Life\n"
+            "+42% to Fire Resistance\n"
+            "+34% to Chaos Resistance"
+        )
+        page.fill("#slot-cand-text", bare_stats)
+        with page.expect_response(lambda r: "/api/item/preview" in r.url and r.status == 200):
+            page.click("#btn-cand-compare")
+        page.wait_for_selector("#slot-compare-verdict", timeout=10000)
+        verdict_txt = page.inner_text("#slot-compare-verdict")
+        verdict_up = verdict_txt.upper()
+        assert "ATTACK" in verdict_up and "DEFENCE" in verdict_up and "RESISTANCES" in verdict_up, verdict_txt
+        assert "Requirement Alert" in verdict_txt and "Requires Level 95" in verdict_txt, f"Expected requirement alert in verdict: {verdict_txt}"
+        # Equipped item must remain visible alongside the candidate & verdict!
+        assert page.locator("#slot-equipped-pane").is_visible()
+        assert equipped_before in page.inner_text("#slot-equipped-pane")
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v14_slot_compare_paste.png"), full_page=False)
+
+        # 11b. Bookmark candidate to Bench without unequipping, then inspect from Saved (N) tab
+        with page.expect_response(lambda r: "/api/items/bench" in r.url and r.status == 200):
+            page.click("#btn-verdict-save-bench")
+        page.wait_for_timeout(150)
+        assert equipped_before in page.inner_text("#slot-equipped-pane"), "Save to Bench must not unequip current Helmet"
+        page.click("#cand-tab-bench")
+        page.wait_for_selector(".btn-slot-bench-compare", timeout=10000)
+        page.locator(".btn-slot-bench-compare").first.click()
+        page.wait_for_selector("#slot-compare-verdict", timeout=10000)
+
+        # 11c. Switch to Inline Craft Replacement tab -> Currently Wearing stays visible on the left!
+        with page.expect_response(lambda r: "/api/items/crafter-catalog" in r.url and r.status == 200):
+            page.click("#cand-tab-craft")
+        page.wait_for_selector("#inline-craft-base", timeout=10000)
+        assert page.locator("#slot-equipped-pane").is_visible()
+        assert equipped_before in page.inner_text("#slot-equipped-pane")
+        first_prefix = page.evaluate("document.querySelectorAll('#inline-craft-prefix option')[1]?.value || ''")
+        assert first_prefix != "", "Expected inline crafter prefixes for Helmet"
+        with page.expect_response(lambda r: "/api/items/crafter-build" in r.url and r.status == 200):
+            page.select_option("#inline-craft-prefix", first_prefix)
+        page.wait_for_selector("#slot-compare-verdict", timeout=10000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v14_slot_compare_craft.png"), full_page=False)
+
+        # 11d. 1-click Equip Replacement from the side-by-side verdict
+        with page.expect_response(lambda r: "/api/item/equip" in r.url and r.status == 200):
+            page.click("#btn-verdict-equip")
+        page.wait_for_timeout(200)
+        equipped_after = page.locator("#slot-equipped-pane h3").inner_text().strip()
+        assert "Crafted Upgrade" in equipped_after, f"Expected Equipped Helmet to update to Crafted Upgrade, got: {equipped_after}"
+        print("OK: v1.4 Side-by-Side Compare & Replace (bare Trade2 stats, requirement alert, Saved Bench, Inline Crafter & Equip) verified")
+
         browser.close()
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v1.3.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v1.4.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

@@ -632,4 +632,87 @@ You have no Lightning Resistance";
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn test_marketplace_raw_stats_paste_and_req_warnings() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+
+        // 1. Bare marketplace stat lines (no Item Class: / Rarity: header) with tier range & requirement check
+        let bare_marketplace_stats = "\
+Requires: Level 99, 280 (unmet) Str
+[rune] +12% to Cold Resistance
++215(200-230) to maximum Life
++42% to Fire Resistance
++33% to Chaos Resistance";
+
+        let prev = sup
+            .preview_item(bare_marketplace_stats, Some("Helmet"))
+            .expect("bare marketplace stat lines should auto-wrap and preview against Helmet");
+        let data = &prev.data;
+        assert_eq!(data["slotName"].as_str(), Some("Helmet"));
+        assert_eq!(data["item"]["wrappedStats"].as_bool(), Some(true));
+        assert!(
+            data["equippedItem"].is_object(),
+            "expected equippedItem summary for Helmet, got {}",
+            data
+        );
+        assert!(
+            data["deltas"]["lifeDiff"].as_f64().unwrap_or(0.0) > 50.0,
+            "expected positive Life delta from +215 Life, got {}",
+            data["deltas"]
+        );
+        let req_warns: Vec<&str> = data["reqWarnings"]
+            .as_array()
+            .expect("reqWarnings array")
+            .iter()
+            .filter_map(|w| w.as_str())
+            .collect();
+        assert!(
+            req_warns.iter().any(|w| w.contains("Requires Level 99"))
+                && req_warns.iter().any(|w| w.contains("Requires 280 STR")),
+            "expected unmet Level 99 and 280 STR warnings, got {:?}",
+            req_warns
+        );
+
+        // 2. Gibberish text without modifiers or base name must still return an error
+        assert!(
+            sup.preview_item("definitely not a poe2 item", Some("Helmet")).is_err(),
+            "gibberish non-item text must fail cleanly"
+        );
+
+        // 3. Save bare marketplace candidate to Build Item Bench without unequipping current Helmet
+        let helmet_before = sup.get_snapshot().expect("snap")["gear"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["slotName"].as_str() == Some("Helmet"))
+            .and_then(|g| g["name"].as_str())
+            .unwrap_or("")
+            .to_string();
+
+        let after_bench = sup
+            .item_bench_action(serde_json::json!({
+                "op": "save_raw",
+                "slotName": "Helmet",
+                "rawText": "+140 to maximum Life\n+40% to Cold Resistance"
+            }))
+            .expect("save_raw bench action");
+        let helmet_after = after_bench["gear"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["slotName"].as_str() == Some("Helmet"))
+            .and_then(|g| g["name"].as_str())
+            .unwrap_or("");
+        assert_eq!(helmet_after, helmet_before, "save_raw must keep current Helmet equipped");
+        assert!(
+            after_bench["benchItems"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|b| b["name"].as_str().unwrap_or("").contains("Marketplace Candidate")),
+            "saved marketplace candidate must appear in benchItems"
+        );
+    }
 }
