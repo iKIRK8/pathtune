@@ -186,12 +186,178 @@ local VITAL_KEYS = {
 	"TotalEHP", "Life", "LifeUnreserved", "EnergyShield", "Mana", "ManaUnreserved",
 	"ManaCost", "ManaPerSecondCost", "ManaRegenRecovery", "NetManaRegen",
 	"Spirit", "SpiritUnreserved", "Armour", "Evasion", "BlockChance", "Deflection",
-	"FireResist", "FireResistOverCap", "ColdResist", "ColdResistOverCap",
-	"LightningResist", "LightningResistOverCap", "ChaosResist", "ChaosResistOverCap",
+	"FireResist", "FireResistOverCap", "FireResistMax",
+	"ColdResist", "ColdResistOverCap", "ColdResistMax",
+	"LightningResist", "LightningResistOverCap", "LightningResistMax",
+	"ChaosResist", "ChaosResistOverCap", "ChaosResistMax",
 	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
 	"LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 	"Str", "Dex", "Int", "MovementSpeedMod",
 }
+
+local lastImportedLeague = ""
+
+local function resolveModSourceLabel(src)
+	if type(src) ~= "string" or src == "" then
+		return "Passive / Unique"
+	end
+	local itemIdStr = src:match("^Item:(%d+)")
+	if itemIdStr and build and build.itemsTab and build.itemsTab.items then
+		local it = build.itemsTab.items[tonumber(itemIdStr)]
+		if it then
+			local label = stripColorCodes(it.name or it.title or it.baseName or "")
+			if label ~= "" then return label end
+		end
+	end
+	return stripColorCodes(src)
+end
+
+local function extractResistState(out)
+	out = out or {}
+	local modDB = build and build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.player and build.calcsTab.mainEnv.player.modDB
+	local defs = {
+		{ key = "fire", elem = "Fire" },
+		{ key = "cold", elem = "Cold" },
+		{ key = "lightning", elem = "Lightning" },
+		{ key = "chaos", elem = "Chaos" },
+	}
+	local result = {}
+	for _, d in ipairs(defs) do
+		local elem = d.elem
+		local val = num(out[elem .. "Resist"])
+		local maxVal = num(out[elem .. "ResistMax"])
+		if maxVal == 0 then maxVal = 75 end
+		local overCap = num(out[elem .. "ResistOverCap"])
+		local overrideVal = nil
+		local lockSource = nil
+		if modDB and modDB.Override then
+			local okOv, ov = pcall(function() return modDB:Override(nil, elem .. "Resist") end)
+			if okOv and ov ~= nil then
+				overrideVal = num(ov)
+				if modDB.Tabulate then
+					local okTab, tab = pcall(function() return modDB:Tabulate("OVERRIDE", nil, elem .. "Resist") end)
+					if okTab and type(tab) == "table" then
+						for _, entry in ipairs(tab) do
+							if entry and entry.mod and entry.mod.source then
+								lockSource = resolveModSourceLabel(entry.mod.source)
+								if lockSource ~= "" then break end
+							end
+						end
+					end
+				end
+				if not lockSource or lockSource == "" then
+					lockSource = "Equipped Unique / Keystone"
+				end
+			end
+		end
+		local ignored = false
+		if modDB and modDB.Flag then
+			local okIg, ig = pcall(function() return modDB:Flag(nil, "SelfIgnore" .. elem .. "Resistance") end)
+			ignored = (okIg and ig == true) or false
+		end
+		local armourAppliesPct = 0
+		if modDB and modDB.Sum then
+			local okAr, ar = pcall(function() return modDB:Sum("BASE", nil, "ArmourAppliesTo" .. elem .. "DamageTaken") end)
+			if okAr then armourAppliesPct = num(ar) end
+		end
+		result[d.key] = {
+			value = val,
+			max = maxVal,
+			overCap = overCap,
+			locked = (overrideVal ~= nil),
+			lockedValue = overrideVal,
+			lockSource = lockSource or "",
+			ignored = ignored,
+			armourAppliesPct = armourAppliesPct,
+		}
+	end
+	return result
+end
+
+local function extractCoachHints(out, resistState)
+	local hints = {}
+	if not build or not build.itemsTab then return hints end
+	local runeMap = {
+		{ key = "fire", label = "Fire", runeName = "Desert Rune", fallbackBonus = 14 },
+		{ key = "cold", label = "Cold", runeName = "Glacial Rune", fallbackBonus = 14 },
+		{ key = "lightning", label = "Lightning", runeName = "Storm Rune", fallbackBonus = 14 },
+	}
+	local armourCheckSlots = { "Boots", "Gloves", "Helmet", "Body Armour" }
+	local emptyRuneSlots = {}
+	for _, slotName in ipairs(armourCheckSlots) do
+		local sc = build.itemsTab.slots and build.itemsTab.slots[slotName]
+		local iid = sc and num(sc.selItemId) or 0
+		local it = iid > 0 and build.itemsTab.items[iid] or nil
+		if it then
+			local sockCount = (type(it.sockets) == "table" and #it.sockets) or 0
+			local usedRunes = (type(it.runeModLines) == "table" and #it.runeModLines) or 0
+			if sockCount > usedRunes then
+				emptyRuneSlots[#emptyRuneSlots + 1] = {
+					slotName = slotName,
+					itemName = stripColorCodes(it.name or it.baseName or slotName),
+					emptyCount = sockCount - usedRunes,
+				}
+			end
+		end
+	end
+	if #emptyRuneSlots > 0 then
+		for _, rm in ipairs(runeMap) do
+			local rs = resistState and resistState[rm.key]
+			if rs and not rs.locked and not rs.ignored and rs.value < rs.max then
+				local gap = math.ceil(rs.max - rs.value)
+				local bonus = rm.fallbackBonus
+				local rDef = data and data.itemMods and data.itemMods.Runes and data.itemMods.Runes[rm.runeName]
+				if rDef and rDef.armour and type(rDef.armour[1]) == "string" then
+					local parsed = tonumber(rDef.armour[1]:match("(%d+)%%"))
+					if parsed and parsed > 0 then bonus = parsed end
+				end
+				local target = emptyRuneSlots[1]
+				local projected = math.min(rs.max, math.floor(rs.value + bonus + 0.5))
+				hints[#hints + 1] = {
+					id = "rune_" .. rm.key .. "_" .. target.slotName:gsub("%s+", "_"):lower(),
+					kind = "rune",
+					severity = "caution",
+					title = string.format("Cap %s Res via Empty %s Socket", rm.label, target.slotName),
+					detail = string.format(
+						"%s Resistance is %d%% (%d%% short of %d%%). Your %s (%s) has %d empty Rune socket%s — slotting a %s (+%d%% %s Res) brings it to %d%%.",
+						rm.label, math.floor(rs.value + 0.5), gap, math.floor(rs.max + 0.5),
+						target.slotName, target.itemName, target.emptyCount,
+						target.emptyCount == 1 and "" or "s",
+						rm.runeName, bonus, rm.label, projected
+					),
+					slotName = target.slotName,
+					runeName = rm.runeName,
+					actionLabel = "Open Crafter",
+				}
+			end
+		end
+	end
+
+	-- Synergy hint for The Leviathan (Lightning Resist locked at 0% + Leviathan Scales)
+	local lrs = resistState and resistState.lightning
+	local levCtrl = build.configTab and build.configTab.varControls and build.configTab.varControls["multiplierLeviathanScale"]
+	local levShown = false
+	if levCtrl and type(levCtrl.shown) == "function" then
+		local okS, resS = pcall(levCtrl.shown)
+		levShown = (okS and resS == true) or false
+	end
+	local rawLev = build.configTab and build.configTab.input and build.configTab.input.multiplierLeviathanScale
+	local levVal = (rawLev ~= nil) and num(rawLev) or (lrs and lrs.armourAppliesPct > 0 and 10 or 0)
+	local isLeviathan = (lrs and lrs.locked and lrs.lockSource:lower():find("leviathan", 1, true) ~= nil) or levShown
+	if isLeviathan and levVal == 0 and (not lrs or lrs.armourAppliesPct == 0) then
+		hints[#hints + 1] = {
+			id = "leviathan_scales",
+			kind = "config",
+			severity = "info",
+			title = "Model Leviathan Scales Armour Mitigation",
+			detail = "Lightning Resistance is intentionally locked at 0% by The Leviathan. Each Leviathan Scale (up to 10) grants 4% more Armour and +25% of Armour applying to Lightning hits. Set 10 stacks to model full combat mitigation.",
+			var = "multiplierLeviathanScale",
+			value = 10,
+			actionLabel = "Set Leviathan Scales (10x)",
+		}
+	end
+	return hints
+end
 
 local function getWeaponSetCount()
 	if build and build.itemsTab and build.itemsTab.GetWeaponSetCount then
@@ -216,6 +382,10 @@ local function extractVitals(out)
 	for _, k in ipairs(VITAL_KEYS) do
 		v[k] = num(out[k])
 	end
+	if v.FireResistMax == 0 then v.FireResistMax = 75 end
+	if v.ColdResistMax == 0 then v.ColdResistMax = 75 end
+	if v.LightningResistMax == 0 then v.LightningResistMax = 75 end
+	if v.ChaosResistMax == 0 then v.ChaosResistMax = 75 end
 	return v
 end
 
@@ -856,13 +1026,16 @@ local function extractTree()
 				if item and item.jewelRadiusIndex and data.jewelRadius and data.jewelRadius[item.jewelRadiusIndex] then
 					radius = num(data.jewelRadius[item.jewelRadiusIndex].outer)
 				end
+				local jSum = item and itemSummary(item) or nil
 				jewels[#jewels + 1] = {
 					nodeId = nid,
+					slotName = "Jewel " .. tostring(nid),
 					itemId = num(itemId),
 					itemName = item and stripColorCodes(item.name or item.baseName or "") or "",
 					baseName = item and tostring(item.baseName or "") or "",
 					title = item and stripColorCodes(item.title or "") or "",
 					rarity = item and (item.rarity or "NORMAL") or "EMPTY",
+					mods = jSum and jSum.mods or {},
 					radius = radius,
 				}
 			end
@@ -870,8 +1043,17 @@ local function extractTree()
 	end
 	table.sort(questNodes, function(a, b) return a.name < b.name end)
 
+	local curVer = tostring(spec.treeVersion or "1_0")
+	local latVer = tostring(latestTreeVersion or "1_0")
+	local curDisp = (treeVersions and treeVersions[curVer] and treeVersions[curVer].display) or curVer
+	local latDisp = (treeVersions and treeVersions[latVer] and treeVersions[latVer].display) or latVer
+
 	return {
-		treeVersion = tostring(spec.treeVersion or "1_0"),
+		treeVersion = curVer,
+		latestTreeVersion = latVer,
+		treeVersionDisplay = tostring(curDisp),
+		latestTreeVersionDisplay = tostring(latDisp),
+		isOutdatedTree = (curVer ~= latVer),
 		classId = num(spec.curClassId),
 		ascendClassId = num(spec.curAscendClassId),
 		allocMode = num(spec.allocMode),
@@ -1364,6 +1546,7 @@ local function extractConfig()
 						label = stripColorCodes(varData.label or varData.var),
 						type = varData.type or "check",
 						value = val,
+						placeholder = varData.defaultPlaceholderState,
 						shown = isShown,
 						alreadyActiveFrom = alreadyActiveFrom,
 						list = listItems,
@@ -1508,6 +1691,9 @@ local function extractSnapshot()
 	local className = (spec and spec.curClass and spec.curClass.name) or "Unknown"
 	local ascName = (spec and spec.curAscendClass and spec.curAscendClass.name) or "None"
 	local maxPts = 99 + num(build.maxWeaponSets or 24) + num(build.calcsTab.mainOutput and build.calcsTab.mainOutput.ExtraPoints)
+	local mainOut = build.calcsTab.mainOutput
+	local resistState = extractResistState(mainOut)
+	local coachHints = extractCoachHints(mainOut, resistState)
 
 	return {
 		meta = {
@@ -1515,6 +1701,7 @@ local function extractSnapshot()
 			level = num(build.characterLevel or 1),
 			className = className,
 			ascendClassName = ascName,
+			league = lastImportedLeague,
 			weaponSet = weaponSet,
 			weaponSetCount = wsCount,
 			pobVersion = tostring(launch.versionNumber or "1.0"),
@@ -1524,7 +1711,9 @@ local function extractSnapshot()
 			ascUsed = num(ascUsed),
 			ascMax = 8,
 		},
-		vitals = extractVitals(build.calcsTab.mainOutput),
+		vitals = extractVitals(mainOut),
+		resistState = resistState,
+		coachHints = coachHints,
 		warnings = warnings,
 		gear = gearSlots,
 		benchItems = benchItems,
@@ -1635,32 +1824,41 @@ local SLOT_TO_TRADE_CAT = {
 }
 
 local TRADE_STAT_SPECS = {
-	{ id = "pseudo.pseudo_total_life", label = "+# to maximum Life", test = "+80 to maximum Life", kind = "life", sample = 80 },
-	{ id = "pseudo.pseudo_total_energy_shield", label = "+# to maximum Energy Shield", test = "+60 to maximum Energy Shield", kind = "es", sample = 60 },
-	{ id = "pseudo.pseudo_total_mana", label = "+# to maximum Mana", test = "+60 to maximum Mana", kind = "mana", sample = 60 },
-	{ id = "explicit.stat_3981240776", label = "+# to Spirit", test = "+30 to Spirit", kind = "spirit", sample = 30 },
-	{ id = "pseudo.pseudo_total_strength", label = "+# to Strength", test = "+25 to Strength", kind = "str", sample = 25 },
-	{ id = "pseudo.pseudo_total_dexterity", label = "+# to Dexterity", test = "+25 to Dexterity", kind = "dex", sample = 25 },
-	{ id = "pseudo.pseudo_total_intelligence", label = "+# to Intelligence", test = "+25 to Intelligence", kind = "int", sample = 25 },
-	{ id = "pseudo.pseudo_total_fire_resistance", label = "+#% to Fire Resistance", test = "+30% to Fire Resistance", kind = "fireRes", sample = 30 },
-	{ id = "pseudo.pseudo_total_cold_resistance", label = "+#% to Cold Resistance", test = "+30% to Cold Resistance", kind = "coldRes", sample = 30 },
-	{ id = "pseudo.pseudo_total_lightning_resistance", label = "+#% to Lightning Resistance", test = "+30% to Lightning Resistance", kind = "lightRes", sample = 30 },
-	{ id = "pseudo.pseudo_total_chaos_resistance", label = "+#% to Chaos Resistance", test = "+20% to Chaos Resistance", kind = "chaosRes", sample = 20 },
-	{ id = "explicit.stat_809229260", label = "+# to Armour", test = "+150 to Armour", kind = "armour", sample = 150 },
-	{ id = "explicit.stat_2144192055", label = "+# to Evasion Rating", test = "+150 to Evasion Rating", kind = "evasion", sample = 150 },
-	{ id = "pseudo.pseudo_increased_movement_speed", label = "#% increased Movement Speed", test = "20% increased Movement Speed", kind = "ms", sample = 20 },
-	{ id = "explicit.stat_681332047", label = "#% increased Attack Speed", test = "12% increased Attack Speed", kind = "as", sample = 12 },
-	{ id = "explicit.stat_2891184298", label = "#% increased Cast Speed", test = "12% increased Cast Speed", kind = "cs", sample = 12 },
-	{ id = "explicit.stat_2375316951", label = "#% increased Critical Hit Chance", test = "20% increased Critical Hit Chance", kind = "crit", sample = 20 },
-	{ id = "explicit.stat_3556824919", label = "#% increased Critical Damage Bonus", test = "25% increased Critical Damage Bonus", kind = "critDmg", sample = 25 },
-	{ id = "explicit.stat_2974417149", label = "#% increased Spell Damage", test = "30% increased Spell Damage", kind = "spell", sample = 30 },
-	{ id = "explicit.stat_387439868", label = "#% increased Elemental Damage with Attacks", test = "30% increased Elemental Damage with Attacks", kind = "wed", sample = 30 },
-	{ id = "explicit.stat_3141070085", label = "#% increased Elemental Damage", test = "25% increased Elemental Damage", kind = "ele", sample = 25 },
-	{ id = "explicit.stat_1310194496", label = "#% increased Global Physical Damage", test = "25% increased Global Physical Damage", kind = "phys", sample = 25 },
-	{ id = "explicit.stat_3291658075", label = "Adds # to # Cold Damage", test = "Adds 15 to 25 Cold Damage", kind = "coldDmg", sample = 20 },
-	{ id = "explicit.stat_2231156303", label = "Adds # to # Lightning Damage", test = "Adds 5 to 45 Lightning Damage", kind = "lightDmg", sample = 25 },
-	{ id = "explicit.stat_3962278098", label = "Adds # to # Fire Damage", test = "Adds 15 to 25 Fire Damage", kind = "fireDmg", sample = 20 },
-	{ id = "explicit.stat_736967255", label = "Adds # to # Chaos Damage", test = "Adds 10 to 20 Chaos Damage", kind = "chaosDmg", sample = 15 },
+	-- Non-weapon & global explicit PoE 2 trade stat hashes (verified against Data/TradeSiteStats.lua)
+	{ id = "explicit.stat_3299347043", label = "+# to maximum Life", test = "+80 to maximum Life", kind = "life", sample = 80, scope = "nonweapon" },
+	{ id = "explicit.stat_3489782002", label = "+# to maximum Energy Shield", test = "+60 to maximum Energy Shield", kind = "es", sample = 60, scope = "nonweapon" },
+	{ id = "explicit.stat_1050105434", label = "+# to maximum Mana", test = "+60 to maximum Mana", kind = "mana", sample = 60, scope = "nonweapon" },
+	{ id = "explicit.stat_3981240776", label = "+# to Spirit", test = "+30 to Spirit", kind = "spirit", sample = 30, scope = "nonweapon" },
+	{ id = "explicit.stat_4080418644", label = "+# to Strength", test = "+25 to Strength", kind = "str", sample = 25, scope = "any" },
+	{ id = "explicit.stat_3261801346", label = "+# to Dexterity", test = "+25 to Dexterity", kind = "dex", sample = 25, scope = "any" },
+	{ id = "explicit.stat_328541901", label = "+# to Intelligence", test = "+25 to Intelligence", kind = "int", sample = 25, scope = "any" },
+	{ id = "explicit.stat_3372524247", label = "+#% to Fire Resistance", test = "+30% to Fire Resistance", kind = "fireRes", sample = 30, scope = "nonweapon", resKey = "fire" },
+	{ id = "explicit.stat_4220027924", label = "+#% to Cold Resistance", test = "+30% to Cold Resistance", kind = "coldRes", sample = 30, scope = "nonweapon", resKey = "cold" },
+	{ id = "explicit.stat_1671376347", label = "+#% to Lightning Resistance", test = "+30% to Lightning Resistance", kind = "lightRes", sample = 30, scope = "nonweapon", resKey = "lightning" },
+	{ id = "explicit.stat_2923486259", label = "+#% to Chaos Resistance", test = "+20% to Chaos Resistance", kind = "chaosRes", sample = 20, scope = "nonweapon", resKey = "chaos" },
+	{ id = "explicit.stat_809229260", label = "+# to Armour", test = "+150 to Armour", kind = "armour", sample = 150, scope = "nonweapon" },
+	{ id = "explicit.stat_2144192055", label = "+# to Evasion Rating", test = "+150 to Evasion Rating", kind = "evasion", sample = 150, scope = "nonweapon" },
+	{ id = "explicit.stat_2250533757", label = "#% increased Movement Speed", test = "20% increased Movement Speed", kind = "ms", sample = 20, scope = "boots" },
+	{ id = "explicit.stat_681332047", label = "#% increased Attack Speed", test = "12% increased Attack Speed", kind = "as", sample = 12, scope = "any" },
+	{ id = "explicit.stat_2891184298", label = "#% increased Cast Speed", test = "12% increased Cast Speed", kind = "cs", sample = 12, scope = "any" },
+	{ id = "explicit.stat_2375316951", label = "#% increased Critical Hit Chance", test = "20% increased Critical Hit Chance", kind = "crit", sample = 20, scope = "any" },
+	{ id = "explicit.stat_3556824919", label = "#% increased Critical Damage Bonus", test = "25% increased Critical Damage Bonus", kind = "critDmg", sample = 25, scope = "any" },
+	{ id = "explicit.stat_2974417149", label = "#% increased Spell Damage", test = "30% increased Spell Damage", kind = "spell", sample = 30, scope = "any" },
+	{ id = "explicit.stat_387439868", label = "#% increased Elemental Damage with Attacks", test = "30% increased Elemental Damage with Attacks", kind = "wed", sample = 30, scope = "any" },
+	{ id = "explicit.stat_3141070085", label = "#% increased Elemental Damage", test = "25% increased Elemental Damage", kind = "ele", sample = 25, scope = "any" },
+	{ id = "explicit.stat_803737631", label = "+# to Accuracy Rating", test = "+150 to Accuracy Rating", kind = "acc", sample = 150, scope = "any" },
+	{ id = "explicit.stat_1037193709", label = "Adds # to # Cold Damage", test = "Adds 15 to 25 Cold Damage", kind = "coldDmg", sample = 20, scope = "any" },
+	{ id = "explicit.stat_3336890334", label = "Adds # to # Lightning Damage", test = "Adds 5 to 45 Lightning Damage", kind = "lightDmg", sample = 25, scope = "any" },
+	{ id = "explicit.stat_709508406", label = "Adds # to # Fire Damage", test = "Adds 15 to 25 Fire Damage", kind = "fireDmg", sample = 20, scope = "any" },
+	{ id = "explicit.stat_674553446", label = "Adds # to # Chaos Damage to Attacks", test = "Adds 10 to 20 Chaos Damage to Attacks", kind = "chaosDmg", sample = 15, scope = "any" },
+	-- Martial & Caster weapon-specific local/skill probes
+	{ id = "explicit.stat_1509134228", label = "#% increased Physical Damage", test = "100% increased Physical Damage", kind = "physLocal", sample = 100, scope = "weapon" },
+	{ id = "explicit.stat_1940865751", label = "Adds # to # Physical Damage", test = "Adds 25 to 45 Physical Damage", kind = "physFlat", sample = 35, scope = "weapon" },
+	{ id = "explicit.stat_9187492", label = "+# to Level of all Melee Skills", test = "+2 to Level of all Melee Skills", kind = "lvlMelee", sample = 2, scope = "weapon" },
+	{ id = "explicit.stat_1202301673", label = "+# to Level of all Projectile Skills", test = "+2 to Level of all Projectile Skills", kind = "lvlProj", sample = 2, scope = "weapon" },
+	{ id = "explicit.stat_124131830", label = "+# to Level of all Spell Skills", test = "+2 to Level of all Spell Skills", kind = "lvlSpell", sample = 2, scope = "weapon" },
+	{ id = "explicit.stat_3035140377", label = "+# to Level of all Attack Skills", test = "+2 to Level of all Attack Skills", kind = "lvlAtk", sample = 2, scope = "weapon" },
+	{ id = "explicit.stat_2162097452", label = "+# to Level of all Minion Skills", test = "+2 to Level of all Minion Skills", kind = "lvlMin", sample = 2, scope = "weapon" },
 }
 
 local function matchesSlotType(itemType, slotName)
@@ -1995,7 +2193,7 @@ local function dispatch(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "1.2.0",
+			version = "1.3.0",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -2003,6 +2201,7 @@ local function dispatch(cmd, params)
 	elseif cmd == "get_tree_static" then
 		return extractTreeStatic()
 	elseif cmd == "new_blank_build" then
+		lastImportedLeague = ""
 		local cid = math.floor(tonumber(params.classId) or 0)
 		local bname = tostring(params.name or "Current Build")
 		if GlobalCache and GlobalCache.cachedData and wipeGlobalCache then
@@ -2127,11 +2326,13 @@ local function dispatch(cmd, params)
 		if type(xml) ~= "string" or xml == "" then
 			error("missing xml parameter")
 		end
+		lastImportedLeague = ""
 		loadBuildFromXML(xml, params.name or "Imported Build")
 		runRecalc()
 		autoSelectBestMainSkill()
 		return extractSnapshot()
-	elseif cmd == "load_json" then
+	elseif cmd == "load_json" or cmd == "merge_character_json" then
+		local isMerge = (cmd == "merge_character_json")
 		local rawJson = params.json
 		if type(rawJson) ~= "string" or rawJson == "" then
 			error("missing json parameter")
@@ -2142,7 +2343,8 @@ local function dispatch(cmd, params)
 		end
 
 		-- Case A: PoE 2 in-game BuildPlanner `.build` JSON ({ name, ascendancy, passives = [...], skills = [...] })
-		if type(parsed.passives) == "table" and parsed.character == nil and parsed.equipment == nil and (#parsed.passives > 0 or type(parsed.skills) == "table" or parsed.ascendancy ~= nil) then
+		if not isMerge and type(parsed.passives) == "table" and parsed.character == nil and parsed.equipment == nil and (#parsed.passives > 0 or type(parsed.skills) == "table" or parsed.ascendancy ~= nil) then
+			lastImportedLeague = ""
 			__mainObject__.main:SetMode("BUILD", false, "")
 			runCallback("OnFrame")
 			local bname = tostring(params.name or parsed.name or "Imported .build")
@@ -2185,26 +2387,93 @@ local function dispatch(cmd, params)
 		p.mastery_effects = type(p.mastery_effects) == "table" and p.mastery_effects or {}
 		charData.passives = p
 
-		__mainObject__.main:SetMode("BUILD", false, "")
-		runCallback("OnFrame")
+		if type(charData.league) == "string" and charData.league ~= "" then
+			lastImportedLeague = charData.league
+		end
 
+		local syncTree = not isMerge or (params.syncTree == true)
+		local syncItems = not isMerge or (params.syncItems == true)
+		local syncJewels = not isMerge or (params.syncJewels == true)
+		local syncSkills = not isMerge or (params.syncSkills == true)
+		local fullOverwrite = (not isMerge) or (syncTree and syncItems and syncSkills)
+
+		if fullOverwrite then
+			local prevName = build.buildName
+			__mainObject__.main:SetMode("BUILD", false, "")
+			runCallback("OnFrame")
+
+			if charData.class and build.latestTree and build.latestTree.internalAscendNameMap and build.latestTree.internalAscendNameMap[charData.class] then
+				charData.class = build.latestTree.internalAscendNameMap[charData.class].ascendClass.name
+			end
+
+			build.importTab:ImportPassiveTreeAndJewels(charData)
+			build.calcsTab:BuildOutput()
+			build.importTab:ImportItemsAndSkills(charData)
+
+			local chosenName = params.name
+			if not chosenName or chosenName == "" or chosenName == "Imported Character" then
+				if isMerge and prevName and prevName ~= "" and prevName ~= "Current Build" then
+					chosenName = prevName
+				else
+					chosenName = charData.name and (tostring(charData.name) .. (charData.class and (" (" .. tostring(charData.class) .. ")") or "")) or "Imported Character"
+				end
+			end
+			build.buildName = tostring(chosenName)
+			build.itemsTab:PopulateSlots()
+			build.configTab:BuildModList()
+			runRecalc()
+			autoSelectBestMainSkill()
+			return extractSnapshot()
+		end
+
+		-- Selective merge preserving non-selected domains (e.g. planned Passive Tree & Stages)
 		if charData.class and build.latestTree and build.latestTree.internalAscendNameMap and build.latestTree.internalAscendNameMap[charData.class] then
 			charData.class = build.latestTree.internalAscendNameMap[charData.class].ascendClass.name
 		end
-
-		build.importTab:ImportPassiveTreeAndJewels(charData)
-		build.calcsTab:BuildOutput()
-		build.importTab:ImportItemsAndSkills(charData)
-
-		local chosenName = params.name
-		if not chosenName or chosenName == "" or chosenName == "Imported Character" then
-			chosenName = charData.name and (tostring(charData.name) .. (charData.class and (" (" .. tostring(charData.class) .. ")") or "")) or "Imported Character"
+		local ctrls = build.importTab and build.importTab.controls or {}
+		if syncTree then
+			local prevClrJ = ctrls.charImportTreeClearJewels and ctrls.charImportTreeClearJewels.state
+			if ctrls.charImportTreeClearJewels then ctrls.charImportTreeClearJewels.state = syncJewels end
+			build.importTab:ImportPassiveTreeAndJewels(charData)
+			if ctrls.charImportTreeClearJewels and prevClrJ ~= nil then ctrls.charImportTreeClearJewels.state = prevClrJ end
+		elseif syncJewels then
+			build.spec.jewel_data = copyTable(charData.passives.jewel_data)
+			for _, slot in pairs(build.itemsTab.slots or {}) do
+				if slot.selItemId ~= 0 and slot.nodeId then
+					build.itemsTab:DeleteItem(build.itemsTab.items[slot.selItemId])
+				end
+			end
+			for _, itemData in ipairs(charData.jewels) do
+				build.importTab:ImportItem(itemData)
+			end
+			build.itemsTab:PopulateSlots()
+			build.itemsTab:AddUndoState()
 		end
-		build.buildName = tostring(chosenName)
+
+		if syncItems or syncSkills then
+			local prevClrI = ctrls.charImportItemsClearItems and ctrls.charImportItemsClearItems.state
+			local prevClrS = ctrls.charImportItemsClearSkills and ctrls.charImportItemsClearSkills.state
+			if ctrls.charImportItemsClearItems then ctrls.charImportItemsClearItems.state = syncItems end
+			if ctrls.charImportItemsClearSkills then ctrls.charImportItemsClearSkills.state = syncSkills end
+			local workData = {}
+			for k, v in pairs(charData) do workData[k] = v end
+			workData.equipment = syncItems and charData.equipment or {}
+			workData.skills = syncSkills and charData.skills or {}
+			build.importTab:ImportItemsAndSkills(workData)
+			if ctrls.charImportItemsClearItems and prevClrI ~= nil then ctrls.charImportItemsClearItems.state = prevClrI end
+			if ctrls.charImportItemsClearSkills and prevClrS ~= nil then ctrls.charImportItemsClearSkills.state = prevClrS end
+		end
+
+		if charData.level and tonumber(charData.level) then
+			build.characterLevel = tonumber(charData.level)
+			build.characterLevelAutoMode = false
+		end
 		build.itemsTab:PopulateSlots()
 		build.configTab:BuildModList()
 		runRecalc()
-		autoSelectBestMainSkill()
+		if syncSkills then
+			autoSelectBestMainSkill()
+		end
 		return extractSnapshot()
 	elseif cmd == "get_snapshot" then
 		return extractSnapshot()
@@ -3217,46 +3486,202 @@ local function dispatch(cmd, params)
 		}
 	elseif cmd == "trade_generate_query" or cmd == "trade_buy_similar" then
 		local slotName = tostring(params.slotName or "Ring 1")
-		local league = tostring(params.league or "Standard")
+		local league = tostring(params.league or (lastImportedLeague ~= "" and lastImportedLeague or "Standard"))
+		if league:gsub("%s+", "") == "" then league = "Standard" end
 		local mode = tostring(params.mode or "dps") -- dps | ehp | balanced
+		local statusOpt = tostring(params.status or "securable")
+		if statusOpt ~= "securable" and statusOpt ~= "available" and statusOpt ~= "online" and statusOpt ~= "any" then
+			statusOpt = "securable"
+		end
 		local maxPrice = tonumber(params.maxPrice)
 		local currency = tostring(params.currency or "divine")
-		local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
-		baseOut = baseOut or build.calcsTab.mainOutput or {}
-		local baseDps = num(baseOut.CombinedDPS > 0 and baseOut.CombinedDPS or baseOut.TotalDPS)
-		local baseEhp = num(baseOut.TotalEHP)
-		local baseItemText = makeTradeBaseText(slotName)
+		local okTH, tradeHelpers = pcall(LoadModule, "Classes/TradeHelpers")
+		local slotCtrl = build.itemsTab.slots and build.itemsTab.slots[slotName]
+		local curItem = slotCtrl and num(slotCtrl.selItemId) > 0 and build.itemsTab.items[slotCtrl.selItemId] or nil
 
-		local weights = {}
-		local statsOut = {}
-		if build.itemsTab.slots[slotName] then
-			for _, spec in ipairs(TRADE_STAT_SPECS) do
-				local rawProbe = "Rarity: RARE\nProbe\n" .. baseItemText .. "\nImplicits: 0\n" .. spec.test
-				local okP, probeItem = pcall(function() return new("Item"):Item(rawProbe) end)
-				if okP and probeItem and probeItem.base then
-					local okCalc, outWith = pcall(calcFunc, { repSlotName = slotName, repItem = probeItem })
-					if okCalc and outWith then
-						local dDps = pctDiff(num(outWith.CombinedDPS > 0 and outWith.CombinedDPS or outWith.TotalDPS), baseDps)
-						local dEhp = pctDiff(num(outWith.TotalEHP), baseEhp)
-						local score
-						if mode == "ehp" then
-							score = dEhp * 1.0 + dDps * 0.15
-						elseif mode == "balanced" then
-							score = dDps * 0.65 + dEhp * 0.65
-						else
-							score = dDps * 1.0 + dEhp * 0.2
+		local categoryStr = nil
+		if okTH and tradeHelpers and tradeHelpers.getTradeCategory then
+			local okCat, cat = pcall(tradeHelpers.getTradeCategory, slotName, curItem)
+			if okCat and type(cat) == "string" and cat ~= "" then
+				categoryStr = cat
+			end
+		end
+		if not categoryStr then
+			categoryStr = SLOT_TO_TRADE_CAT[slotName] or "accessory.ring"
+		end
+
+		local encodedLeague = league:gsub("[^%w%-%.%_%~]", function(c)
+			return string.format("%%%02X", string.byte(c))
+		end):gsub(" ", "%%20")
+
+		local function encodeTradeQuery(queryTable)
+			local jsonStr = dkjson.encode(queryTable)
+			local encoded = nil
+			if okTH and tradeHelpers and tradeHelpers.B64GzipEncode then
+				local okEnc, enc = pcall(tradeHelpers.B64GzipEncode, jsonStr)
+				if okEnc and type(enc) == "string" and #enc > 0 then
+					encoded = enc:gsub("=+$", "")
+				end
+			end
+			if not encoded then
+				local okGz, gz = pcall(Deflate, jsonStr, true)
+				if okGz and gz and #gz > 0 then
+					encoded = b64urlEncode(gz)
+				else
+					encoded = b64urlEncode(jsonStr)
+				end
+			end
+			return jsonStr, "https://www.pathofexile.com/trade2/search/poe2/" .. encodedLeague .. "/" .. encoded
+		end
+
+		if cmd == "trade_buy_similar" then
+			if not curItem then
+				error("No item equipped in " .. slotName .. " to match similar listings.")
+			end
+			local isUnique = (curItem.rarity == "UNIQUE" or curItem.rarity == "RELIC")
+			local filters = {}
+			if maxPrice and maxPrice > 0 then
+				filters.trade_filters = { filters = { price = { option = currency, max = maxPrice } } }
+			end
+			local queryTable = {
+				status = { option = statusOpt },
+				stats = { { type = "and", filters = {} } },
+				filters = filters,
+			}
+			local matchedRows = {}
+			if isUnique then
+				queryTable.name = stripColorCodes(curItem.title or curItem.name or "")
+				queryTable.type = stripColorCodes(curItem.baseName or "")
+				matchedRows[#matchedRows + 1] = {
+					id = "unique.name",
+					label = queryTable.name .. " (" .. queryTable.type .. ")",
+					weight = 1.0,
+					dpsPct = 0,
+					ehpPct = 0,
+				}
+			else
+				filters.type_filters = { filters = { category = { option = categoryStr } } }
+				local okBS, buySimilar = pcall(LoadModule, "Classes/CompareBuySimilar")
+				if okBS and buySimilar and buySimilar.addModEntries then
+					local modSources = {
+						{ list = curItem.enchantModLines, type = "enchant" },
+						{ list = curItem.implicitModLines, type = "implicit" },
+						{ list = curItem.explicitModLines, type = "explicit" },
+					}
+					local okMod, modEntries = pcall(buySimilar.addModEntries, curItem, modSources)
+					if okMod and type(modEntries) == "table" then
+						for _, entry in ipairs(modEntries) do
+							if #matchedRows >= 6 then break end
+							if entry.tradeIds and #entry.tradeIds > 0 then
+								local valObj = nil
+								if entry.isOption and entry.value then
+									valObj = { min = entry.value, max = entry.value }
+								elseif entry.value then
+									if entry.invert then
+										valObj = { max = -math.floor(entry.value * 0.8) }
+									else
+										valObj = { min = math.floor(entry.value * 0.8) }
+									end
+								end
+								if #entry.tradeIds == 1 then
+									local f = { id = entry.tradeIds[1] }
+									if valObj then f.value = valObj end
+									queryTable.stats[1].filters[#queryTable.stats[1].filters + 1] = f
+								else
+									local cf = { type = "count", value = { min = 1 }, filters = {} }
+									for _, tid in ipairs(entry.tradeIds) do
+										local f = { id = tid }
+										if valObj then f.value = valObj end
+										cf.filters[#cf.filters + 1] = f
+									end
+									queryTable.stats[#queryTable.stats + 1] = cf
+								end
+								local lbl = (entry.formattedLines and entry.formattedLines[1]) and stripColorCodes(entry.formattedLines[1]) or entry.tradeIds[1]
+								matchedRows[#matchedRows + 1] = {
+									id = entry.tradeIds[1],
+									label = lbl,
+									weight = entry.value and math.floor(entry.value * 0.8) or 1,
+									dpsPct = 0,
+									ehpPct = 0,
+								}
+							end
 						end
-						local perUnit = score / math.max(1, spec.sample)
-						if perUnit > 0.0005 then
-							local w = math.floor(perUnit * 10000 + 0.5) / 1000
-							weights[#weights + 1] = { id = spec.id, weight = w }
-							statsOut[#statsOut + 1] = {
-								id = spec.id,
-								label = spec.label,
-								weight = w,
-								dpsPct = dDps,
-								ehpPct = dEhp,
-							}
+					end
+				end
+			end
+			local jsonStr, url = encodeTradeQuery(queryTable)
+			return {
+				slotName = slotName,
+				league = league,
+				mode = "similar",
+				category = categoryStr,
+				status = statusOpt,
+				url = url,
+				queryJson = jsonStr,
+				weights = matchedRows,
+			}
+		end
+
+		-- Weighted upgrade finder (marginal probes against a neutral blank base item)
+		local calcFunc, liveOut = build.calcsTab:GetMiscCalculator()
+		liveOut = liveOut or build.calcsTab.mainOutput or {}
+		local resistState = extractResistState(liveOut)
+		local baseItemText = makeTradeBaseText(slotName)
+		local curType = (curItem and curItem.base and curItem.base.type) or (curItem and curItem.type) or ""
+		local isOffhandOnly = OFFHAND_ONLY_TYPES[curType] == true
+		local isWeaponSlot = (slotName:find("^Weapon") ~= nil) and not isOffhandOnly
+		local isBoots = (slotName == "Boots")
+
+		local rawBlank = "Rarity: RARE\nBaseline\n" .. baseItemText .. "\nImplicits: 0"
+		local okBlank, blankItem = pcall(function() return new("Item"):Item(rawBlank) end)
+		local baselineOut = liveOut
+		if slotCtrl and okBlank and blankItem and blankItem.base then
+			local okBO, bo = pcall(calcFunc, { repSlotName = slotName, repItem = blankItem })
+			if okBO and bo then baselineOut = bo end
+		end
+		local baseDps = num(baselineOut.CombinedDPS > 0 and baselineOut.CombinedDPS or baselineOut.TotalDPS)
+		local baseEhp = num(baselineOut.TotalEHP)
+
+		local statsOut = {}
+		if slotCtrl then
+			for _, spec in ipairs(TRADE_STAT_SPECS) do
+				local skip = false
+				if spec.resKey and resistState[spec.resKey] and (resistState[spec.resKey].locked or resistState[spec.resKey].ignored) then
+					skip = true
+				elseif spec.scope == "weapon" and not isWeaponSlot then
+					skip = true
+				elseif spec.scope == "nonweapon" and isWeaponSlot then
+					skip = true
+				elseif spec.scope == "boots" and not isBoots then
+					skip = true
+				end
+				if not skip then
+					local rawProbe = "Rarity: RARE\nProbe\n" .. baseItemText .. "\nImplicits: 0\n" .. spec.test
+					local okP, probeItem = pcall(function() return new("Item"):Item(rawProbe) end)
+					if okP and probeItem and probeItem.base then
+						local okCalc, outWith = pcall(calcFunc, { repSlotName = slotName, repItem = probeItem })
+						if okCalc and outWith then
+							local dDps = pctDiff(num(outWith.CombinedDPS > 0 and outWith.CombinedDPS or outWith.TotalDPS), baseDps)
+							local dEhp = pctDiff(num(outWith.TotalEHP), baseEhp)
+							local score
+							if mode == "ehp" then
+								score = dEhp * 1.0 + dDps * 0.15
+							elseif mode == "balanced" then
+								score = dDps * 0.65 + dEhp * 0.65
+							else
+								score = dDps * 1.0 + dEhp * 0.2
+							end
+							local perUnit = score / math.max(1, spec.sample)
+							if perUnit > 0.0005 then
+								local w = math.floor(perUnit * 10000 + 0.5) / 1000
+								statsOut[#statsOut + 1] = {
+									id = spec.id,
+									label = spec.label,
+									weight = w,
+									dpsPct = dDps,
+									ehpPct = dEhp,
+								}
+							end
 						end
 					end
 				end
@@ -3267,50 +3692,39 @@ local function dispatch(cmd, params)
 		local topStats = {}
 		for i = 1, math.min(#statsOut, 10) do
 			topStats[#topStats + 1] = statsOut[i]
-			topWeights[#topWeights + 1] = { id = statsOut[i].id, weight = statsOut[i].weight }
+			topWeights[#topWeights + 1] = { id = statsOut[i].id, value = { weight = statsOut[i].weight } }
 		end
 
 		local filters = {
-			type_filters = { filters = { category = { option = SLOT_TO_TRADE_CAT[slotName] or "accessory.ring" } } },
+			type_filters = {
+				filters = {
+					category = { option = categoryStr },
+					rarity = { option = "nonunique" },
+				},
+			},
 		}
 		if maxPrice and maxPrice > 0 then
 			filters.trade_filters = { filters = { price = { option = currency, max = maxPrice } } }
 		end
-		if cmd == "trade_buy_similar" then
-			local slotCtrl = build.itemsTab.slots[slotName]
-			local curItem = slotCtrl and slotCtrl.selItemId > 0 and build.itemsTab.items[slotCtrl.selItemId] or nil
-			if curItem and curItem.baseName and curItem.baseName ~= "" then
-				filters.type_filters.filters.category = { option = SLOT_TO_TRADE_CAT[slotName] or "accessory.ring" }
-			end
-		end
-		local queryObj = {
-			query = {
-				status = { option = "online" },
-				stats = {
-					{
-						type = "weight",
-						filters = topWeights,
-						value = { min = 0.01 },
-					},
+		local queryTable = {
+			status = { option = statusOpt },
+			stats = {
+				{
+					type = "weight",
+					filters = topWeights,
+					value = { min = 0.01 },
 				},
-				filters = filters,
 			},
-			sort = { ["statgroup.0"] = "desc" },
+			filters = filters,
 		}
-		local jsonStr = dkjson.encode(queryObj)
-		local encoded = ""
-		local okGz, gz = pcall(Deflate, jsonStr, true)
-		if okGz and gz and #gz > 0 then
-			encoded = b64urlEncode(gz)
-		else
-			encoded = b64urlEncode(jsonStr)
-		end
-		local urlLeague = league:gsub("%s+", "%%20")
+		local jsonStr, url = encodeTradeQuery(queryTable)
 		return {
 			slotName = slotName,
 			league = league,
 			mode = mode,
-			url = "https://www.pathofexile.com/trade2/search/poe2/" .. urlLeague .. "/" .. encoded,
+			category = categoryStr,
+			status = statusOpt,
+			url = url,
 			queryJson = jsonStr,
 			weights = topStats,
 		}
@@ -3463,6 +3877,23 @@ local function dispatch(cmd, params)
 				top = top,
 				scores = scores,
 			}
+		elseif op == "migrate_version" then
+			local targetVer = tostring(params.version or latestTreeVersion or "1_0")
+			if build.treeTab and build.treeTab.ConvertToVersion then
+				local okConv, errConv = pcall(function()
+					build.treeTab:ConvertToVersion(targetVer, true, false)
+				end)
+				if not okConv then
+					error("Tree migration failed: " .. tostring(errConv))
+				end
+			else
+				error("ConvertToVersion unavailable on build.treeTab")
+			end
+			if build.spec and build.spec.BuildAllDependsAndPaths then
+				pcall(function() build.spec:BuildAllDependsAndPaths() end)
+			end
+			runRecalc()
+			return extractSnapshot()
 		end
 
 		local nodeId = tonumber(params.nodeId)
@@ -3552,9 +3983,147 @@ local function dispatch(cmd, params)
 			build.spec:AddUndoState()
 			runRecalc()
 			return extractSnapshot()
+		elseif op == "socket_jewel_preview" then
+			local slotName = "Jewel " .. tostring(nodeId)
+			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+			baseOut = baseOut or build.calcsTab.mainOutput or {}
+			local baseDps = num(baseOut.CombinedDPS > 0 and baseOut.CombinedDPS or baseOut.TotalDPS)
+			local baseEhp = num(baseOut.TotalEHP)
+			local slotCtrl = build.itemsTab.slots and build.itemsTab.slots[slotName]
+			local curId = slotCtrl and num(slotCtrl.selItemId) or 0
+			local equippedSet = {}
+			for _, sc in pairs(build.itemsTab.slots or {}) do
+				local id = num(sc.selItemId)
+				if id > 0 then equippedSet[id] = true end
+			end
+			local candidates = {}
+			for _, iid in ipairs(build.itemsTab.itemOrderList or {}) do
+				local it = build.itemsTab.items[iid]
+				if it and it.base and it.base.type == "Jewel" and iid ~= curId and not equippedSet[iid] then
+					local dpsDiff, dpsPct, ehpDiff, ehpPct = 0, 0, 0, 0
+					if slotCtrl then
+						local okC, newOut = pcall(calcFunc, { repSlotName = slotName, repItem = it })
+						if okC and newOut then
+							local nd = num(newOut.CombinedDPS > 0 and newOut.CombinedDPS or newOut.TotalDPS)
+							local ne = num(newOut.TotalEHP)
+							dpsDiff = nd - baseDps
+							dpsPct = pctDiff(nd, baseDps)
+							ehpDiff = ne - baseEhp
+							ehpPct = pctDiff(ne, baseEhp)
+						end
+					end
+					local s = itemSummary(it)
+					candidates[#candidates + 1] = {
+						itemId = iid,
+						name = s.name,
+						baseName = s.baseName,
+						rarity = s.rarity,
+						mods = s.mods,
+						raw = s.raw,
+						dpsDiff = dpsDiff,
+						dpsPct = dpsPct,
+						ehpDiff = ehpDiff,
+						ehpPct = ehpPct,
+					}
+				end
+			end
+			table.sort(candidates, function(a, b)
+				if math.abs(a.dpsPct - b.dpsPct) > 0.05 then return a.dpsPct > b.dpsPct end
+				return a.ehpPct > b.ehpPct
+			end)
+			return {
+				nodeId = nodeId,
+				slotName = slotName,
+				currentItemId = curId,
+				candidates = candidates,
+			}
 		else
 			error("Unknown tree_action op: " .. tostring(op))
 		end
+	elseif cmd == "coach_analyze" then
+		local mainOut = build.calcsTab and build.calcsTab.mainOutput or {}
+		local rs = extractResistState(mainOut)
+		local hints = extractCoachHints(mainOut, rs)
+		local supportUpgrades = {}
+		local gi = math.floor(tonumber(build.mainSocketGroup or 1))
+		local grp = build.skillsTab and build.skillsTab.socketGroupList and build.skillsTab.socketGroupList[gi]
+		local activeSkill = grp and findActiveSkillForGroup(grp) or nil
+		local baseDps = num(mainOut.CombinedDPS > 0 and mainOut.CombinedDPS or mainOut.TotalDPS)
+		if grp and activeSkill and baseDps > 0 then
+			local existingNames = {}
+			for _, og in ipairs(build.skillsTab.socketGroupList) do
+				for _, gm in ipairs(og.gemList or {}) do
+					local n = (gm.nameSpec or (gm.gemData and gm.gemData.name) or ""):lower()
+					if n ~= "" then existingNames[n] = true end
+				end
+			end
+			local curStr, curDex, curInt = num(mainOut.Str), num(mainOut.Dex), num(mainOut.Int)
+			local baseSpirit = num(mainOut.SpiritUnreserved)
+			local baseRegen = num(mainOut.ManaRegenRecovery)
+			local candidates = {}
+			for _, g in pairs(data.gems or {}) do
+				local ge = g.grantedEffect
+				if ge and ge.support == true and g.name and not existingNames[g.name:lower()] then
+					local okSup, resSup = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, activeSkill)
+					if okSup and resSup == true then
+						candidates[#candidates + 1] = g
+					end
+				end
+			end
+			table.sort(candidates, function(a, b) return a.name < b.name end)
+			local prevMain = build.mainSocketGroup
+			local prevCalcsGrp = build.calcsTab.input and build.calcsTab.input.skill_number or prevMain
+			local origLen = #grp.gemList
+			local evalCap = math.min(#candidates, 30)
+			for i = 1, evalCap do
+				local g = candidates[i]
+				local lvl = math.min((g.grantedEffect.levels and #g.grantedEffect.levels) or 18, math.max(1, math.floor(num(build.characterLevel or 18) / 4)))
+				if lvl < 1 then lvl = 1 end
+				local ld = g.grantedEffect.levels and g.grantedEffect.levels[lvl]
+				local reqLvl = ld and num(ld.levelRequirement) or 1
+				local rStr = (g.reqStr and g.reqStr > 0 and calcLib and calcLib.getGemStatRequirement) and calcLib.getGemStatRequirement(reqLvl, g.reqStr, true) or 0
+				local rDex = (g.reqDex and g.reqDex > 0 and calcLib and calcLib.getGemStatRequirement) and calcLib.getGemStatRequirement(reqLvl, g.reqDex, true) or 0
+				local rInt = (g.reqInt and g.reqInt > 0 and calcLib and calcLib.getGemStatRequirement) and calcLib.getGemStatRequirement(reqLvl, g.reqInt, true) or 0
+				if rStr <= curStr and rDex <= curDex and rInt <= curInt then
+					local tempGem = newGemInstance(g, lvl, 0)
+					grp.gemList[origLen + 1] = tempGem
+					pcall(function() build.skillsTab:ProcessSocketGroup(grp) end)
+					build.mainSocketGroup = gi
+					if build.calcsTab.input then build.calcsTab.input.skill_number = gi end
+					local okRun, runEnv = pcall(function() return build.calcsTab.calcs.buildOutput(build, "MAIN") end)
+					local out = (okRun and runEnv and runEnv.player and runEnv.player.output) or nil
+					grp.gemList[origLen + 1] = nil
+					if out then
+						local nd = num(out.CombinedDPS > 0 and out.CombinedDPS or out.TotalDPS)
+						local pct = pctDiff(nd, baseDps)
+						local spiritDelta = num(out.SpiritUnreserved) - baseSpirit
+						local mps = num(out.ManaPerSecondCost)
+						local manaSafe = (mps <= 0) or (mps <= baseRegen * 1.15)
+						if pct > 8.0 and spiritDelta >= 0 and manaSafe then
+							supportUpgrades[#supportUpgrades + 1] = {
+								groupIndex = gi,
+								groupLabel = stripColorCodes(grp.label or grp.displayName or ("Skill #" .. gi)),
+								gemId = g.id,
+								gemName = stripColorCodes(g.name),
+								level = lvl,
+								dpsPct = pct,
+								dpsDiff = nd - baseDps,
+							}
+						end
+					end
+				end
+			end
+			pcall(function() build.skillsTab:ProcessSocketGroup(grp) end)
+			build.mainSocketGroup = prevMain
+			if build.calcsTab.input then build.calcsTab.input.skill_number = prevCalcsGrp end
+			pcall(function() build.calcsTab:BuildOutput() end)
+			table.sort(supportUpgrades, function(a, b) return a.dpsPct > b.dpsPct end)
+			while #supportUpgrades > 3 do table.remove(supportUpgrades) end
+		end
+		return {
+			hints = hints,
+			supportUpgrades = supportUpgrades,
+		}
 	elseif cmd == "export_xml" then
 		if not build.calcsTab or not build.calcsTab.mainOutput or build.buildFlag then
 			runRecalc()

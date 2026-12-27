@@ -69,6 +69,12 @@ impl CompareManager {
                 }
                 s
             }
+            "guide" => {
+                let catalog = crate::guides::GuideCatalog::new(self.root_dir.clone());
+                let (gtitle, xml) = catalog.resolve_guide_xml(value)?;
+                let nice = name.filter(|s| !s.trim().is_empty()).unwrap_or(&gtitle);
+                ref_eng.load_xml(&xml, nice)?
+            }
             other => {
                 return Err(EngineError::Lua(format!(
                     "Unsupported compare reference source: {}",

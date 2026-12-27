@@ -120,10 +120,24 @@ pub fn answer_question(query: &str, snapshot: &Value) -> AskResponse {
     }
 
     if q.contains("warn") || q.contains("problem") || q.contains("issue") {
+        let rs = snapshot.get("resistState");
         let mut facts = Vec::new();
-        if fire < 75.0 { facts.push(format!("Fire Resistance uncapped ({:.0}% / 75%)", fire)); }
-        if cold < 75.0 { facts.push(format!("Cold Resistance uncapped ({:.0}% / 75%)", cold)); }
-        if light < 75.0 { facts.push(format!("Lightning Resistance uncapped ({:.0}% / 75%)", light)); }
+        let mut info_notes = Vec::new();
+        for (key, label, val) in [("fire", "Fire", fire), ("cold", "Cold", cold), ("lightning", "Lightning", light)] {
+            let elem = rs.and_then(|r| r.get(key));
+            let max_v = elem.and_then(|e| e.get("max")).and_then(|x| x.as_f64()).unwrap_or(75.0);
+            let locked = elem.and_then(|e| e.get("locked")).and_then(|x| x.as_bool()).unwrap_or(false);
+            let ignored = elem.and_then(|e| e.get("ignored")).and_then(|x| x.as_bool()).unwrap_or(false);
+            let lock_src = elem.and_then(|e| e.get("lockSource")).and_then(|x| x.as_str()).unwrap_or("");
+            if locked {
+                let src = if lock_src.is_empty() { "an equipped unique or keystone" } else { lock_src };
+                info_notes.push(format!("{} Resistance is intentionally locked at {:.0}% by {}", label, val, src));
+            } else if ignored {
+                info_notes.push(format!("{} Resistance is ignored by an equipped unique or keystone", label));
+            } else if val < max_v {
+                facts.push(format!("{} Resistance uncapped ({:.0}% / {:.0}%)", label, val, max_v));
+            }
+        }
         for w in &warnings {
             facts.push((*w).to_string());
         }
@@ -133,10 +147,15 @@ pub fn answer_question(query: &str, snapshot: &Value) -> AskResponse {
             "Active Build Warnings & Gaps"
         };
         let body = if facts.is_empty() {
-            "All elemental resistances are capped at 75%+ and PoB 2 reports zero active configuration or requirement warnings.".into()
+            if info_notes.is_empty() {
+                "All cap-able elemental resistances are capped and PoB 2 reports zero active configuration or requirement warnings.".into()
+            } else {
+                format!("All cap-able elemental resistances are capped and PoB 2 reports zero warnings. Note: {}.", info_notes.join("; "))
+            }
         } else {
             format!("Found {} item(s) worth addressing before high-tier mapping.", facts.len())
         };
+        facts.extend(info_notes);
         return AskResponse {
             query: query.to_string(),
             headline: headline.into(),
@@ -147,28 +166,62 @@ pub fn answer_question(query: &str, snapshot: &Value) -> AskResponse {
     }
 
     if q.contains("resist") || q.contains("cap") || q.contains("lightning") || q.contains("fire") || q.contains("cold") || q.contains("chaos") {
+        let rs = snapshot.get("resistState");
         let mut gaps = Vec::new();
-        if fire < 75.0 { gaps.push(format!("Fire needs +{:.0}% (now {:.0}%)", 75.0 - fire, fire)); }
-        if cold < 75.0 { gaps.push(format!("Cold needs +{:.0}% (now {:.0}%)", 75.0 - cold, cold)); }
-        if light < 75.0 { gaps.push(format!("Lightning needs +{:.0}% (now {:.0}%)", 75.0 - light, light)); }
-        let body = if gaps.is_empty() {
+        let mut locked_notes = Vec::new();
+        for (key, label, val) in [("fire", "Fire", fire), ("cold", "Cold", cold), ("lightning", "Lightning", light)] {
+            let elem = rs.and_then(|r| r.get(key));
+            let max_v = elem.and_then(|e| e.get("max")).and_then(|x| x.as_f64()).unwrap_or(75.0);
+            let locked = elem.and_then(|e| e.get("locked")).and_then(|x| x.as_bool()).unwrap_or(false);
+            let ignored = elem.and_then(|e| e.get("ignored")).and_then(|x| x.as_bool()).unwrap_or(false);
+            let lock_src = elem.and_then(|e| e.get("lockSource")).and_then(|x| x.as_str()).unwrap_or("");
+            let armour_pct = elem.and_then(|e| e.get("armourAppliesPct")).and_then(|x| x.as_f64()).unwrap_or(0.0);
+            if locked {
+                let src = if lock_src.is_empty() { "an equipped unique or keystone" } else { lock_src };
+                let extra = if armour_pct > 0.0 {
+                    format!(" ({:.0}% of Armour applies to {} hits)", armour_pct, label)
+                } else if src.to_lowercase().contains("leviathan") {
+                    " (model Armour mitigation using Leviathan Scales in Smart Config)".into()
+                } else {
+                    String::new()
+                };
+                locked_notes.push(format!("{} Resistance is locked at {:.0}% by {}{} — adding {} Res on gear will have no effect.", label, val, src, extra, label));
+            } else if ignored {
+                locked_notes.push(format!("{} Resistance does not affect {} damage taken due to an equipped unique or keystone.", label, label));
+            } else if val < max_v {
+                gaps.push(format!("{} needs +{:.0}% (now {:.0}% / {:.0}%)", label, max_v - val, val, max_v));
+            }
+        }
+        let body = if gaps.is_empty() && locked_notes.is_empty() {
             format!(
                 "Your elemental resistances are capped (Fire {:.0}%, Cold {:.0}%, Lightning {:.0}%). Chaos Resistance is currently {:.0}%.",
                 fire, cold, light, chaos
             )
-        } else {
+        } else if gaps.is_empty() {
             format!(
-                "Endgame applies a -60% elemental penalty. You are currently short on: {}. Fixing a Ring or Belt slot via Check Item (Ctrl+V) is usually the fastest upgrade.",
-                gaps.join(", ")
+                "All cap-able elemental resistances are capped. {}",
+                locked_notes.join(" ")
             )
+        } else {
+            let mut msg = format!(
+                "Endgame applies a -60% elemental penalty. You are currently short on: {}. Fixing a Ring, Belt, or empty Rune socket is usually the fastest upgrade.",
+                gaps.join(", ")
+            );
+            if !locked_notes.is_empty() {
+                msg.push(' ');
+                msg.push_str(&locked_notes.join(" "));
+            }
+            msg
         };
+        let mut facts = vec![
+            format!("Fire {:.0}%  ·  Cold {:.0}%  ·  Lightning {:.0}%  ·  Chaos {:.0}%", fire, cold, light, chaos),
+        ];
+        facts.extend(locked_notes);
         return AskResponse {
             query: query.to_string(),
             headline: "Resistance Cap Check".into(),
             body,
-            grounded_facts: vec![
-                format!("Fire {:.0}%  ·  Cold {:.0}%  ·  Lightning {:.0}%  ·  Chaos {:.0}%", fire, cold, light, chaos),
-            ],
+            grounded_facts: facts,
             suggested_tab: Some("gear"),
         };
     }

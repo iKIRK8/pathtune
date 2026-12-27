@@ -19,12 +19,16 @@ export interface Vitals {
   BlockChance: number;
   FireResist: number;
   FireResistOverCap: number;
+  FireResistMax?: number;
   ColdResist: number;
   ColdResistOverCap: number;
+  ColdResistMax?: number;
   LightningResist: number;
   LightningResistOverCap: number;
+  LightningResistMax?: number;
   ChaosResist: number;
   ChaosResistOverCap: number;
+  ChaosResistMax?: number;
   PhysicalMaximumHitTaken: number;
   FireMaximumHitTaken: number;
   ColdMaximumHitTaken: number;
@@ -34,7 +38,53 @@ export interface Vitals {
   Dex: number;
   Int: number;
   MovementSpeedMod: number;
-  [key: string]: number;
+  [key: string]: number | undefined;
+}
+
+export interface ResistElemState {
+  value: number;
+  max: number;
+  overCap: number;
+  locked: boolean;
+  lockedValue: number | null;
+  lockSource: string;
+  ignored: boolean;
+  armourAppliesPct: number;
+}
+
+export interface ResistState {
+  fire: ResistElemState;
+  cold: ResistElemState;
+  lightning: ResistElemState;
+  chaos: ResistElemState;
+}
+
+export interface CoachHint {
+  id: string;
+  kind: "rune" | "config";
+  severity: "caution" | "info";
+  title: string;
+  detail: string;
+  slotName?: string;
+  runeName?: string;
+  var?: string;
+  value?: number | boolean | string;
+  actionLabel: string;
+}
+
+export interface CoachSupportUpgrade {
+  groupIndex: number;
+  groupLabel: string;
+  gemId: string;
+  gemName: string;
+  level: number;
+  dpsPct: number;
+  dpsDiff: number;
+}
+
+export interface CoachReport {
+  hints: CoachHint[];
+  supportUpgrades: CoachSupportUpgrade[];
 }
 
 export interface BuildMeta {
@@ -42,6 +92,7 @@ export interface BuildMeta {
   level: number;
   className: string;
   ascendClassName: string;
+  league?: string;
   weaponSet: number;
   weaponSetCount?: number;
   pobVersion: string;
@@ -240,16 +291,22 @@ export interface TreeQuestNode {
 
 export interface TreeJewelSocket {
   nodeId: number;
+  slotName?: string;
   itemId: number;
   itemName: string;
   baseName?: string;
   title?: string;
   rarity: string;
+  mods?: string[];
   radius: number;
 }
 
 export interface TreeDynamicState {
   treeVersion: string;
+  latestTreeVersion?: string;
+  treeVersionDisplay?: string;
+  latestTreeVersionDisplay?: string;
+  isOutdatedTree?: boolean;
   classId: number;
   ascendClassId: number;
   allocMode: number;
@@ -312,6 +369,7 @@ export interface ConfigOption {
   label: string;
   type: string;
   value: string | number | boolean | null;
+  placeholder?: number | string | null;
   shown: boolean;
   alreadyActiveFrom: string | null;
   list?: Array<{ val: string | number; label: string }> | null;
@@ -320,6 +378,8 @@ export interface ConfigOption {
 export interface BuildSnapshot {
   meta: BuildMeta;
   vitals: Vitals;
+  resistState?: ResistState;
+  coachHints?: CoachHint[];
   warnings: string[];
   gear: GearSlot[];
   benchItems?: BenchItem[];
@@ -682,6 +742,8 @@ export interface TradeQueryResult {
   slotName: string;
   league: string;
   mode: string;
+  category?: string;
+  status?: string;
   url: string;
   queryJson: string;
   weights: TradeWeightEntry[];
@@ -713,7 +775,62 @@ export interface OAuthSessionStatus {
   clientId: string;
   expiresAt?: number | null;
   lastCharacter?: string | null;
+  lastLeague?: string | null;
   keychainBackend: string;
+}
+
+export interface GuideEntry {
+  id: string;
+  title: string;
+  author: string;
+  className: string;
+  ascendClassName: string;
+  mainSkill: string;
+  playstyle: string;
+  gamePatch: string;
+  treeVersion: string;
+  verifiedAt: string;
+  sourceType: string;
+  sourceUrl?: string | null;
+  bundledXmlPath?: string | null;
+  isPinned: boolean;
+  isCurrentPatch: boolean;
+}
+
+export interface GuidesState {
+  latestTreeVersion: string;
+  source: string;
+  guides: GuideEntry[];
+  pinned: GuideEntry[];
+}
+
+export interface UpdateCheckResult {
+  updateAvailable: boolean;
+  currentVersion: string;
+  latestVersion: string;
+  releaseTag: string;
+  downloadUrl?: string | null;
+  releaseUrl?: string | null;
+}
+
+export interface TreeJewelCandidate {
+  itemId: number;
+  name: string;
+  baseName: string;
+  rarity: string;
+  mods: string[];
+  raw: string;
+  dpsDiff: number;
+  dpsPct: number;
+  ehpDiff: number;
+  ehpPct: number;
+}
+
+export interface TreeJewelPreviewResponse {
+  nodeId: number;
+  slotName: string;
+  currentItemId: number;
+  candidates: TreeJewelCandidate[];
 }
 
 

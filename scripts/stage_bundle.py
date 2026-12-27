@@ -77,6 +77,16 @@ def main() -> int:
     for item in golden_src.glob("*.xml"):
         copy_file(item, eng_dst / "golden_builds" / item.name)
 
+    # 1b. Stage guides/ catalog & verified archetypes
+    guides_src = ROOT / "guides"
+    if guides_src.exists():
+        copy_tree_filtered(
+            guides_src,
+            OUT / "guides",
+            skip_dirs=set(),
+            skip_exts_in={},
+        )
+
     # 2. Stage lean vendor/PathOfBuilding-PoE2/
     pob_src = ROOT / "vendor" / "PathOfBuilding-PoE2"
     pob_dst = OUT / "vendor" / "PathOfBuilding-PoE2"

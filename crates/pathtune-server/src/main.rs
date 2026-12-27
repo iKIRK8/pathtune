@@ -1,5 +1,5 @@
 use axum::{
-    extract::State,
+    extract::{Query, State},
     http::StatusCode,
     response::{IntoResponse, Json, Response},
     routing::{get, post},
@@ -17,6 +17,7 @@ use tower_http::services::{ServeDir, ServeFile};
 struct AppState {
     engine: Arc<EngineSupervisor>,
     compare: Arc<pathtune_engine::CompareManager>,
+    guides: Arc<pathtune_engine::GuideCatalog>,
     oauth: pathtune_engine::OAuthManager,
 }
 
@@ -774,6 +775,196 @@ async fn party_action(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -
     Ok(Json(data))
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OAuthResyncReq {
+    character_name: Option<String>,
+    #[serde(default)]
+    sync_tree: bool,
+    #[serde(default = "default_true")]
+    sync_items: bool,
+    #[serde(default = "default_true")]
+    sync_jewels: bool,
+    #[serde(default)]
+    sync_skills: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+async fn oauth_resync_character(State(st): State<Arc<AppState>>, Json(req): Json<OAuthResyncReq>) -> ApiResult {
+    let oauth = st.oauth.clone();
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || -> Result<Value, EngineError> {
+        let cname = req
+            .character_name
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| oauth.status().last_character)
+            .ok_or_else(|| EngineError::Lua("No connected PoE 2 character selected yet.".into()))?;
+        let raw_json = oauth
+            .fetch_poe2_character_json(&cname)
+            .map_err(EngineError::Lua)?;
+        eng.merge_character_json(json!({
+            "json": raw_json,
+            "name": cname,
+            "syncTree": req.sync_tree,
+            "syncItems": req.sync_items,
+            "syncJewels": req.sync_jewels,
+            "syncSkills": req.sync_skills,
+        }))
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn merge_character_json(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.merge_character_json(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+#[derive(Deserialize)]
+struct TreeMigrateReq {
+    version: Option<String>,
+}
+
+async fn tree_migrate_version(State(st): State<Arc<AppState>>, Json(req): Json<TreeMigrateReq>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.tree_migrate_version(req.version.as_deref()))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JewelPreviewReq {
+    node_id: u64,
+}
+
+async fn tree_socket_jewel_preview(State(st): State<Arc<AppState>>, Json(req): Json<JewelPreviewReq>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.tree_socket_jewel_preview(req.node_id))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn coach_analyze(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.coach_analyze())
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+#[derive(Deserialize)]
+struct GuidesQuery {
+    refresh: Option<u8>,
+}
+
+async fn guides_list(State(st): State<Arc<AppState>>, Query(q): Query<GuidesQuery>) -> ApiResult {
+    let guides = st.guides.clone();
+    let eng = st.engine.clone();
+    let force = q.refresh.unwrap_or(0) == 1;
+    let data = tokio::task::spawn_blocking(move || {
+        let latest = eng
+            .get_snapshot()
+            .ok()
+            .and_then(|s| s.get("tree").and_then(|t| t.get("latestTreeVersion")).and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| "1_0".into());
+        guides.list(&latest, force)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))?;
+    Ok(Json(json!(data)))
+}
+
+#[derive(Deserialize)]
+struct GuidePinReq {
+    url: String,
+    title: Option<String>,
+}
+
+async fn guides_pin_url(State(st): State<Arc<AppState>>, Json(req): Json<GuidePinReq>) -> ApiResult {
+    let guides = st.guides.clone();
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || {
+        let latest = eng
+            .get_snapshot()
+            .ok()
+            .and_then(|s| s.get("tree").and_then(|t| t.get("latestTreeVersion")).and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| "1_0".into());
+        guides.pin_url(&req.url, req.title.as_deref(), &latest)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(json!(data)))
+}
+
+#[derive(Deserialize)]
+struct GuideIdReq {
+    id: String,
+}
+
+async fn guides_unpin(State(st): State<Arc<AppState>>, Json(req): Json<GuideIdReq>) -> ApiResult {
+    let guides = st.guides.clone();
+    let removed = tokio::task::spawn_blocking(move || guides.unpin(&req.id))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(json!({ "ok": true, "removed": removed })))
+}
+
+async fn guides_refresh_pinned(State(st): State<Arc<AppState>>, Json(req): Json<GuideIdReq>) -> ApiResult {
+    let guides = st.guides.clone();
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || {
+        let latest = eng
+            .get_snapshot()
+            .ok()
+            .and_then(|s| s.get("tree").and_then(|t| t.get("latestTreeVersion")).and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| "1_0".into());
+        guides.refresh_pinned(&req.id, &latest)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(json!(data)))
+}
+
+async fn guides_open_copy(State(st): State<Arc<AppState>>, Json(req): Json<GuideIdReq>) -> ApiResult {
+    let guides = st.guides.clone();
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || {
+        let (title, xml) = guides.resolve_guide_xml(&req.id)?;
+        let label = if title.starts_with("[Guide]") { title } else { format!("[Guide] {}", title) };
+        eng.load_xml(&xml, &label)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+struct OpenUrlReq {
+    url: String,
+}
+
+async fn open_external_url(Json(req): Json<OpenUrlReq>) -> ApiResult {
+    let opened = pathtune_engine::open_external_url(&req.url).map_err(EngineError::Lua)?;
+    Ok(Json(json!({ "ok": true, "opened": opened })))
+}
+
+async fn check_app_update() -> ApiResult {
+    let res = tokio::task::spawn_blocking(|| pathtune_engine::check_app_update(env!("CARGO_PKG_VERSION")))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))?;
+    Ok(Json(json!(res)))
+}
+
 fn find_root() -> PathBuf {
     if let Ok(env_root) = std::env::var("PATHTUNE_ROOT") {
         return PathBuf::from(env_root);
@@ -804,6 +995,7 @@ async fn main() {
     tracing::info!("PathTune root: {}", root.display());
     let engine = Arc::new(EngineSupervisor::discover(&root).expect("failed to start PoB 2 LuaJIT worker"));
     let compare = Arc::new(pathtune_engine::CompareManager::new(root.clone()));
+    let guides = Arc::new(pathtune_engine::GuideCatalog::new(root.clone()));
     // Open the user's most recently saved build if one exists; otherwise start on a clean Current Build
     let mut loaded_saved = false;
     if let Ok(lib) = pathtune_engine::list_library() {
@@ -825,6 +1017,7 @@ async fn main() {
     let state = Arc::new(AppState {
         engine,
         compare,
+        guides,
         oauth: pathtune_engine::OAuthManager::new(),
     });
     let ui_dist = root.join("ui").join("dist");
@@ -838,11 +1031,13 @@ async fn main() {
         .route("/api/build/load-xml", post(load_xml))
         .route("/api/build/load-url", post(load_url))
         .route("/api/build/load-json", post(load_json))
+        .route("/api/build/merge-json", post(merge_character_json))
         .route("/api/build/new", post(new_blank_build))
         .route("/api/build/character", post(set_character))
         .route("/api/build/loadout", post(set_loadout))
         .route("/api/build/manage-sets", post(manage_sets))
         .route("/api/build/share-pobbin", post(share_pobbin))
+        .route("/api/build/coach", get(coach_analyze))
         .route("/api/build/undo", post(build_undo))
         .route("/api/build/redo", post(build_redo))
         .route("/api/oauth/prepare", post(oauth_prepare))
@@ -851,6 +1046,7 @@ async fn main() {
         .route("/api/oauth/logout", post(oauth_logout))
         .route("/api/oauth/characters", get(oauth_list_characters))
         .route("/api/oauth/import-character", post(oauth_import_character))
+        .route("/api/oauth/resync", post(oauth_resync_character))
         .route("/api/build/snapshot", get(get_snapshot))
         .route("/api/build/export-code", get(export_code))
         .route("/api/build/export-xml", get(export_xml))
@@ -881,6 +1077,15 @@ async fn main() {
         .route("/api/tree/attribute", post(tree_set_attribute))
         .route("/api/tree/quest-variant", post(tree_set_quest_variant))
         .route("/api/tree/power-report", post(tree_power_report))
+        .route("/api/tree/migrate", post(tree_migrate_version))
+        .route("/api/tree/jewel-preview", post(tree_socket_jewel_preview))
+        .route("/api/guides", get(guides_list))
+        .route("/api/guides/pin", post(guides_pin_url))
+        .route("/api/guides/unpin", post(guides_unpin))
+        .route("/api/guides/refresh", post(guides_refresh_pinned))
+        .route("/api/guides/open", post(guides_open_copy))
+        .route("/api/external/open", post(open_external_url))
+        .route("/api/app/update-check", get(check_app_update))
         .route("/api/library", get(library_list))
         .route("/api/library/save", post(library_save))
         .route("/api/library/open", post(library_open))

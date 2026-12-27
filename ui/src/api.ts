@@ -610,4 +610,122 @@ export const api = {
       body: JSON.stringify({ query }),
     });
   },
+
+  async oauthResyncCharacter(opts: {
+    characterName?: string;
+    syncTree: boolean;
+    syncItems: boolean;
+    syncJewels: boolean;
+    syncSkills: boolean;
+  }): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("oauth_resync_character", {
+      characterName: opts.characterName ?? null,
+      syncTree: opts.syncTree,
+      syncItems: opts.syncItems,
+      syncJewels: opts.syncJewels,
+      syncSkills: opts.syncSkills,
+    });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/oauth/resync", {
+      method: "POST",
+      body: JSON.stringify(opts),
+    });
+  },
+
+  async mergeCharacterJson(params: Record<string, unknown>): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("merge_character_json", { params });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/merge-json", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
+  async treeMigrateVersion(version?: string): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("tree_migrate_version", { version: version ?? null });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/tree/migrate", {
+      method: "POST",
+      body: JSON.stringify({ version }),
+    });
+  },
+
+  async treeSocketJewelPreview(nodeId: number): Promise<import("./types").TreeJewelPreviewResponse> {
+    const t = tauriInvoke<import("./types").TreeJewelPreviewResponse>("tree_socket_jewel_preview", { nodeId });
+    if (t) return t;
+    return httpJson<import("./types").TreeJewelPreviewResponse>("/api/tree/jewel-preview", {
+      method: "POST",
+      body: JSON.stringify({ nodeId }),
+    });
+  },
+
+  async coachAnalyze(): Promise<import("./types").CoachReport> {
+    const t = tauriInvoke<import("./types").CoachReport>("coach_analyze");
+    if (t) return t;
+    return httpJson<import("./types").CoachReport>("/api/build/coach");
+  },
+
+  async guidesList(refresh = false): Promise<import("./types").GuidesState> {
+    const t = tauriInvoke<import("./types").GuidesState>("guides_list", { refresh });
+    if (t) return t;
+    return httpJson<import("./types").GuidesState>(`/api/guides${refresh ? "?refresh=1" : ""}`);
+  },
+
+  async guidesPinUrl(url: string, title?: string): Promise<import("./types").GuideEntry> {
+    const t = tauriInvoke<import("./types").GuideEntry>("guides_pin_url", {
+      url,
+      title: title ?? null,
+    });
+    if (t) return t;
+    return httpJson<import("./types").GuideEntry>("/api/guides/pin", {
+      method: "POST",
+      body: JSON.stringify({ url, title }),
+    });
+  },
+
+  async guidesUnpin(id: string): Promise<void> {
+    const t = tauriInvoke("guides_unpin", { id });
+    if (t) {
+      await t;
+      return;
+    }
+    await httpJson("/api/guides/unpin", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
+  },
+
+  async guidesRefreshPinned(id: string): Promise<import("./types").GuideEntry> {
+    const t = tauriInvoke<import("./types").GuideEntry>("guides_refresh_pinned", { id });
+    if (t) return t;
+    return httpJson<import("./types").GuideEntry>("/api/guides/refresh", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
+  },
+
+  async guidesOpenCopy(id: string): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("guides_open_copy", { id });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/guides/open", {
+      method: "POST",
+      body: JSON.stringify({ id }),
+    });
+  },
+
+  async openExternalUrl(url: string): Promise<void> {
+    const t = tauriInvoke<{ ok: boolean; opened: boolean }>("open_external_url", { url });
+    if (t) {
+      const res = await t;
+      if (!res.opened) window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    window.open(url, "_blank", "noopener,noreferrer");
+  },
+
+  async checkAppUpdate(): Promise<import("./types").UpdateCheckResult> {
+    const t = tauriInvoke<import("./types").UpdateCheckResult>("check_app_update");
+    if (t) return t;
+    return httpJson<import("./types").UpdateCheckResult>("/api/app/update-check");
+  },
 };

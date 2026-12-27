@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Full-stack Playwright E2E verifier for PathTune v1.2.0-beta desktop workbench."""
+"""Full-stack Playwright E2E verifier for PathTune v1.3.0-beta desktop workbench."""
 
 import json
 import os
@@ -297,11 +297,124 @@ def main():
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v12_mobile_390.png"), full_page=False)
         print("OK: 390x844 Narrow sticky top nav verified:", rail_390)
 
+        # 10. PathTune v1.3.0 Checks (Desktop 1440x900)
+        page.set_viewport_size({"width": 1440, "height": 900})
+        api_json("/api/build/load-golden", "POST", {"id": "invoker_monk"})
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.wait_for_selector("#vital-dps", timeout=15000)
+
+        # 10a. Weapon 1 Trade2 Upgrade Finder + Buy Similar (non-empty weights, /trade2/search/poe2/)
+        page.click('[data-tab="gear"]')
+        page.wait_for_selector(".slot-pick-btn", timeout=10000)
+        page.locator('.slot-pick-btn[data-slot="Weapon 1"]').click()
+        with page.expect_response(lambda r: "/api/trade/query" in r.url and r.status == 200) as tr_resp:
+            page.click("#btn-trade-gen")
+        tr_data = tr_resp.value.json()
+        assert tr_data["url"].startswith("https://www.pathofexile.com/trade2/search/poe2/"), tr_data["url"]
+        assert len(tr_data["weights"]) > 0, f"Empty Weapon 1 trade weights: {tr_data}"
+        assert all(not w["id"].startswith("pseudo.") for w in tr_data["weights"]), tr_data["weights"]
+        page.wait_for_selector("#trade-result-box", timeout=10000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v13_trade_weapon1.png"), full_page=False)
+
+        with page.expect_response(lambda r: "/api/trade/buy-similar" in r.url and r.status == 200) as bs_resp:
+            page.click("#btn-trade-similar")
+        bs_data = bs_resp.value.json()
+        assert bs_data["url"].startswith("https://www.pathofexile.com/trade2/search/poe2/"), bs_data["url"]
+        assert len(bs_data["weights"]) > 0, f"Empty Buy Similar weights: {bs_data}"
+        print(f"OK: v1.3 Weapon 1 Trade2 ({len(tr_data['weights'])} weights) + Buy Similar ({len(bs_data['weights'])} weights) verified")
+
+        # 10b. The Leviathan locked Lightning Res (calm pill, no false uncapped alert, 1-click Coach synergy)
+        leviathan_raw = (
+            "Item Class: Body Armours\n"
+            "Rarity: Unique\n"
+            "The Leviathan\n"
+            "Chieftain Cuirass\n"
+            "250% increased Armour\n"
+            "+30 to Spirit\n"
+            "+45% to Fire and Cold Resistances\n"
+            "Gain 1 Leviathan Scale every 4 seconds\n"
+            "Gain 3 Leviathan Scales for each Endurance Charge you consume\n"
+            "You have no Lightning Resistance"
+        )
+        api_json("/api/item/equip", "POST", {"rawText": leviathan_raw, "slotName": "Body Armour"})
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.wait_for_selector("#vital-res .res-locked", timeout=15000)
+        page.wait_for_selector(".resist-lock-note", timeout=10000)
+        note_text = page.locator(".resist-lock-note").inner_text()
+        assert "The Leviathan" in note_text and "250%" in note_text, f"Unexpected Leviathan lock note: {note_text}"
+        warn_text = page.locator(".warn-strip").inner_text() if page.locator(".warn-strip").count() else ""
+        assert "Lightning Resistance is 0%" not in warn_text, f"False uncapped Lightning warning: {warn_text}"
+
+        # Lower Leviathan Scales to 0 to verify the 1-click Coach hint boosts Armour & Lightning Max Hit back to 10x
+        api_json("/api/config", "POST", {"key": "multiplierLeviathanScale", "value": 0})
+        page.reload(wait_until="networkidle")
+        page.wait_for_selector('[data-coach-var="multiplierLeviathanScale"]', timeout=10000)
+        armour_before = api_json("/api/build/snapshot")["vitals"]["Armour"]
+        l_max_before = api_json("/api/build/snapshot")["vitals"]["LightningMaximumHitTaken"]
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v13_leviathan_coach.png"), full_page=False)
+        with page.expect_response(lambda r: "/api/config" in r.url and r.status == 200):
+            page.click('[data-coach-var="multiplierLeviathanScale"]')
+        page.wait_for_timeout(250)
+        snap_after = api_json("/api/build/snapshot")
+        assert snap_after["vitals"]["Armour"] > armour_before, (armour_before, snap_after["vitals"]["Armour"])
+        assert snap_after["vitals"]["LightningMaximumHitTaken"] > l_max_before, (
+            l_max_before,
+            snap_after["vitals"]["LightningMaximumHitTaken"],
+        )
+        print(f"OK: v1.3 The Leviathan locked Lightning Res + 1-click Leviathan Scales Coach verified (Armour {armour_before} -> {snap_after['vitals']['Armour']}, LMax {l_max_before} -> {snap_after['vitals']['LightningMaximumHitTaken']})")
+
+        # 10c. Unsaved-Changes Guard (mutating marks • Unsaved, New Blank triggers #dlg-unsaved-guard)
+        assert page.locator(".unsaved-dot").count() == 1, "Expected • Unsaved indicator after Coach config change"
+        orig_name = snap_after["meta"]["name"]
+        page.click("#btn-my-builds")
+        page.wait_for_selector("#dlg-library[open]", timeout=10000)
+        page.click("#btn-lib-new-blank")
+        page.fill("#lib-action-input", "Should Not Replace")
+        page.click("#btn-lib-action-confirm")
+        page.wait_for_selector("#dlg-unsaved-guard[open]", timeout=10000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v13_unsaved_guard.png"), full_page=False)
+        page.click("#btn-guard-cancel")
+        page.wait_for_timeout(150)
+        assert api_json("/api/build/snapshot")["meta"]["name"] == orig_name, "Cancel must keep active build"
+        print("OK: v1.3 Unsaved-Changes Guard verified")
+
+        # 10d. Browse Meta Guides modal (from My Builds) + non-destructive Compare With My Build
+        page.click("#btn-my-builds")
+        page.wait_for_selector("#dlg-library[open]", timeout=10000)
+        with page.expect_response(lambda r: "/api/guides" in r.url and r.status == 200):
+            page.click("#btn-lib-browse-guides")
+        page.wait_for_selector("#dlg-guides[open] .guide-card", timeout=15000)
+        assert "Patch Verified" in page.inner_text("#dlg-guides"), "Expected Patch Verified badges in Guides modal"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v13_guides_modal.png"), full_page=False)
+        with page.expect_response(lambda r: "/api/compare/load" in r.url and r.status == 200):
+            page.locator(".btn-guide-compare").first.click()
+        page.wait_for_selector("#cmp-summary-list li", timeout=20000)
+        assert api_json("/api/build/snapshot")["meta"]["name"] == orig_name, "Compare must not mutate Current Build"
+        print("OK: v1.3 Browse Meta Guides modal & non-destructive Compare verified")
+
+        # 10e. Multi-term Tree Search + Prev/Next + Jewel Socket Preview API
+        api_json("/api/build/load-golden", "POST", {"id": "invoker_monk"})
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.click('[data-tab="tree"]')
+        page.wait_for_selector("#tree-search", timeout=10000)
+        page.fill("#tree-search", "life spirit")
+        page.wait_for_timeout(200)
+        cnt_txt = page.inner_text("#tree-search-count").strip()
+        assert cnt_txt != "", "Expected live search match counter for multi-term query"
+        page.click("#tree-search-next")
+        page.wait_for_timeout(200)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v13_tree_search.png"), full_page=False)
+        jewels = api_json("/api/build/snapshot")["tree"]["jewels"]
+        if jewels:
+            jp = api_json("/api/tree/jewel-preview", "POST", {"nodeId": jewels[0]["nodeId"]})
+            assert jp["nodeId"] == jewels[0]["nodeId"] and "candidates" in jp, jp
+        print(f"OK: v1.3 Multi-term Tree Search ({cnt_txt}) & Jewel Preview API verified")
+
         browser.close()
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v1.2.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v1.3.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

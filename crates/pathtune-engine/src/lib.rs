@@ -3,9 +3,11 @@ pub mod builds;
 pub mod cache;
 pub mod clipboard;
 pub mod compare;
+pub mod guides;
 pub mod import_url;
 pub mod oauth;
 pub mod share_code;
+pub mod updater;
 pub mod worker;
 
 pub use ask::AskResponse;
@@ -18,13 +20,15 @@ pub use builds::{
 pub use cache::{CacheStats, CalcCache};
 pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher};
 pub use compare::{build_compare_report, CompareManager};
+pub use guides::{GuideCatalog, GuideEntry, GuidesState};
 pub use import_url::{fetch_share_code, resolve_build_url, upload_to_pobbin};
 pub use oauth::{
-    build_authorization_request, build_pkce_challenge, AuthorizationRequest, OAuthManager,
-    OAuthSessionStatus, PkceChallenge, PoeCharacterSummary, POE_OAUTH_AUTHORIZE_URL,
-    POE_OAUTH_SCOPES,
+    build_authorization_request, build_pkce_challenge, is_allowed_external_url, open_external_url,
+    AuthorizationRequest, OAuthManager, OAuthSessionStatus, PkceChallenge, PoeCharacterSummary,
+    POE_OAUTH_AUTHORIZE_URL, POE_OAUTH_SCOPES,
 };
 pub use share_code::{decode_share_code, encode_share_code, ShareCodeError};
+pub use updater::{check_app_update, UpdateCheckResult};
 pub use worker::{CachedResult, EngineError, EngineSupervisor, GoldenBuildMeta, HealthStatus, GOLDEN_BUILDS};
 
 #[cfg(test)]
@@ -354,5 +358,238 @@ Implicits: 1
             .load_character_json(&ggg_char_json, "ExileTestMonk")
             .expect("import GGG character JSON");
         assert_eq!(snap_char["meta"]["level"].as_u64(), Some(76));
+    }
+
+    #[test]
+    fn test_trade_weapon1_weights_and_schema() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine;
+        use flate2::read::GzDecoder;
+        use std::io::Read;
+
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+
+        let trade = sup
+            .trade_generate_query(serde_json::json!({
+                "slotName": "Weapon 1",
+                "league": "Conquerors of Wraeclast",
+                "mode": "balanced"
+            }))
+            .expect("trade_generate_query Weapon 1");
+        let url = trade["url"].as_str().expect("url str");
+        assert!(
+            url.starts_with("https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/"),
+            "unexpected Trade2 URL: {}",
+            url
+        );
+        let weights = trade["weights"].as_array().expect("weights array");
+        assert!(!weights.is_empty(), "Weapon 1 trade weights must be non-empty");
+        for w in weights {
+            let id = w["id"].as_str().unwrap_or("");
+            assert!(!id.starts_with("pseudo."), "PoE 1 pseudo stat leaked: {}", id);
+        }
+
+        // Decode the B64Gzip query segment directly from the URL and verify PoE 2 top-level schema
+        let b64 = url
+            .rsplit('/')
+            .next()
+            .expect("b64 segment")
+            .trim_end_matches('=');
+        let gz_bytes = URL_SAFE_NO_PAD.decode(b64).expect("base64url decode");
+        let mut decoder = GzDecoder::new(&gz_bytes[..]);
+        let mut decoded = String::new();
+        decoder.read_to_string(&mut decoded).expect("gzip decode");
+        let q: serde_json::Value = serde_json::from_str(&decoded).expect("query json");
+        assert!(q.get("query").is_none(), "queryTable must be top-level, not wrapped in {{query}}: {}", decoded);
+        assert!(q.get("status").is_some(), "missing status: {}", decoded);
+        assert!(q.get("stats").is_some(), "missing stats: {}", decoded);
+        assert!(q.get("filters").is_some(), "missing filters: {}", decoded);
+        let first_weight = q["stats"][0]["filters"][0]["value"]["weight"]
+            .as_f64()
+            .unwrap_or(0.0);
+        assert!(first_weight > 0.0, "expected positive weight in decoded query: {}", decoded);
+
+        // Buy Similar on equipped Weapon 1
+        let similar = sup
+            .trade_buy_similar(serde_json::json!({
+                "slotName": "Weapon 1",
+                "league": "Conquerors of Wraeclast"
+            }))
+            .expect("trade_buy_similar Weapon 1");
+        assert!(
+            similar["url"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("https://www.pathofexile.com/trade2/search/poe2/Conquerors%20of%20Wraeclast/"),
+            "unexpected Buy Similar URL: {:?}",
+            similar["url"]
+        );
+        assert!(
+            !similar["weights"].as_array().unwrap().is_empty(),
+            "Buy Similar on equipped Weapon 1 must produce matched weights"
+        );
+    }
+
+    #[test]
+    fn test_leviathan_locked_lightning_resistance() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+
+        let leviathan_raw = "\
+Item Class: Body Armours
+Rarity: Unique
+The Leviathan
+Chieftain Cuirass
+250% increased Armour
++30 to Spirit
++45% to Fire and Cold Resistances
+Gain 1 Leviathan Scale every 4 seconds
+Gain 3 Leviathan Scales for each Endurance Charge you consume
+You have no Lightning Resistance";
+        let snap = sup
+            .equip_item(leviathan_raw, Some("Body Armour"))
+            .expect("equip The Leviathan");
+
+        let l_state = &snap["resistState"]["lightning"];
+        assert_eq!(
+            l_state["locked"].as_bool(),
+            Some(true),
+            "expected lightning resistState.locked == true, got {}",
+            snap["resistState"]
+        );
+        assert!(
+            l_state["lockSource"].as_str().unwrap_or("").contains("Leviathan"),
+            "expected lockSource to mention Leviathan, got {}",
+            l_state["lockSource"]
+        );
+
+        let ask_res = ask::answer_question("why is my resist low?", &snap);
+        let ask_text = format!("{} {} {}", ask_res.headline, ask_res.body, ask_res.grounded_facts.join(" "));
+        assert!(
+            !ask_text.to_lowercase().contains("get lightning resistance")
+                && !ask_text.to_lowercase().contains("lightning is uncapped"),
+            "Quick Ask should not recommend raising locked Lightning Res: {}",
+            ask_text
+        );
+
+        let ring_trade = sup
+            .trade_generate_query(serde_json::json!({ "slotName": "Ring 1", "mode": "balanced" }))
+            .expect("Ring 1 trade query");
+        let ring_ids: Vec<&str> = ring_trade["weights"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|w| w["id"].as_str())
+            .collect();
+        assert!(
+            !ring_ids.contains(&"explicit.stat_1671376347"),
+            "Trade weights for Ring 1 must omit locked Lightning Res stat_1671376347: {:?}",
+            ring_ids
+        );
+
+        let has_scale_cfg = snap["config"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|o| o["var"].as_str() == Some("multiplierLeviathanScale"));
+        assert!(
+            has_scale_cfg,
+            "multiplierLeviathanScale should appear in config.options when wearing The Leviathan"
+        );
+    }
+
+    #[test]
+    fn test_selective_merge_character_json() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        let before = sup.load_golden("invoker_monk").expect("load invoker_monk");
+        let pts_before = before["meta"]["pointsUsed"].as_u64().expect("pointsUsed");
+        assert!(pts_before > 10);
+
+        let empty_char = serde_json::json!({
+            "character": {
+                "name": "Invoker Selective Test",
+                "class": "Invoker",
+                "league": "Standard",
+                "level": 90,
+                "passives": {
+                    "hashes": [],
+                    "jewel_data": {},
+                    "specialisations": {},
+                    "skill_overrides": {},
+                    "quest_stats": []
+                },
+                "equipment": [],
+                "jewels": [],
+                "skills": []
+            }
+        })
+        .to_string();
+
+        let after = sup
+            .merge_character_json(serde_json::json!({
+                "json": empty_char,
+                "syncTree": false,
+                "syncItems": true,
+                "syncJewels": true,
+                "syncSkills": false
+            }))
+            .expect("merge_character_json");
+        assert_eq!(
+            after["meta"]["pointsUsed"].as_u64(),
+            Some(pts_before),
+            "selective sync with syncTree=false must preserve allocated passive points"
+        );
+    }
+
+    #[test]
+    fn test_guides_catalog_and_freshness() {
+        let root = repo_root();
+        let tmp = std::env::temp_dir().join(format!("pathtune_guides_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let stale_cache = serde_json::json!({
+            "fetchedEpochS": u64::MAX / 2,
+            "guides": [{
+                "id": "old_patch_test",
+                "title": "Old 0.4 Guide",
+                "author": "Test",
+                "className": "Monk",
+                "ascendClassName": "Invoker",
+                "mainSkill": "Spark",
+                "treeVersion": "0_4",
+                "verifiedAt": "2026-01-01",
+                "sourceType": "bundled"
+            }]
+        });
+        let cache_path = tmp.join("guides_cache.json");
+        let pinned_path = tmp.join("pinned_guides.json");
+        std::fs::write(&cache_path, serde_json::to_string(&stale_cache).unwrap()).unwrap();
+
+        let cat = GuideCatalog::with_paths(root.clone(), cache_path, pinned_path);
+        let state = cat.list("1_0", false);
+        let old = state
+            .guides
+            .iter()
+            .find(|g| g.id == "old_patch_test")
+            .expect("old guide merged from cache");
+        assert!(!old.is_current_patch, "0_4 guide must be flagged not current patch on 1_0");
+        let maa = state
+            .guides
+            .iter()
+            .find(|g| g.id == "duelist-master-at-arms-cyclone")
+            .expect("bundled duelist-master-at-arms-cyclone archetype should merge in");
+        assert!(maa.is_current_patch, "bundled 1_0 master_at_arms must be current patch");
+
+        let sup = EngineSupervisor::discover(&root).expect("main worker");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+        let cmp = CompareManager::new(root);
+        let report = cmp
+            .load_reference(&sup, "guide", "duelist-master-at-arms-cyclone", Some("Master at Arms"))
+            .expect("compare guide duelist-master-at-arms-cyclone");
+        assert!(!report["summary"].as_array().unwrap().is_empty());
+
+        let _ = std::fs::remove_dir_all(&tmp);
     }
 }

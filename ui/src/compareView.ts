@@ -14,6 +14,7 @@ export interface CompareViewCtx {
   onReport: (r: CompareReport | null) => void;
   onShowTreeDiff: (onlyInMine: number[], onlyInRef: number[]) => void;
   onTestTheirItem: (slotName: string, rawText: string) => void;
+  onOpenGuides: () => void;
   showToast: (msg: string) => void;
   rerender: () => void;
 }
@@ -43,9 +44,12 @@ export function renderCompareView(ctx: CompareViewCtx): string {
     <section class="panel-header-row">
       <div>
         <h2>Side-by-Side Build Compare</h2>
-        <p class="muted">Compare your current build against a saved profile, another stage/loadout, a guide URL, or a PoB 2 share code.</p>
+        <p class="muted">Compare your current build against a saved profile, another stage/loadout, a meta guide, or a PoB 2 share code.</p>
       </div>
-      ${report ? `<button type="button" id="btn-cmp-clear" class="btn btn-sm">Clear Comparison</button>` : ""}
+      <div class="btn-row">
+        <button type="button" id="btn-cmp-guides" class="btn btn-sm btn-primary">Browse Meta Guides</button>
+        ${report ? `<button type="button" id="btn-cmp-clear" class="btn btn-sm">Clear Comparison</button>` : ""}
+      </div>
     </section>
 
     <article class="card" style="margin-bottom:14px;">
@@ -216,6 +220,10 @@ export function bindCompareView(ctx: CompareViewCtx): void {
       cmpState.loading = false;
       ctx.rerender();
     }
+  });
+
+  document.getElementById("btn-cmp-guides")?.addEventListener("click", () => {
+    ctx.onOpenGuides();
   });
 
   document.getElementById("btn-cmp-clear")?.addEventListener("click", async () => {

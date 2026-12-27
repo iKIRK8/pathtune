@@ -12,6 +12,7 @@ import type {
 export interface GearViewCtx {
   snapshot: BuildSnapshot;
   selectedSlot: string;
+  defaultLeague?: string;
   esc: (v: unknown) => string;
   fmtInt: (n: number | undefined) => string;
   fmtSigned: (n: number, suffix?: string) => string;
@@ -48,6 +49,8 @@ const gearState: {
   craftPreview: { rawText: string; deltas: Deltas } | null;
   craftErr: string;
   tradeLeague: string;
+  tradeLeagueEdited: boolean;
+  tradeStatus: "securable" | "online" | "any";
   tradeMode: "dps" | "ehp" | "balanced";
   tradeMaxPrice: string;
   tradeCurrency: string;
@@ -78,6 +81,8 @@ const gearState: {
   craftPreview: null,
   craftErr: "",
   tradeLeague: "Standard",
+  tradeLeagueEdited: false,
+  tradeStatus: "securable",
   tradeMode: "balanced",
   tradeMaxPrice: "",
   tradeCurrency: "divine",
@@ -295,8 +300,13 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
               <option value="balanced" ${gearState.tradeMode === "balanced" ? "selected" : ""}>Priority: Balanced</option>
               <option value="ehp" ${gearState.tradeMode === "ehp" ? "selected" : ""}>Priority: Survivability</option>
             </select>
-            <input id="trade-league" type="text" class="field-input field-xs" value="${esc(gearState.tradeLeague)}" placeholder="League" style="width:110px;" />
-            <input id="trade-max-price" type="number" min="0" class="field-input field-xs" value="${esc(gearState.tradeMaxPrice)}" placeholder="Max price" style="width:90px;" />
+            <select id="trade-status" class="field-select field-xs" aria-label="Listing Availability">
+              <option value="securable" ${gearState.tradeStatus === "securable" ? "selected" : ""}>Instant Buyout</option>
+              <option value="online" ${gearState.tradeStatus === "online" ? "selected" : ""}>Online</option>
+              <option value="any" ${gearState.tradeStatus === "any" ? "selected" : ""}>Any</option>
+            </select>
+            <input id="trade-league" type="text" class="field-input field-xs" value="${esc(!gearState.tradeLeagueEdited && ctx.defaultLeague ? ctx.defaultLeague : gearState.tradeLeague)}" placeholder="League" style="width:130px;" />
+            <input id="trade-max-price" type="number" min="0" class="field-input field-xs" value="${esc(gearState.tradeMaxPrice)}" placeholder="Max price" style="width:96px;" />
             <select id="trade-currency" class="field-select field-xs">
               <option value="divine" ${gearState.tradeCurrency === "divine" ? "selected" : ""}>divine</option>
               <option value="exalted" ${gearState.tradeCurrency === "exalted" ? "selected" : ""}>exalted</option>
@@ -310,25 +320,34 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
             gearState.tradeResult
               ? `
             <div class="trade-result-box" id="trade-result-box">
-              <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;">
-                <strong>Weighted Search Ready (${esc(gearState.tradeResult.slotName)})</strong>
+              <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;">
+                <div class="btn-row">
+                  <strong>${gearState.tradeResult.mode === "similar" ? "Similar Items Search Ready" : "Weighted Search Ready"} (${esc(gearState.tradeResult.slotName)})</strong>
+                  ${gearState.tradeResult.category ? `<span class="badge badge-neutral">${esc(gearState.tradeResult.category)}</span>` : ""}
+                </div>
                 <div class="btn-row">
                   <button type="button" id="btn-trade-copy" class="btn btn-xs">Copy Link</button>
-                  <a href="${esc(gearState.tradeResult.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-primary">Open Trade2 &nearr;</a>
+                  <button type="button" id="btn-trade-open" class="btn btn-xs btn-primary">Open Trade2 &nearr;</button>
                 </div>
               </div>
-              <div class="table-wrap">
-                <table class="data-table">
-                  <thead><tr><th>Stat</th><th class="num">Weight</th><th class="num">DPS %</th><th class="num">eHP %</th></tr></thead>
-                  <tbody>
-                    ${gearState.tradeResult.weights
-                      .map(
-                        (w) => `<tr><td>${esc(w.label)}</td><td class="num tabular">${w.weight.toFixed(2)}</td><td class="num tabular">${w.dpsPct.toFixed(2)}%</td><td class="num tabular">${w.ehpPct.toFixed(2)}%</td></tr>`
-                      )
-                      .join("")}
-                  </tbody>
-                </table>
-              </div>
+              ${
+                gearState.tradeResult.weights.length === 0
+                  ? `<p class="small-label muted" style="margin:4px 0">No positive stat filters matched for this slot yet. Try equipping an active damaging Main Skill or switching priority.</p>`
+                  : `<div class="table-wrap">
+                      <table class="data-table">
+                        <thead><tr><th>${gearState.tradeResult.mode === "similar" ? "Matched Affix" : "Stat"}</th><th class="num">${gearState.tradeResult.mode === "similar" ? "Min" : "Weight"}</th>${gearState.tradeResult.mode === "similar" ? "" : `<th class="num">DPS %</th><th class="num">eHP %</th>`}</tr></thead>
+                        <tbody>
+                          ${gearState.tradeResult.weights
+                            .map(
+                              (w) => gearState.tradeResult!.mode === "similar"
+                                ? `<tr><td>${esc(w.label)}</td><td class="num tabular">${w.weight.toFixed(0)}</td></tr>`
+                                : `<tr><td>${esc(w.label)}</td><td class="num tabular">${w.weight.toFixed(2)}</td><td class="num tabular">${w.dpsPct.toFixed(2)}%</td><td class="num tabular">${w.ehpPct.toFixed(2)}%</td></tr>`
+                            )
+                            .join("")}
+                        </tbody>
+                      </table>
+                    </div>`
+              }
             </div>
           `
               : ""
@@ -616,6 +635,18 @@ async function buildCrafted(ctx: GearViewCtx, action: "preview" | "equip" | "ben
   }
 }
 
+export function prepareCrafterSlot(slot: string): void {
+  gearState.subTab = "crafter";
+  gearState.craftSlot = slot;
+  gearState.craftCatalog = null;
+  gearState.craftPrefixes = [];
+  gearState.craftSuffixes = [];
+  gearState.craftRuneLine = "";
+  gearState.craftAnoint = "";
+  gearState.craftCorruption = "";
+  gearState.craftPreview = null;
+}
+
 export function bindGearCrafterView(ctx: GearViewCtx): void {
   document.getElementById("btn-gear-check")?.addEventListener("click", () => ctx.onOpenItemCheck(""));
   document.getElementById("btn-slot-paste-check")?.addEventListener("click", () => ctx.onOpenItemCheck(ctx.selectedSlot));
@@ -688,9 +719,18 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   });
 
   // Trade Finder
+  document.getElementById("trade-league")?.addEventListener("input", (e) => {
+    gearState.tradeLeague = (e.target as HTMLInputElement).value;
+    gearState.tradeLeagueEdited = true;
+  });
+  document.getElementById("trade-status")?.addEventListener("change", (e) => {
+    gearState.tradeStatus = ((e.target as HTMLSelectElement).value as "securable" | "online" | "any") || "securable";
+  });
   const runTrade = async (similar: boolean) => {
     gearState.tradeMode = ((document.getElementById("trade-mode") as HTMLSelectElement)?.value as any) || "balanced";
-    gearState.tradeLeague = (document.getElementById("trade-league") as HTMLInputElement)?.value.trim() || "Standard";
+    gearState.tradeStatus = ((document.getElementById("trade-status") as HTMLSelectElement)?.value as "securable" | "online" | "any") || "securable";
+    const leagueInp = (document.getElementById("trade-league") as HTMLInputElement)?.value.trim();
+    gearState.tradeLeague = leagueInp || ctx.defaultLeague || "Standard";
     gearState.tradeMaxPrice = (document.getElementById("trade-max-price") as HTMLInputElement)?.value.trim() || "";
     gearState.tradeCurrency = (document.getElementById("trade-currency") as HTMLSelectElement)?.value || "divine";
     gearState.tradeLoading = true;
@@ -701,6 +741,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
         slotName: ctx.selectedSlot,
         league: gearState.tradeLeague,
         mode: gearState.tradeMode,
+        status: gearState.tradeStatus,
         maxPrice: gearState.tradeMaxPrice ? Number(gearState.tradeMaxPrice) : undefined,
         currency: gearState.tradeCurrency,
       };
@@ -720,6 +761,15 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     if (!gearState.tradeResult) return;
     await navigator.clipboard.writeText(gearState.tradeResult.url);
     ctx.showToast("Weighted trade2 search link copied");
+  });
+  document.getElementById("btn-trade-open")?.addEventListener("click", async () => {
+    if (!gearState.tradeResult) return;
+    try {
+      await api.openExternalUrl(gearState.tradeResult.url);
+      ctx.showToast("Opened PoE 2 Trade in your browser");
+    } catch (e) {
+      ctx.showToast(`Could not open browser: ${(e as Error).message}`);
+    }
   });
 
   // Unique DB

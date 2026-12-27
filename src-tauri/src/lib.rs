@@ -7,6 +7,7 @@ use tauri::{Manager, State};
 struct AppState {
     engine: Arc<EngineSupervisor>,
     compare: Arc<pathtune_engine::CompareManager>,
+    guides: Arc<pathtune_engine::GuideCatalog>,
     oauth: pathtune_engine::OAuthManager,
 }
 
@@ -517,6 +518,155 @@ async fn party_action(st: State<'_, AppState>, params: Value) -> Result<Value, S
     run_blocking(st.engine.clone(), move |eng| eng.party_action(params).map_err(err_str)).await
 }
 
+#[tauri::command]
+async fn oauth_resync_character(
+    st: State<'_, AppState>,
+    character_name: Option<String>,
+    sync_tree: Option<bool>,
+    sync_items: Option<bool>,
+    sync_jewels: Option<bool>,
+    sync_skills: Option<bool>,
+) -> Result<Value, String> {
+    let oauth = st.oauth.clone();
+    let eng = st.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let cname = character_name
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| oauth.status().last_character)
+            .ok_or_else(|| "No connected PoE 2 character selected yet.".to_string())?;
+        let raw_json = oauth.fetch_poe2_character_json(&cname)?;
+        eng.merge_character_json(serde_json::json!({
+            "json": raw_json,
+            "name": cname,
+            "syncTree": sync_tree.unwrap_or(false),
+            "syncItems": sync_items.unwrap_or(true),
+            "syncJewels": sync_jewels.unwrap_or(true),
+            "syncSkills": sync_skills.unwrap_or(false),
+        }))
+        .map_err(err_str)
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn merge_character_json(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.merge_character_json(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn tree_migrate_version(st: State<'_, AppState>, version: Option<String>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.tree_migrate_version(version.as_deref()).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn tree_socket_jewel_preview(st: State<'_, AppState>, node_id: u64) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        eng.tree_socket_jewel_preview(node_id).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn coach_analyze(st: State<'_, AppState>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), |eng| eng.coach_analyze().map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn guides_list(st: State<'_, AppState>, refresh: Option<bool>) -> Result<Value, String> {
+    let guides = st.guides.clone();
+    let eng = st.engine.clone();
+    let force = refresh.unwrap_or(false);
+    tauri::async_runtime::spawn_blocking(move || {
+        let latest = eng
+            .get_snapshot()
+            .ok()
+            .and_then(|s| s.get("tree").and_then(|t| t.get("latestTreeVersion")).and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| "1_0".into());
+        Ok(serde_json::json!(guides.list(&latest, force)))
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn guides_pin_url(st: State<'_, AppState>, url: String, title: Option<String>) -> Result<Value, String> {
+    let guides = st.guides.clone();
+    let eng = st.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let latest = eng
+            .get_snapshot()
+            .ok()
+            .and_then(|s| s.get("tree").and_then(|t| t.get("latestTreeVersion")).and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| "1_0".into());
+        let entry = guides
+            .pin_url(&url, title.as_deref(), &latest)
+            .map_err(err_str)?;
+        Ok(serde_json::json!(entry))
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn guides_unpin(st: State<'_, AppState>, id: String) -> Result<Value, String> {
+    let guides = st.guides.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let removed = guides.unpin(&id).map_err(err_str)?;
+        Ok(serde_json::json!({ "ok": true, "removed": removed }))
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn guides_refresh_pinned(st: State<'_, AppState>, id: String) -> Result<Value, String> {
+    let guides = st.guides.clone();
+    let eng = st.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let latest = eng
+            .get_snapshot()
+            .ok()
+            .and_then(|s| s.get("tree").and_then(|t| t.get("latestTreeVersion")).and_then(|v| v.as_str()).map(String::from))
+            .unwrap_or_else(|| "1_0".into());
+        let entry = guides.refresh_pinned(&id, &latest).map_err(err_str)?;
+        Ok(serde_json::json!(entry))
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn guides_open_copy(st: State<'_, AppState>, id: String) -> Result<Value, String> {
+    let guides = st.guides.clone();
+    let eng = st.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (title, xml) = guides.resolve_guide_xml(&id).map_err(err_str)?;
+        let label = if title.starts_with("[Guide]") { title } else { format!("[Guide] {}", title) };
+        eng.load_xml(&xml, &label).map_err(err_str)
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
+async fn open_external_url(url: String) -> Result<Value, String> {
+    let opened = pathtune_engine::open_external_url(&url)?;
+    Ok(serde_json::json!({ "ok": true, "opened": opened }))
+}
+
+#[tauri::command]
+async fn check_app_update() -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        Ok(serde_json::json!(pathtune_engine::check_app_update(env!("CARGO_PKG_VERSION"))))
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
+}
+
 fn has_worker(dir: &PathBuf) -> bool {
     dir.join("engine").join("pathtune_worker.lua").exists()
 }
@@ -574,6 +724,7 @@ pub fn run() {
                 }
             };
             let compare = Arc::new(pathtune_engine::CompareManager::new(root.clone()));
+            let guides = Arc::new(pathtune_engine::GuideCatalog::new(root.clone()));
             let mut loaded_saved = false;
             if let Ok(lib) = pathtune_engine::list_library() {
                 if let Some(latest) = lib.builds.iter().max_by_key(|b| b.modified_epoch_s) {
@@ -593,6 +744,7 @@ pub fn run() {
             app.manage(AppState {
                 engine,
                 compare,
+                guides,
                 oauth: pathtune_engine::OAuthManager::new(),
             });
             Ok(())
@@ -605,11 +757,13 @@ pub fn run() {
             load_xml,
             load_url,
             load_character_json,
+            merge_character_json,
             new_blank_build,
             set_character,
             set_loadout,
             manage_sets,
             share_pobbin,
+            coach_analyze,
             build_undo,
             build_redo,
             oauth_prepare,
@@ -618,6 +772,7 @@ pub fn run() {
             oauth_logout,
             oauth_list_characters,
             oauth_import_character,
+            oauth_resync_character,
             get_snapshot,
             export_code,
             export_xml,
@@ -648,6 +803,15 @@ pub fn run() {
             tree_set_attribute,
             tree_set_quest_variant,
             tree_power_report,
+            tree_migrate_version,
+            tree_socket_jewel_preview,
+            guides_list,
+            guides_pin_url,
+            guides_unpin,
+            guides_refresh_pinned,
+            guides_open_copy,
+            open_external_url,
+            check_app_update,
             library_list,
             library_save,
             library_open,

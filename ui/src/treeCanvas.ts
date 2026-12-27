@@ -41,7 +41,10 @@ export class TreeCanvasController {
   private previewPathIds = new Set<number>();
   private diffOnlyMine = new Set<number>();
   private diffOnlyRef = new Set<number>();
-  private searchQuery = "";
+  private searchTerms: string[] = [];
+  private searchMatchIds: number[] = [];
+  private searchMatchSet = new Set<number>();
+  private searchCursor = -1;
   private hoveredId: number | null = null;
   private cx = 0;
   private cy = 0;
@@ -348,6 +351,7 @@ export class TreeCanvasController {
         this.visibleEdges.push(e);
       }
     }
+    this.recomputeSearchMatches();
 
     if (shouldFit) this.fitAllocated();
     else this.draw();
@@ -407,9 +411,65 @@ export class TreeCanvasController {
     this.draw();
   }
 
+  private parseSearchTerms(query: string): string[] {
+    const terms: string[] = [];
+    const re = /"([^"]+)"|(\S+)/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(query)) !== null) {
+      const tok = (m[1] ?? m[2] ?? "").trim().toLowerCase();
+      if (tok) terms.push(tok);
+    }
+    return terms;
+  }
+
+  private recomputeSearchMatches(): void {
+    this.searchMatchIds = [];
+    this.searchMatchSet.clear();
+    if (this.searchTerms.length === 0) {
+      this.searchCursor = -1;
+      return;
+    }
+    for (const n of this.visibleNodes) {
+      if (n.type === "ClassStart" || n.type === "AscendClassStart") continue;
+      const hay = `${n.name} ${n.sd.join(" ")}`.toLowerCase();
+      if (this.searchTerms.every((t) => hay.includes(t))) {
+        this.searchMatchIds.push(n.id);
+        this.searchMatchSet.add(n.id);
+      }
+    }
+    if (this.searchMatchIds.length === 0) {
+      this.searchCursor = -1;
+    } else if (this.searchCursor >= this.searchMatchIds.length) {
+      this.searchCursor = 0;
+    }
+  }
+
   public setSearch(query: string): void {
-    this.searchQuery = query.trim().toLowerCase();
+    this.searchTerms = this.parseSearchTerms(query);
+    this.searchCursor = -1;
+    this.recomputeSearchMatches();
     this.draw();
+  }
+
+  public getSearchMatches(): { total: number; cursor: number; ids: number[] } {
+    return {
+      total: this.searchMatchIds.length,
+      cursor: this.searchCursor,
+      ids: this.searchMatchIds,
+    };
+  }
+
+  public focusNextSearchMatch(dir: 1 | -1): { index: number; total: number; nodeId: number | null } {
+    const total = this.searchMatchIds.length;
+    if (total === 0) return { index: -1, total: 0, nodeId: null };
+    if (this.searchCursor < 0) {
+      this.searchCursor = dir === 1 ? 0 : total - 1;
+    } else {
+      this.searchCursor = (this.searchCursor + dir + total) % total;
+    }
+    const nid = this.searchMatchIds[this.searchCursor];
+    this.focusNode(nid);
+    return { index: this.searchCursor, total, nodeId: nid };
   }
 
   public zoomBy(factor: number, anchorX?: number, anchorY?: number): void {
@@ -891,7 +951,6 @@ export class TreeCanvasController {
     }
 
     // 5. Passive Nodes (PoE 2 skill icons + authentic ornate BC7 node frames)
-    const q = this.searchQuery;
     const badgeQueue: Array<{ sx: number; sy: number; r: number; entry: TreePowerEntry; name: string }> = [];
 
     for (const n of this.visibleNodes) {
@@ -921,9 +980,7 @@ export class TreeCanvasController {
       const heat = !n.alloc ? (this.heatmapScores[String(n.id)] ?? 0) : 0;
       const topEntry = !n.alloc ? this.heatmapTop.get(n.id) : undefined;
       const isTrailStep = !n.alloc && heat <= 0 && this.heatmapTrailIds.has(n.id);
-      const isMatch =
-        q.length > 0 &&
-        (n.name.toLowerCase().includes(q) || n.sd.some((line) => line.toLowerCase().includes(q)));
+      const isMatch = this.searchMatchSet.has(n.id);
 
       // Notable / Keystone effect watermark beneath node when zoomed in
       if (n.effectImage && ovPx >= 18 && (n.alloc || isHovered || inPreview || heat > 0.4)) {

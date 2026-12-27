@@ -841,6 +841,40 @@ impl EngineSupervisor {
         Ok(data)
     }
 
+    pub fn merge_character_json(&self, params: Value) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker("merge_character_json", params, true)?;
+        Ok(snap)
+    }
+
+    pub fn tree_migrate_version(&self, version: Option<&str>) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker(
+            "tree_action",
+            json!({ "op": "migrate_version", "version": version }),
+            true,
+        )?;
+        Ok(snap)
+    }
+
+    pub fn tree_socket_jewel_preview(&self, node_id: u64) -> Result<Value, EngineError> {
+        let (data, _) = self.call_worker(
+            "tree_action",
+            json!({ "op": "socket_jewel_preview", "nodeId": node_id }),
+            false,
+        )?;
+        Ok(data)
+    }
+
+    pub fn coach_analyze(&self) -> Result<Value, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, "coach_analyze", "main");
+        if let Some((data, _)) = self.cache.get(&key) {
+            return Ok(data);
+        }
+        let (data, _) = self.call_worker("coach_analyze", json!({}), false)?;
+        self.cache.insert(key, data.clone());
+        Ok(data)
+    }
+
     pub fn share_pobbin(&self) -> Result<Value, EngineError> {
         let (code, bytes) = self.export_share_code()?;
         let url = crate::import_url::upload_to_pobbin(&code)?;

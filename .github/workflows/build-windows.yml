@@ -116,12 +116,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v1.2.0-beta)
+      - name: Publish GitHub Release (v1.3.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.2.0-beta"
+          $tag = "v1.3.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -131,19 +131,20 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Live Playtest Polish: Center Ascendancy Wheel, Weapon Set III, Live Heatmap, Gem & Mana Advisor, Tactile Audio)**"
+              "**PathTune $tag - Windows Installer (Trade2 Fix, Locked Resist Intelligence, Guides Catalog, Selective Re-sync, Canvas Jewels & Bottleneck Coach)**"
               ""
-              "What's new in ``v1.2.0-beta``:"
-              "- **In-Game Center Ascendancy Wheel + Choice Notables** — Docks your selected Ascendancy directly inside the ``(0, 0)`` center passive wheel like in-game PoE 2 (with a ``Wheel: Center / Outer`` toggle), fixes ``2x`` PoB half-extent artwork scaling, hides unselected ``variantRequirement`` / ``unlockConstraint`` duplicates, and supports clicking multiple-choice Ascendancy notables (e.g. Duelist Master at Arms ``Lessons in War``, ``Formative Years``, ``Defensive Styles``)."
-              "- **Duelist Master at Arms Weapon Set III & 2H Off-Hand Detection** — Full ``Set I | Set II | Set III`` support across Gear, Skills, and Passive Tree split-allocation (``#b36ef2`` violet Set III paths), plus automatic Two-Handed main-hand detection so ``Weapon 2`` displays ``(2H: <Weapon>)`` instead of falsely alerting as empty."
-              "- **Auto Main-Skill DPS Fix + Always-Visible Top Main Skill Selector** — Automatically selects your highest-DPS active damaging skill on character import so imported builds never start on a ``0 DPS`` utility/unarmed slot, paired with a top-header **Main Skill** dropdown."
-              "- **Live Upgrade Heatmap Pills & 1-Click Notable Allocation** — Prominent **Best DPS / Best Survival (eHP) / Best Life** pills (``<=6 pts`` / ``<=8 pts``), glowing dashed path trails, top-of-frame beacons, floating ``#1 Name +X.X%`` callouts, 1-click ``+ Alloc`` buttons, and automatic live recalculation as you allocate nodes."
-              "- **Smart Gem Level-Up & Mana / Attribute Advisor, Inline Gem Picker & Tactile Audio** — Detects under-leveled gems for your character level while checking attribute requirements and mana sustain; opens the gem ``Replace`` picker inline beneath the exact gem row with zero scroll jump; includes exact PoE 2 1H / 2H / Off-Hand weapon filters, live **PoE 2 Connected** + **Re-sync** header pill, sticky split-screen/mobile navigation down to ``520x480``, and subtle WebAudio tactile cues (with 1-click ``Sound: On / Muted`` and drop-in ``/sounds/manifest.json`` custom sound-pack support)."
+              "What's new in ``v1.3.0-beta``:"
+              "- **Official PoE 2 Trade Upgrade Finder & Buy Similar Fix** — Marginal blank-base probes + local martial/caster weapon stat probes produce accurate non-empty Trade2 weights for equipped weapons (e.g. ``Weapon 1``), skips ``OVERRIDE``-locked/ignored resistances, switches to verified PoE 2 ``explicit.stat_*`` hashes, generates official ``https://www.pathofexile.com/trade2/search/poe2/<League>/<B64Gzip>`` links with ``Buy Similar`` support, auto-fills your character's real league, and opens Trade2 links reliably via the native system browser."
+              "- **Unique/Keystone Fixed-Resistance & Dynamic ResistMax Intelligence** — Items like *The Leviathan, Chieftain Cuirass* display ``L 0%`` as intentionally locked (with ``Armour applies to Lightning Damage Taken`` context) instead of false uncapped alerts across Top Vitals, Overview, Quick Ask, and Trade weights; ``multiplierLeviathanScale`` surfaces directly in Relevant Smart Config."
+              "- **Freshness-Gated Browse Meta & Community Guides Modal** — Live HTTPS ``guides/catalog.json`` with 6-hour cache + bundled fallback, engine-verified ``treeVersion == latestTreeVersion`` patch gate (``Current Patch Only`` ON by default), refreshable pinned creator links, zero left-rail clutter, and non-destructive **Compare With My Build**."
+              "- **Selective PoE 2 Account Re-sync & Unsaved-Changes Guard** — ``Re-sync ▾`` menu supports **Sync Gear & Jewels Only**, **Sync Gear & Skills**, and **Full Character Overwrite** without wiping passive tree planning, paired with a WebView2-safe **Unsaved Changes** guard before switching or overwriting builds."
+              "- **Canvas Click-to-Socket Jewels, Multi-Term Tree Search & 1-Click Patch Migration** — Click allocated Jewel Sockets right on the passive tree to inspect, swap ranked Bench jewels, paste, or jump to Craft Jewel; search supports multi-term/quoted phrases with ``Prev / Next`` match jumping; outdated patch trees display a 1-click migration banner."
+              "- **Fix My Build Bottleneck Coach & In-App Update Pill** — Overview Coach combines empty Rune socket resistance fixes, 1-click *Leviathan Scales (10x)* synergy activation, ``> +8% DPS`` zero-cost support gem upgrades, and the Gem/Mana Advisor, plus a non-blocking GitHub Releases update notification pill."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_1.2.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_1.3.0_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v1.2`` badge in top-left)."
+              "3. Launch **PathTune** (``v1.3`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

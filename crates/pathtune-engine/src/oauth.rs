@@ -54,6 +54,8 @@ struct StoredToken {
     expires_at: u64,
     #[serde(default)]
     last_character: Option<String>,
+    #[serde(default)]
+    last_league: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -66,6 +68,7 @@ pub struct OAuthSessionStatus {
     pub client_id: String,
     pub expires_at: Option<u64>,
     pub last_character: Option<String>,
+    pub last_league: Option<String>,
     pub keychain_backend: &'static str,
 }
 
@@ -294,6 +297,7 @@ impl OAuthManager {
             },
             expires_at: g.token.as_ref().map(|t| t.expires_at),
             last_character: g.token.as_ref().and_then(|t| t.last_character.clone()),
+            last_league: g.token.as_ref().and_then(|t| t.last_league.clone()),
             keychain_backend: keychain_label(),
         }
     }
@@ -654,10 +658,24 @@ impl OAuthManager {
             .into_string()
             .map_err(|e| format!("Failed reading character JSON: {}", e))?;
 
+        let parsed_league = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| {
+                v.get("character")
+                    .and_then(|c| c.get("league"))
+                    .or_else(|| v.get("league"))
+                    .and_then(|l| l.as_str())
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+            });
+
         let updated_tok = {
             let mut g = self.inner.lock().unwrap();
             if let Some(ref mut tok) = g.token {
                 tok.last_character = Some(cname.to_string());
+                if parsed_league.is_some() {
+                    tok.last_league = parsed_league;
+                }
                 Some(tok.clone())
             } else {
                 None
@@ -718,6 +736,7 @@ fn exchange_token_http(form_body: &str, client_id: &str) -> Result<StoredToken, 
         refresh_token: parsed.refresh_token,
         expires_at,
         last_character: None,
+        last_league: None,
     })
 }
 
@@ -741,22 +760,53 @@ fn oauth_callback_html(ok: bool, msg: &str) -> String {
     )
 }
 
-fn open_url_in_os(url: &str) {
+/// Strictly allowlists HTTPS URLs that PathTune is permitted to launch in the user's system browser.
+pub fn is_allowed_external_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    const ALLOWED_PREFIXES: &[&str] = &[
+        "https://www.pathofexile.com/trade2/",
+        "https://www.pathofexile.com/oauth/",
+        "https://pobb.in/",
+        "https://maxroll.gg/",
+        "https://poe.ninja/",
+        "https://github.com/iKIRK8/pathtune/releases/",
+    ];
+    ALLOWED_PREFIXES.iter().any(|p| trimmed.starts_with(p))
+}
+
+pub fn open_external_url(url: &str) -> Result<bool, String> {
+    let trimmed = url.trim();
+    if !is_allowed_external_url(trimmed) {
+        return Err(format!("Blocked external URL outside allowlist: {}", trimmed));
+    }
+    Ok(open_url_in_os(trimmed))
+}
+
+fn open_url_in_os(url: &str) -> bool {
     #[cfg(target_os = "windows")]
     {
-        let _ = std::process::Command::new("rundll32")
-            .args(["url.dll,FileProtocolHandler", url])
-            .spawn();
+        return std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                "Start-Process -FilePath $env:PATHTUNE_OPEN_URL",
+            ])
+            .env("PATHTUNE_OPEN_URL", url)
+            .spawn()
+            .is_ok();
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = std::process::Command::new("open").arg(url).spawn();
+        return std::process::Command::new("open").arg(url).spawn().is_ok();
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         // Only try xdg-open if a graphical DISPLAY/WAYLAND_DISPLAY is present
         if std::env::var_os("DISPLAY").is_some() || std::env::var_os("WAYLAND_DISPLAY").is_some() {
-            let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+            return std::process::Command::new("xdg-open").arg(url).spawn().is_ok();
         }
+        false
     }
 }
