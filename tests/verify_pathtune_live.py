@@ -106,7 +106,9 @@ def main():
         page.click('[data-tab="skills"]')
         page.wait_for_selector(".btn-sk-level-safe", timeout=10000)
         # Scroll down a bit if scrollable and click Replace on a gem; assert inline picker opens inside table row
+        page.wait_for_selector("[data-plan-lock]", timeout=30000)  # the supports panel fills in late
         page.evaluate("window.scrollTo(0, 120)")
+        page.locator(".btn-sk-replace-gem").first.scroll_into_view_if_needed()
         scroll_before = page.evaluate("window.scrollY")
         with page.expect_response(lambda r: "/api/skills/gems-ranked" in r.url and r.status == 200):
             page.locator(".btn-sk-replace-gem").first.click()
@@ -577,8 +579,8 @@ def main():
         page.wait_for_function("() => !document.querySelector('#plan-results')", timeout=30000)
         weakest_now = page.locator("#survival-coach .plan-hit strong").first.inner_text()
         assert weakest_now == promised, f"F03 promised weakest hit {promised}, got {weakest_now}"
-        page.click("#btn-undo")
-        page.wait_for_timeout(500)
+        with page.expect_response(lambda r: "/api/build/undo" in r.url, timeout=30000):
+            page.click("#btn-undo")
         print("OK: v1.6 F03 Upgrade Planner verified")
 
         # The sample with Tailwind stacks, so that Best case has something to change
@@ -881,7 +883,7 @@ def main():
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v2.0.1 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v2.1.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":
