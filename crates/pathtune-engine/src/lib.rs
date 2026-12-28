@@ -2094,7 +2094,7 @@ Requires: Level 99, 280 (unmet) Str
         let main = r["skills"].as_array().unwrap().iter().find(|s| s["isMain"] == true).unwrap().clone();
         assert!(main["part"].is_null());
         let snap = sup.skill_action(json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"] })).unwrap();
-        let shown = snap["vitals"]["combinedDps"].as_f64().unwrap_or_else(|| panic!("{}", snap["vitals"]));
+        let shown = snap["vitals"]["CombinedDPS"].as_f64().unwrap_or_else(|| panic!("{}", snap["vitals"]));
         assert!((shown / main["after"].as_f64().unwrap() - 1.0).abs() < 0.001, "{shown} {main}");
     }
 
@@ -2109,6 +2109,8 @@ Requires: Level 99, 280 (unmet) Str
     fn test_f12_apply_is_what_was_promised_duelist() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();
         duelist(&sup);
+        // PoB fills in default fields the first time a new build is loaded again
+        sup.load_xml(&live_xml(&sup), "duelist").unwrap();
         // Sandblast opens on a part that deals no damage; Momentum's switch is off
         apply_check(&sup, json!({ "sockets": { "1": 4, "2": 2, "3": 3 }, "use": { "mana": true, "rage": true, "life": true, "glory": true }, "lineage": true }));
         apply_check(&sup, json!({ "sockets": { "1": 4 }, "accept": [{ "groupIndex": 1, "gemId": gem_id("Momentum") }] }));
