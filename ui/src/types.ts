@@ -118,6 +118,7 @@ export interface UpgradeStep {
   dpsPct: number;
   ehpPct: number;
   hitPct: number;
+  score: number;
   slotName?: string;
   emotions?: string[];
   wantedStats?: string[];
@@ -130,8 +131,20 @@ export interface UpgradeStep {
     | { kind: "support"; groupIndex: number; gemId: string; replaceGemIndex?: number; level: number };
 }
 
+/** What the main skill keeps up by itself, for the Average settings */
+export interface AverageSettings {
+  skill?: string;
+  rows: Array<{ var: string; value: number | boolean; why: string }>;
+  /** Settings Path of Building has on unless you switch them off */
+  keep: string[];
+}
+
 export interface SurvivalFixes {
   fixes: UpgradeStep[];
+  /** Usable too, but not in the best three */
+  more: UpgradeStep[];
+  /** Needs points you do not have yet */
+  later: UpgradeStep[];
 }
 
 export interface SupportSwaps {

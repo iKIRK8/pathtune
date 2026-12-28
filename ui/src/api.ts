@@ -763,6 +763,14 @@ export const api = {
     return httpJson<import("./types").SupportCheck>("/api/build/support-plan", { method: "POST", body: JSON.stringify(params) });
   },
 
+  /** `neutral` holds every temporary setting, switched off. */
+  async averageSettings(neutral: Record<string, unknown>): Promise<import("./types").AverageSettings> {
+    const params = { mode: "average", neutral };
+    const t = tauriInvoke<import("./types").AverageSettings>("support_plan", { params });
+    if (t) return t;
+    return httpJson<import("./types").AverageSettings>("/api/build/support-plan", { method: "POST", body: JSON.stringify(params) });
+  },
+
   async treePlan(params: { goal: string; points: number; refunds: number }): Promise<import("./types").TreePlans> {
     const t = tauriInvoke<import("./types").TreePlans>("tree_plan", { params });
     if (t) return t;

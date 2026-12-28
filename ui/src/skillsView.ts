@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { gemTip } from "./gemTip";
 import { playGemSocket } from "./sound";
+import { kindHidden, toggleKind } from "./tips";
 import type { BuildSnapshot, RankedGemsResponse, SkillGroup } from "./types";
 
 export interface SkillsViewCtx {
@@ -147,7 +148,7 @@ export function renderSkillsView(ctx: SkillsViewCtx): string {
   const { snapshot: s, esc, fmtInt } = ctx;
   const fullDps = s.skills.fullDPS ?? 0;
   const fullCount = s.skills.fullDPSGroupCount ?? 0;
-  const advisories = s.skills.advisories || [];
+  const advisories = kindHidden("levels") ? [] : s.skills.advisories || [];
 
   return `
     <section class="panel-header-row">
@@ -172,7 +173,7 @@ export function renderSkillsView(ctx: SkillsViewCtx): string {
       <div class="card gem-advisor-banner" style="margin-bottom:12px;">
         <div class="panel-header-row" style="margin-bottom:4px;">
           <strong>Gem Level-Up &amp; Mana Safety Advisor (${advisories.length} under-leveled gem${advisories.length === 1 ? "" : "s"} for Lv ${s.meta.level})</strong>
-          <span class="small-label muted">Checks attribute requirements &amp; mana sustain via PoB 2</span>
+          <button type="button" id="btn-hide-levels" class="btn btn-xs" title="You can bring these back on the Overview page">Hide Level Tips</button>
         </div>
         <div class="stack-gap" style="gap:6px;">
           ${advisories
@@ -470,6 +471,11 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
     }
   };
 
+  document.getElementById("btn-hide-levels")?.addEventListener("click", () => {
+    toggleKind("levels");
+    ctx.showToast("Gem level tips are hidden. Bring them back on the Overview page.");
+    ctx.rerender();
+  });
   document.getElementById("btn-sk-new-group")?.addEventListener("click", () => {
     uiState.showNewGroup = !uiState.showNewGroup;
     ctx.rerender();

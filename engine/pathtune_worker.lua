@@ -3765,7 +3765,7 @@ function Upgrade.survivalFixes()
 	baseOut = baseOut or build.calcsTab.mainOutput
 	local all = {}
 	for _, list in ipairs({
-		Upgrade.passives("survive", calcFunc, baseOut, 1),
+		Upgrade.passives("survive", calcFunc, baseOut, 2),
 		Upgrade.runes("survive", calcFunc, baseOut),
 		Upgrade.anoints("survive", calcFunc, baseOut, 1),
 		Upgrade.gear("survive", calcFunc, baseOut, 2),
@@ -3775,19 +3775,21 @@ function Upgrade.survivalFixes()
 		end
 	end
 	build.calcsTab:BuildOutput()
-	-- Best of each kind first, so three fixes are not three versions of the same one
+	-- Best of each kind first, so three fixes are not three versions of the same one. What you cannot take yet comes apart.
 	table.sort(all, byScore)
-	local fixes, usedKind = {}, {}
+	local fixes, more, later, usedKind = {}, {}, {}, {}
 	for pass = 1, 2 do
 		for _, s in ipairs(all) do
-			if #fixes < 3 and not s.picked and (pass == 2 or not usedKind[s.kind]) then
+			if not s.ready then
+				if pass == 1 then later[#later + 1] = s end
+			elseif not s.picked and (pass == 2 or not usedKind[s.kind]) then
 				s.picked, usedKind[s.kind] = true, true
-				fixes[#fixes + 1] = s
+				if #fixes < 3 then fixes[#fixes + 1] = s else more[#more + 1] = s end
 			end
 		end
 	end
 	table.sort(fixes, byScore)
-	return { fixes = fixes }
+	return { fixes = fixes, more = more, later = later }
 end
 
 function Upgrade.budgetPlan(params)
@@ -5803,7 +5805,7 @@ survivalSummary = Upgrade.survival
 
 do
 	local dir = arg[0]:match("^(.*[/\\])") or ""
-	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, stripColorCodes = stripColorCodes })
+	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, stripColorCodes = stripColorCodes, configOptions = ConfigOptions })
 end
 
 -- Command dispatcher

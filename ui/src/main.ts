@@ -1,7 +1,8 @@
-import { startGemTips } from "./gemTip";
+import { gemTip, startGemTips } from "./gemTip";
 import { currentLeague } from "./leagues";
 import { api } from "./api";
-import { activePreset, hasTypical, patchIsEmpty, presetPatch, rememberBeforePreset, saveTypical, type PresetId } from "./assumptionPresets";
+import { TIP_KINDS, hideTip, kindHidden, showHiddenTips, tipHidden, toggleKind, type TipKind } from "./tips";
+import { averageRequest, knownAverage, notInAverage, rememberAverage, activePreset, hasTypical, patchIsEmpty, presetPatch, rememberBeforePreset, saveTypical, type PresetId } from "./assumptionPresets";
 import { bindCalcsView, loadStatBreakdown, renderBreakdownContent, renderCalcsView } from "./calcsView";
 import { bindCompareView, renderCompareView } from "./compareView";
 import { bindGearCrafterView, openSlotCompare, prepareCrafterSlot, renderGearCrafterView } from "./gearCrafter";
@@ -693,6 +694,7 @@ function renderPresetPills(s: BuildSnapshot): string {
   const typical = hasTypical(key);
   return `<span class="seg-group preset-pills" role="group" aria-label="Assumption presets">
       ${pill("worst", "Worst case", "No temporary bonuses: stacks at 0 and combat conditions off")}
+      ${pill("average", "Average", "Only what your main skill keeps up by itself")}
       ${typical ? pill("typical", "Typical", "The settings you saved for normal play") : ""}
       ${pill("best", "Best case", "Your own settings, with stacks at the highest value Path of Building states")}
     </span>
@@ -701,6 +703,69 @@ function renderPresetPills(s: BuildSnapshot): string {
         ? ""
         : `<button type="button" id="btn-save-typical" class="assumption-chip" title="Keep the current settings as your Typical case for this build">${typical ? "Update Typical" : "Save as Typical"}</button>`
     }`;
+}
+
+/** "Fix My Build": one block for each kind of tip, so a kind or a single tip can be put away and brought back. */
+function renderCoach(s: BuildSnapshot): string {
+  const build = presetBuildKey(s);
+  const tips: Array<{ kind: TipKind; id: string; body: string; button: string }> = [
+    ...(state.coachReport?.supportUpgrades || []).map((su) => ({
+      kind: "supports" as const,
+      id: `support:${su.groupIndex}:${su.gemId}`,
+      body: `<strong${gemTip(su.gemId, esc)}>${esc(su.gemName)}</strong> <span class="text-muted">(in ${esc(su.groupLabel)})</span>
+        <span class="badge badge-ok">+${su.dpsPct.toFixed(1)}% DPS</span>`,
+      button: `<button type="button" class="btn btn-xs" data-coach-goto-skill="1">Open Skill</button>`,
+    })),
+    ...(s.skills.advisories || []).map((adv) => ({
+      kind: "levels" as const,
+      id: `level:${adv.groupIndex}:${adv.gemName}`,
+      body: `<strong>${esc(adv.gemName)}</strong> <span class="text-muted">(Lv ${adv.currentLevel} &rarr; Lv ${adv.charMaxLevel})</span>
+        ${adv.dpsGainPct > 0.05 ? `<span class="badge badge-ok">+${adv.dpsGainPct.toFixed(1)}% DPS</span>` : ""}
+        ${adv.manaWarning ? `<span class="badge badge-caution">${esc(adv.manaWarning)}</span>` : ""}
+        ${adv.attrBlocker ? `<span class="badge badge-warn">${esc(adv.attrBlocker)}</span>` : ""}`,
+      button:
+        adv.safeMaxLevel > adv.currentLevel
+          ? `<button type="button" class="btn btn-xs btn-primary btn-ov-level-gem" data-group="${adv.groupIndex}" data-gem="${adv.gemIndex}" data-target-lvl="${adv.safeMaxLevel}">Level to Lv ${adv.safeMaxLevel}</button>`
+          : `<span class="small-label text-caution">Not enough attributes</span>`,
+    })),
+    ...(s.coachHints || []).map((h) => ({
+      kind: h.kind === "rune" ? ("runes" as const) : ("settings" as const),
+      id: `hint:${h.id}`,
+      body: `<strong>${esc(h.title)}</strong> <span class="text-muted" style="font-size:12px">${esc(h.detail)}</span>`,
+      button: h.var
+        ? `<button type="button" class="btn btn-xs btn-primary" data-coach-var="${esc(h.var)}" data-coach-val="${esc(String(h.value ?? 10))}" data-coach-label="${esc(h.actionLabel)}">${esc(h.actionLabel)}</button>`
+        : h.slotName
+          ? `<button type="button" class="btn btn-xs" data-coach-slot="${esc(h.slotName)}">${esc(h.actionLabel)}</button>`
+          : "",
+    })),
+  ];
+  if (tips.length === 0) return "";
+  const shown = tips.filter((t) => !tipHidden(build, t.id));
+  const away = tips.length - shown.length;
+  const kinds = TIP_KINDS.filter(([kind]) => tips.some((t) => t.kind === kind));
+  const LIMIT = 5;
+  return `<section class="section-card coach-card gem-advisor-banner">
+      <h2><span>Fix My Build</span></h2>
+      <div class="btn-row tip-kinds" role="group" aria-label="Tips to show" style="flex-wrap:wrap">
+        <span class="small-label muted">Show:</span>
+        ${kinds.map(([kind, label]) => `<button type="button" class="btn btn-xs" data-tip-kind="${kind}" aria-pressed="${!kindHidden(kind)}">${label} (${shown.filter((t) => t.kind === kind).length})</button>`).join("")}
+        ${away ? `<button type="button" id="btn-show-tips" class="btn btn-xs">Bring Back ${away} Hidden Tip${away === 1 ? "" : "s"}</button>` : ""}
+      </div>
+      ${kinds
+        .filter(([kind]) => !kindHidden(kind))
+        .map(([kind, label]) => {
+          const list = shown.filter((t) => t.kind === kind);
+          if (list.length === 0) return "";
+          return `<h3 class="plan-group">${label}</h3><div class="stack-gap" style="gap:6px">${list
+            .slice(0, LIMIT)
+            .map(
+              (t) => `<div class="gem-advisor-row coach-row"><div>${t.body}</div>
+                <span class="btn-row">${t.button}<button type="button" class="btn btn-xs" data-tip-hide="${esc(t.id)}">Hide</button></span></div>`
+            )
+            .join("")}${list.length > LIMIT ? `<p class="small-label muted" style="margin:0">${list.length - LIMIT} more. They show when you finish or hide one of these.</p>` : ""}</div>`;
+        })
+        .join("")}
+    </section>`;
 }
 
 function renderAssumptionsStrip(s: BuildSnapshot): string {
@@ -771,8 +836,23 @@ function renderAssumptionsStrip(s: BuildSnapshot): string {
             `<button type="button" class="assumption-chip ${c.hint ? "assumption-chip-hint" : ""}" data-assumption-cfg="${esc(c.cfgKey || "")}" title="${esc(c.title || "Open Smart Config")}">${esc(c.hint ? `⚠ ${c.label} (can gain)` : c.label)}</button>`
         )
         .join("")}
+      ${renderAverage(s)}
     </div>
   `;
+}
+
+let averageOpen = false;
+function renderAverage(s: BuildSnapshot): string {
+  const key = presetBuildKey(s);
+  const a = activePreset(s, key) === "average" ? knownAverage(s, key) : null;
+  if (!a) return "";
+  const label = (v: string) => s.config.options.find((o) => o.var === v)?.label.replace(/[?:]\s*$/, "") || v;
+  const off = notInAverage(s, a).map((l) => l.replace(/[?:]\s*$/, ""));
+  return `<details id="average-details" class="average-details" ${averageOpen ? "open" : ""}>
+      <summary>What Average counts (${a.rows.length})</summary>
+      ${a.rows.length ? `<ul>${a.rows.map((r) => `<li><strong>${esc(label(r.var))}${typeof r.value === "number" ? `: ${r.value}` : ""}.</strong> ${esc(r.why)}</li>`).join("")}</ul>` : `<p>Nothing. PathTune found no temporary bonus that ${esc(a.skill || "your main skill")} keeps up by itself.</p>`}
+      ${off.length ? `<p class="text-muted">Left off, because PathTune cannot tell how long you keep them up: ${esc(off.join(", "))}. If you do keep one up, switch it on in Smart Config and choose Save as Typical.</p>` : ""}
+    </details>`;
 }
 
 let undoHistoryOpen = false;
@@ -1595,11 +1675,6 @@ function renderOverview(s: BuildSnapshot): string {
     }
     alerts.push(...s.warnings);
   }
-  const advisories = s.skills.advisories || [];
-  const coachHints = s.coachHints || [];
-  const supportUpgrades = state.coachReport?.supportUpgrades || [];
-  const totalCoachItems = coachHints.length + advisories.length + supportUpgrades.length;
-
   return `
     ${
       isFreshBlank
@@ -1640,70 +1715,7 @@ function renderOverview(s: BuildSnapshot): string {
         : ""
     }
 
-    ${
-      !isFreshBlank && totalCoachItems > 0
-        ? `<section class="section-card coach-card gem-advisor-banner">
-            <h2>
-              <span>Fix My Build — Bottleneck Coach (${totalCoachItems})</span>
-              <span class="badge badge-caution">Lv ${s.meta.level} Engine-Verified</span>
-            </h2>
-            <div class="stack-gap" style="gap:6px">
-              ${coachHints
-                .map(
-                  (h) => `
-                <div class="gem-advisor-row coach-row">
-                  <div>
-                    <span class="badge ${h.severity === "caution" ? "badge-caution" : "badge-neutral"}" style="margin-right:4px">${h.kind === "rune" ? "Rune" : "Synergy"}</span>
-                    <strong>${esc(h.title)}</strong>
-                    <span class="text-muted" style="font-size:12px"> — ${esc(h.detail)}</span>
-                  </div>
-                  ${
-                    h.var
-                      ? `<button type="button" class="btn btn-xs btn-primary" data-coach-var="${esc(h.var)}" data-coach-val="${esc(String(h.value ?? 10))}" data-coach-label="${esc(h.actionLabel)}">${esc(h.actionLabel)}</button>`
-                      : h.slotName
-                        ? `<button type="button" class="btn btn-xs" data-coach-slot="${esc(h.slotName)}">${esc(h.actionLabel)}</button>`
-                        : ""
-                  }
-                </div>`
-                )
-                .join("")}
-              ${supportUpgrades
-                .slice(0, 4)
-                .map(
-                  (su) => `
-                <div class="gem-advisor-row coach-row">
-                  <div>
-                    <span class="badge badge-ok" style="margin-right:4px">Support</span>
-                    <strong>${esc(su.gemName)}</strong> <span class="text-muted">(in ${esc(su.groupLabel)})</span>
-                    <span class="badge badge-ok">+${su.dpsPct.toFixed(1)}% DPS</span>
-                  </div>
-                  <button type="button" class="btn btn-xs" data-coach-goto-skill="1">Open Skill</button>
-                </div>`
-                )
-                .join("")}
-              ${advisories
-                .slice(0, 5)
-                .map(
-                  (adv) => `
-                <div class="gem-advisor-row">
-                  <div>
-                    <strong>${esc(adv.gemName)}</strong> <span class="text-muted">(Lv ${adv.currentLevel} &rarr; Lv ${adv.charMaxLevel})</span>
-                    ${adv.dpsGainPct > 0.05 ? `<span class="badge badge-ok">+${adv.dpsGainPct.toFixed(1)}% DPS</span>` : ""}
-                    ${adv.manaWarning ? `<span class="badge badge-caution">${esc(adv.manaWarning)}</span>` : ""}
-                    ${adv.attrBlocker ? `<span class="badge badge-warn">${esc(adv.attrBlocker)}</span>` : ""}
-                  </div>
-                  ${
-                    adv.safeMaxLevel > adv.currentLevel
-                      ? `<button type="button" class="btn btn-xs btn-primary btn-ov-level-gem" data-group="${adv.groupIndex}" data-gem="${adv.gemIndex}" data-target-lvl="${adv.safeMaxLevel}">Level to Lv ${adv.safeMaxLevel}</button>`
-                      : `<span class="small-label text-caution">Attribute gated</span>`
-                  }
-                </div>`
-                )
-                .join("")}
-            </div>
-          </section>`
-        : ""
-    }
+    ${!isFreshBlank ? renderCoach(s) : ""}
 
     <div class="grid-2">
       <section class="section-card">
@@ -3472,10 +3484,23 @@ function bindEvents(s: BuildSnapshot): void {
   document.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const key = presetBuildKey(s);
+      if (btn.dataset.preset === "average" && !knownAverage(s, key)) {
+        btn.disabled = true;
+        try {
+          rememberAverage(s, key, await api.averageSettings(averageRequest(s)));
+        } catch (err) {
+          showToast(`Average failed: ${(err as Error).message}`);
+          btn.disabled = false;
+          return;
+        }
+        btn.disabled = false;
+        if (state.snapshot !== s) return;
+      }
       const patch = presetPatch(s, key, btn.dataset.preset as PresetId);
       if (!patch) return;
       if (patchIsEmpty(patch)) {
         showToast("Nothing to change: this build already uses these settings");
+        render();
         return;
       }
       rememberBeforePreset(s, key);
@@ -3494,6 +3519,7 @@ function bindEvents(s: BuildSnapshot): void {
       }
     });
   });
+  document.getElementById("average-details")?.addEventListener("toggle", (e) => (averageOpen = (e.currentTarget as HTMLDetailsElement).open));
   document.getElementById("btn-save-typical")?.addEventListener("click", () => {
     saveTypical(s, presetBuildKey(s));
     showToast("Saved your current settings as Typical for this build");
@@ -3501,6 +3527,24 @@ function bindEvents(s: BuildSnapshot): void {
   });
 
   // Fix My Build Coach actions
+  document.querySelectorAll<HTMLButtonElement>("[data-tip-kind]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.tipKind || "";
+      toggleKind(kind);
+      render();
+      document.querySelector<HTMLElement>(`[data-tip-kind="${kind}"]`)?.focus({ preventScroll: true });
+    })
+  );
+  document.querySelectorAll<HTMLButtonElement>("[data-tip-hide]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      hideTip(presetBuildKey(s), btn.dataset.tipHide || "");
+      render();
+    })
+  );
+  document.getElementById("btn-show-tips")?.addEventListener("click", () => {
+    showHiddenTips(presetBuildKey(s));
+    render();
+  });
   document.querySelectorAll<HTMLButtonElement>("[data-coach-var]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const key = btn.dataset.coachVar || "";

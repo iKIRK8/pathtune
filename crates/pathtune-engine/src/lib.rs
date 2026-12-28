@@ -1586,8 +1586,11 @@ Requires: Level 99, 280 (unmet) Str
             let hits = snap["survival"]["hits"].as_array().unwrap().clone();
             assert_eq!(hits.len(), 5);
             assert!((hits[0]["hit"].as_f64().unwrap() - weakest_hit(&snap)).abs() < 1.0, "weakest hit is listed first");
-            let fixes = sup.survival_fixes().unwrap()["fixes"].as_array().unwrap().clone();
+            let res = sup.survival_fixes().unwrap();
+            let fixes = res["fixes"].as_array().unwrap().clone();
             assert!(fixes.len() <= 3);
+            let list = |k: &str| res[k].as_array().cloned().unwrap_or_default();
+            assert!(fixes.iter().chain(&list("more")).all(|f| f["ready"] == true) && list("later").iter().all(|f| f["ready"] != true), "{golden}: what needs more points stands apart");
             for f in &fixes {
                 assert!(f["after"]["hit"].as_f64() > f["before"]["hit"].as_f64(), "{golden}: {} must help", f["title"]);
             }
@@ -1998,6 +2001,34 @@ Requires: Level 99, 280 (unmet) Str
             for g in r["apply"]["groups"].as_array().unwrap() { assert!(pick.contains(&g["groupIndex"].as_u64().unwrap())); }
         }
         assert!(sup.support_plan(json!({ "groups": [99] })).unwrap()["emptyReason"].as_str().unwrap().contains("Tick at least one"));
+    }
+
+    #[test]
+    fn test_f13_average_counts_only_what_the_skill_keeps_up() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let neutral = json!({ "conditionLeeching": false, "multiplierRage": 0, "conditionEnemyShocked": false, "conditionEnemyIgnited": false, "conditionEnemyChilled": false,
+            "conditionEnemyFrozen": false, "conditionCritRecently": false, "conditionHitRecently": false, "buffOnslaught": false, "conditionChampionIntimidate": false, "nothing": true });
+        let mut found = std::collections::BTreeSet::new();
+        for golden in ["cyclone", "stormweaver_spark", "deadeye_la", "titan_warrior"] {
+            let before = if golden == "cyclone" { duelist(&sup); sup.get_snapshot().unwrap() } else { sup.load_golden(golden).unwrap() };
+            let r = sup.support_plan(json!({ "mode": "average", "neutral": neutral })).unwrap();
+            eprintln!("{golden}: {r}");
+            for x in r["rows"].as_array().unwrap() {
+                let var = x["var"].as_str().unwrap();
+                assert!(!["buffOnslaught", "conditionEnemyFrozen", "nothing"].contains(&var), "nobody can say how long these last: {r}");
+                assert!(x["why"].as_str().unwrap().len() > 10, "{x}");
+                found.insert(var.to_string());
+            }
+            assert_eq!(r["keep"], json!(["conditionChampionIntimidate"]), "{r}");
+            let after = sup.get_snapshot().unwrap();
+            assert_eq!(before["config"]["options"], after["config"]["options"], "{golden}: the settings are put back");
+            assert_eq!(before["vitals"], after["vitals"], "{golden}: the numbers are put back");
+        }
+        assert!(found.contains("conditionHitRecently"), "{found:?}");
+        duelist(&sup);
+        sup.skill_action(json!({ "op": "add_gem", "groupIndex": 1, "gemId": gem_id("Rage I") })).unwrap();
+        let r = sup.support_plan(json!({ "mode": "average", "neutral": neutral })).unwrap();
+        assert!(r["rows"].as_array().unwrap().iter().any(|x| x["var"] == "multiplierRage" && x["value"].as_f64().unwrap() > 0.0), "{r}");
     }
 
     #[test]

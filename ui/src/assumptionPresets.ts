@@ -1,7 +1,7 @@
-import type { BuildSnapshot, ConfigOption } from "./types";
+import type { AverageSettings, BuildSnapshot, ConfigOption } from "./types";
 
-/** Worst / Typical / Best case settings (F04). Only temporary combat conditions and stacks are touched. */
-export type PresetId = "worst" | "typical" | "best";
+/** Worst / Average / Typical / Best case settings (F04). Only temporary combat conditions and stacks are touched. */
+export type PresetId = "worst" | "average" | "typical" | "best";
 type Values = Record<string, ConfigOption["value"]>;
 export interface PresetPatch {
   options: Values;
@@ -11,6 +11,11 @@ export interface PresetPatch {
 const SECTIONS = ["When In Combat", "For Effective DPS"];
 const key = (build: string) => `pathtune-typical:${build}`;
 const beforePreset = new Map<string, Values>();
+
+const averages = new Map<string, { gear: string; res: AverageSettings }>();
+/** The answer belongs to one set of gems, gear and passives. Settings may change, because the engine starts from neutral ones. */
+const madeFrom = (s: BuildSnapshot) =>
+  JSON.stringify([s.skills.mainSocketGroup, s.config.enemyIsBoss, s.skills.groups.map((g) => [g.enabled, g.gems.map((m) => [m.name, m.level, m.enabled])]), s.gear.map((g) => [g.name, g.mods]), s.tree.allocNodes.map((n) => n.id)]);
 
 function temporary(s: BuildSnapshot): ConfigOption[] {
   return s.config.options.filter(
@@ -44,15 +49,48 @@ function diff(s: BuildSnapshot, want: Values): PresetPatch {
   return patch;
 }
 
+/** Every temporary bonus off */
+function neutral(s: BuildSnapshot): Values {
+  const out: Values = {};
+  for (const o of temporary(s)) {
+    if (o.type === "check") out[o.var] = false;
+    // A plain "count" treats 0 as "not set" and falls back to its placeholder, so only the others can be zeroed
+    else if (o.type === "countAllowZero" || !o.placeholder) out[o.var] = 0;
+  }
+  return out;
+}
+
+/** Path of Building assumes the ones with a placeholder itself, so Average leaves those alone. */
+export function averageRequest(s: BuildSnapshot): Values {
+  const out = neutral(s);
+  for (const o of temporary(s)) if (o.placeholder) delete out[o.var];
+  return out;
+}
+
+export function rememberAverage(s: BuildSnapshot, build: string, res: AverageSettings): void {
+  averages.set(build, { gear: madeFrom(s), res });
+}
+
+export function knownAverage(s: BuildSnapshot, build: string): AverageSettings | null {
+  const a = averages.get(build);
+  return a && a.gear === madeFrom(s) ? a.res : null;
+}
+
+/** What Average leaves off, by the name Path of Building gives it */
+export function notInAverage(s: BuildSnapshot, a: AverageSettings): string[] {
+  const on = new Set([...a.rows.map((r) => r.var), ...a.keep]);
+  return Object.keys(averageRequest(s)).filter((v) => !on.has(v)).map((v) => s.config.options.find((o) => o.var === v)?.label || v);
+}
+
 function wanted(s: BuildSnapshot, build: string, id: PresetId): Values | null {
   if (id === "typical") return savedTypical(build);
-  if (id === "worst") {
-    const out: Values = {};
-    for (const o of temporary(s)) {
-      if (o.type === "check") out[o.var] = false;
-      // A plain "count" treats 0 as "not set" and falls back to its placeholder, so only the others can be zeroed
-      else if (o.type === "countAllowZero" || !o.placeholder) out[o.var] = 0;
-    }
+  if (id === "worst") return neutral(s);
+  if (id === "average") {
+    const a = knownAverage(s, build);
+    if (!a) return null;
+    const out = averageRequest(s);
+    for (const v of a.keep) delete out[v];
+    for (const r of a.rows) out[r.var] = r.value;
     return out;
   }
   const out: Values = { ...(savedTypical(build) || beforePreset.get(build) || current(s)) };
@@ -71,7 +109,7 @@ export function presetPatch(s: BuildSnapshot, build: string, id: PresetId): Pres
 
 export function activePreset(s: BuildSnapshot, build: string): PresetId | null {
   if (temporary(s).length === 0) return null;
-  for (const id of ["typical", "worst", "best"] as const) {
+  for (const id of ["typical", "average", "worst", "best"] as const) {
     if (id === "best" && !temporary(s).some((o) => o.max)) continue;
     const patch = presetPatch(s, build, id);
     if (patch && isEmpty(patch)) return id;

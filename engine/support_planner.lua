@@ -1520,8 +1520,78 @@ return function(Upgrade, h)
 			costMultiplier = ge.support and num(level.manaMultiplier) or 0 }
 	end
 
+	-- ---------- the "Average" settings ----------
+	-- Only what the main skill keeps up by itself is on. A chance counts when three or more are expected in the time the effect lasts:
+	-- then at least one lands about 95% of the time. "Recently" is the past 4 seconds in the game's own rules.
+	local RECENT, EXPECT = 4, 3
+	local function average(params)
+		local names, defaults = {}, {}
+		for _, v in ipairs(h.configOptions) do if v.var then defaults[v.var] = v.defaultState or false end end
+		for k in pairs(params.neutral or {}) do if defaults[k] ~= nil then names[k] = true end end
+		local input, saved = build.configTab.input, {}
+		for k in pairs(names) do saved[k] = input[k] end
+		local function restore()
+			for k in pairs(names) do input[k] = saved[k] end
+			build.configTab:BuildModList()
+		end
+		local res = { rows = {}, keep = {} }
+		local ok, err = pcall(function()
+			for k in pairs(names) do input[k] = params.neutral[k] end
+			build.configTab:BuildModList()
+			local ctx = prepare()
+			local M = ctx.mainSkill
+			if not M then return end
+			res.skill = M.name
+			local f, out, t = M.now, M.out, M.act.skillTypes
+			local hits = f.speed * f.hitChance
+			local function add(var, value, why) if names[var] then res.rows[#res.rows + 1] = { var = var, value = value, why = why } end end
+			local function get(key) return num(out[key] or (out.MainHand or {})[key]) end
+			if f.dps > 0 then
+				if num(out.LifeLeechGainRate) + num(out.ManaLeechGainRate) + num(out.EnergyShieldLeechGainRate) > 0 then
+					add("conditionLeeching", true, M.name .. " leeches while it hits.")
+				end
+				local r = ctx.rage
+				local spent = false
+				for _, c in ipairs(M.current) do
+					for _, row in ipairs(Upgrade.resourceRows(c.ge)) do spent = spent or (row.res == "rage" and row.dir == "uses") end
+				end
+				if r.steady > 0 then
+					add("multiplierRage", r.steady, string.format("About %.1f Rage a second while you hit. This is what %d seconds of hitting gives.", r.perSec, QUICK)
+						.. (spent and " Rage your supports spend is not taken off." or ""))
+				end
+				if hits * RECENT >= EXPECT then
+					local why = string.format("%s hits about %.1f times a second.", M.name, hits)
+					add("conditionHitRecently", true, why)
+					if t[SkillType.Melee] then add("conditionHitMeleeRecently", true, why) end
+					if t[SkillType.Spell] then add("conditionHitSpellRecently", true, why) end
+				end
+				local crit = num(out.CritChance) / 100
+				if hits * crit * RECENT >= EXPECT then
+					local why = string.format("%.0f%% of about %.1f hits a second are Critical Hits.", crit * 100, hits)
+					add("conditionCritRecently", true, why)
+					add("conditionSkillCritRecently", true, why)
+				end
+				if hits * (1 - crit) * RECENT >= EXPECT then add("conditionNonCritRecently", true, "Enough of your hits are not Critical Hits.") end
+				for _, a in ipairs({ { "Shock", "Shocked" }, { "Ignite", "Ignited" }, { "Chill", "Chilled" }, { "Bleed", "Bleeding" }, { "Poison", "Poisoned" } }) do
+					local chance, lasts = get(a[1] .. "Chance"), get(a[1] .. "Duration")
+					if hits * chance / 100 * lasts >= EXPECT then
+						local why = string.format("%s has a %.0f%% chance on each hit, and it lasts %.1f seconds.", M.name, chance, lasts)
+						add("conditionEnemy" .. a[2], true, why)
+						if a[1] == "Ignite" then add("conditionEnemyBurning", true, why) end
+					end
+				end
+			end
+		end)
+		restore()
+		if not ok then error(err, 0) end
+		for k in pairs(names) do if defaults[k] == true then res.keep[#res.keep + 1] = k end end
+		table.sort(res.keep)
+		return res
+	end
+
 	function Upgrade.supportPlan(params)
 		if params.mode == "check" then return safely(check) end
+		if params.mode == "average" then return safely(function() return average(params) end) end
 		if params.mode == "switch" then return safely(function() return compareSwitch(params) end) end
 		if params.mode == "speed" then return safely(function() return compareSpeed(params) end) end
 		if params.mode then error("Unknown support_plan mode: " .. tostring(params.mode)) end

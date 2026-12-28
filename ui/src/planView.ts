@@ -18,6 +18,40 @@ export interface PlanViewCtx {
 const HIT_TYPES: HitType[] = ["Physical", "Fire", "Cold", "Lightning", "Chaos"];
 const EFFORT = { free: ["badge-ok", "Free"], craft: ["badge-caution", "Cheap craft"], trade: ["badge-neutral", "Trade upgrade"] } as const;
 
+const KINDS: Array<[UpgradeStep["kind"], string]> = [
+  ["passive", "Passives"],
+  ["support", "Gems"],
+  ["rune", "Runes"],
+  ["quality", "Quality"],
+  ["anoint", "Anoints"],
+  ["trade", "Items to buy"],
+];
+const HIDDEN_KEY = "pathtune-hidden-upgrades";
+function savedHidden(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(HIDDEN_KEY) || "[]") as string[];
+  } catch {
+    return [];
+  }
+}
+const wantedKind = (st: UpgradeStep) => !view.hidden.has(st.kind);
+
+function renderFilters(id: string): string {
+  return `<div class="btn-row plan-filters" role="group" aria-label="Upgrades to show" style="flex-wrap:wrap">
+      <span class="small-label muted">Show:</span>
+      ${KINDS.map(([kind, label]) => `<button type="button" class="btn btn-xs" data-plan-kind-filter="${kind}" aria-pressed="${!view.hidden.has(kind)}">${label}</button>`).join("")}
+      <label class="checkbox-inline small-label"><input type="checkbox" id="${id}" data-plan-later ${view.showLater ? "checked" : ""} /> Also what I can't take yet</label>
+    </div>`;
+}
+
+/** The best three that are left after the filters */
+function shownFixes(): UpgradeStep[] {
+  const f = view.fixes;
+  if (!f) return [];
+  const best = [...f.fixes, ...f.more].filter(wantedKind).slice(0, 3).sort((a, b) => b.score - a.score);
+  return view.showLater ? [...best, ...f.later.filter(wantedKind)] : best;
+}
+
 const view = {
   snapshot: null as BuildSnapshot | null,
   fixes: null as SurvivalFixes | null,
@@ -29,6 +63,10 @@ const view = {
   budget: "",
   currency: "exalted" as BudgetPlan["currency"],
   league: "",
+  /** Kinds of upgrade the player does not want to see */
+  hidden: new Set<string>(savedHidden()),
+  /** Also show what needs more points */
+  showLater: false,
   hitAmount: "",
   hitType: "Physical" as HitType,
 };
@@ -55,19 +93,19 @@ function hitVerdict(ctx: PlanViewCtx): string {
     : `<strong class="text-neg">Dies.</strong> The hit is about ${ctx.fmtInt(-margin)} too big.`;
 }
 
-function renderStep(ctx: PlanViewCtx, st: UpgradeStep, list: string, i: number): string {
+function renderStep(ctx: PlanViewCtx, st: UpgradeStep, list: string): string {
   const { esc, fmtInt, fmtSignedPct, deltaClass } = ctx;
   const [badge, label] = EFFORT[st.effort];
   const hitDiff = st.after.hit - st.before.hit;
   const button = st.apply
-    ? `<button type="button" class="btn btn-xs btn-primary" data-plan-apply="${list}:${i}" ${view.busy ? "disabled" : ""}>Apply</button>`
+    ? `<button type="button" class="btn btn-xs btn-primary" data-plan-apply="${list}:${esc(st.id)}" ${view.busy ? "disabled" : ""}>Apply</button>`
     : st.kind === "trade"
-      ? `<button type="button" class="btn btn-xs" data-plan-trade="${list}:${i}" ${view.busy ? "disabled" : ""}>Open Trade Search</button>`
+      ? `<button type="button" class="btn btn-xs" data-plan-trade="${list}:${esc(st.id)}" ${view.busy ? "disabled" : ""}>Open Trade Search</button>`
       : "";
   return `
     <div class="gem-advisor-row plan-step" data-plan-kind="${st.kind}">
       <div>
-        <span class="badge ${badge}">${label}</span>
+        <span class="badge ${badge}">${label}</span>${st.ready ? "" : ` <span class="badge badge-warn">Not yet</span>`}
         <strong>${esc(st.title)}</strong>
         <div class="text-muted plan-detail">${esc(st.detail)}</div>
         ${st.emotions?.length ? `<div class="plan-detail">Needs: <strong>${st.emotions.map((e) => `Distilled ${esc(e)}`).join(" + ")}</strong>. Check their price first.</div>` : ""}
@@ -83,16 +121,18 @@ function renderStep(ctx: PlanViewCtx, st: UpgradeStep, list: string, i: number):
 }
 
 function renderGroup(ctx: PlanViewCtx, title: string, note: string, key: "free" | "craft" | "trade" | "later"): string {
-  const steps = view.plan?.[key] || [];
+  const steps = (view.plan?.[key] || []).filter(wantedKind);
   if (steps.length === 0) return "";
   return `<h3 class="plan-group">${title}</h3><p class="text-muted plan-detail">${note}</p>
-    <div class="stack-gap" style="gap:6px">${steps.map((st, i) => renderStep(ctx, st, key, i)).join("")}</div>`;
+    <div class="stack-gap" style="gap:6px">${steps.map((st) => renderStep(ctx, st, key)).join("")}</div>`;
 }
 
 function renderPlan(ctx: PlanViewCtx): string {
   const p = view.plan;
   if (!p) return "";
-  const empty = p.free.length + p.craft.length + p.trade.length + p.later.length === 0;
+  const all = [...p.free, ...p.craft, ...p.trade, ...p.later];
+  const empty = all.length === 0;
+  const away = all.filter((st) => !wantedKind(st)).length;
   return `
     <div id="plan-results">
       ${empty ? `<p class="text-muted">I tested passives, gems, runes, quality, anoints and gear. None helps this goal without breaking your resistances, attributes, Spirit or mana.</p>` : ""}
@@ -115,7 +155,8 @@ function renderPlan(ctx: PlanViewCtx): string {
         p.budget ? `Your ${p.budget} ${p.currency} is shared across these searches.` : "No budget entered, so these searches have no price limit.",
         "trade"
       )}
-      ${renderGroup(ctx, "Later, when you have more points", "You cannot take these yet.", "later")}
+      ${view.showLater ? renderGroup(ctx, "Later, when you have more points", "You cannot take these yet.", "later") : ""}
+      ${away ? `<p class="text-muted plan-detail">${away} hidden by your filters.</p>` : ""}
       <p class="text-muted plan-detail">Each step is measured on its own against your build as it is now. After you apply one, make a new plan.</p>
     </div>`;
 }
@@ -162,13 +203,16 @@ export function renderPlanView(ctx: PlanViewCtx): string {
       </div>
 
       <h3 class="plan-group">Best fixes</h3>
+      ${view.fixes ? renderFilters("fixes-later") : ""}
       ${
         view.busy === "fixes"
           ? wait
           : view.fixes
-            ? view.fixes.fixes.length
-              ? `<div class="stack-gap" style="gap:6px" id="survival-fixes">${view.fixes.fixes.map((st, i) => renderStep(ctx, st, "fixes", i)).join("")}</div>`
-              : `<p class="text-muted" id="survival-fixes">I tested passives, runes, anoints and gear. None raises your weakest hit without breaking something else.</p>`
+            ? shownFixes().length
+              ? `<div class="stack-gap" style="gap:6px" id="survival-fixes">${shownFixes().map((st) => renderStep(ctx, st, "fixes")).join("")}</div>`
+              : view.fixes.fixes.length + view.fixes.later.length
+                ? `<p class="text-muted" id="survival-fixes">Your filters hide every fix. Show more kinds above.</p>`
+                : `<p class="text-muted" id="survival-fixes">I tested passives, runes, anoints and gear. None raises your weakest hit without breaking something else.</p>`
             : `<button type="button" id="btn-find-fixes" class="btn btn-sm btn-primary" ${view.busy ? "disabled" : ""}>Find My Top 3 Fixes</button>`
       }
       ${view.fixesError ? `<p class="warn-strip" role="alert">${esc(view.fixesError)}</p>` : ""}
@@ -186,15 +230,17 @@ export function renderPlanView(ctx: PlanViewCtx): string {
         <label>League ${leagueSelect("plan-league", view.league || currentLeague(), esc)}</label>
         <button type="button" id="btn-make-plan" class="btn btn-sm btn-primary" ${view.busy ? "disabled" : ""}>Make My Plan</button>
       </div>
+      ${view.plan ? renderFilters("plan-later") : ""}
       ${view.busy === "plan" ? wait : renderPlan(ctx)}
       ${view.planError ? `<p class="warn-strip" role="alert">${esc(view.planError)}</p>` : ""}
     </section>`;
 }
 
 function findStep(ref: string | undefined): UpgradeStep | undefined {
-  const [list, i] = (ref || "").split(":");
-  const steps = list === "fixes" ? view.fixes?.fixes : view.plan?.[list as "free" | "craft" | "trade" | "later"];
-  return steps?.[Number(i)];
+  const at = (ref || "").indexOf(":");
+  const list = (ref || "").slice(0, at);
+  const steps = list === "fixes" ? shownFixes() : view.plan?.[list as "free" | "craft" | "trade" | "later"];
+  return steps?.find((st) => st.id === ref?.slice(at + 1));
 }
 
 async function applyStep(st: UpgradeStep): Promise<BuildSnapshot> {
@@ -254,6 +300,23 @@ export function bindPlanView(ctx: PlanViewCtx): void {
     })
   );
 
+  document.querySelectorAll<HTMLButtonElement>("[data-plan-kind-filter]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.planKindFilter || "";
+      if (!view.hidden.delete(kind)) view.hidden.add(kind);
+      localStorage.setItem(HIDDEN_KEY, JSON.stringify([...view.hidden]));
+      const place = btn.closest("section")?.id;
+      ctx.rerender();
+      document.querySelector<HTMLElement>(`#${place} [data-plan-kind-filter="${kind}"]`)?.focus({ preventScroll: true });
+    })
+  );
+  document.querySelectorAll<HTMLInputElement>("[data-plan-later]").forEach((el) =>
+    el.addEventListener("change", () => {
+      view.showLater = el.checked;
+      ctx.rerender();
+      document.getElementById(el.id)?.focus({ preventScroll: true });
+    })
+  );
   document.getElementById("btn-find-fixes")?.addEventListener("click", () => {
     const asked = view.snapshot;
     void run("fixes", async () => {

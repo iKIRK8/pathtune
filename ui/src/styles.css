@@ -3398,3 +3398,7 @@ body:has(#try-bar) .toast {
 .tree-search-results button:hover, .tree-search-results button:focus-visible { background: var(--bg-hover); }
 .tree-search-results button .small-label { display: block; }
 .tree-search-results p { margin: 4px 8px; }
+.average-details { flex-basis: 100%; font-size: 12.5px; }
+.average-details ul { margin: 4px 0; padding-left: 18px; }
+.average-details p { margin: 4px 0; }
+.tip-kinds [aria-pressed="false"], .plan-filters [aria-pressed="false"] { opacity: 0.6; text-decoration: line-through; }
