@@ -1,0 +1,60 @@
+{
+ "armour_break": [
+  "fully_broken_armour"
+ ],
+ "wind_blade": [
+  "dismembered"
+ ],
+ "stun_buildup": [
+  "light_stun",
+  "primed_stun",
+  "heavy_stun"
+ ],
+ "freeze": [
+  "primed_freeze",
+  "chill",
+  "elemental_ailment",
+  "any_ailment"
+ ],
+ "electrocute": [
+  "primed_electrocute",
+  "any_ailment"
+ ],
+ "shock": [
+  "elemental_ailment",
+  "any_ailment"
+ ],
+ "ignite": [
+  "elemental_ailment",
+  "any_ailment"
+ ],
+ "chill": [
+  "elemental_ailment",
+  "any_ailment"
+ ],
+ "poison": [
+  "chaos_dot",
+  "any_ailment"
+ ],
+ "bleed": [
+  "any_ailment"
+ ],
+ "shocked_ground": [
+  "shock",
+  "elemental_ground"
+ ],
+ "chilled_ground": [
+  "chill",
+  "elemental_ground"
+ ],
+ "ignited_ground": [
+  "ignite",
+  "elemental_ground"
+ ],
+ "blood_stance": [
+  "stance"
+ ],
+ "sand_stance": [
+  "stance"
+ ]
+}

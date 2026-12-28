@@ -1208,6 +1208,11 @@ impl EngineSupervisor {
         self.cached_worker_call("support_swaps", params)
     }
 
+    /// The game text of every gem, or with `skills` and `support`/`skill`, how those gems link. Used by the release gate.
+    pub fn gem_text(&self, params: Value) -> Result<Value, EngineError> {
+        Ok(self.call_worker("gem_text", params, false)?.0)
+    }
+
     pub fn tree_plan(&self, mut params: Value) -> Result<Value, EngineError> {
         params["op"] = json!("plan");
         self.cached_worker_call("tree_action", params)

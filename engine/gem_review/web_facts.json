@@ -1,0 +1,12 @@
+{
+ "_about": "Facts the game's own data in PoB does not give. Read from poe2db on 2026-12-28 (game version 1.0.0). Recheck when a gem's text changes.",
+ "Ahn's Citadel": ["The old 30% less area and 30% less damage were removed in 0.4.0. It has no penalty now.", "https://poe2db.tw/us/Ahns_Citadel"],
+ "Beguiling Shades": ["Uses up your nearest Shade when you are about to be detected. Can happen many times.", "https://poe2db.tw/us/Beguiling_Shades"],
+ "Flame Breath": ["You can move while using it, 30% slower. 6 second cooldown. Costs Mana and 6 Rage per second, and the Rage is only charged after the first 4 seconds. It is a Detonator.", "https://poe2db.tw/us/Flame_Breath"],
+ "Magnetic Salvo": ["Works with your own lingering Lightning Arrows, not those of party members.", "https://poe2db.tw/us/Magnetic_Salvo"],
+ "Grim Feast": ["Reserves 30 Spirit. Grim Resurrection has a 1 second cooldown.", "https://poe2db.tw/us/Grim_Feast"],
+ "Soul Extraction": ["About ten times more damage per second while the target has Decay (34 to 152 without, 338 to 1516 extra with it).", "https://poe2db.tw/us/Soul_Extraction"],
+ "Skeletal Sniper": ["Its gas cloud explodes if hit by a Detonator skill. Gas Arrow has a 4 second cooldown on Command.", "https://poe2db.tw/us/Skeletal_Sniper"],
+ "Lingering Illusion": ["Reserves 30 Spirit. The copy lasts 3 seconds with 1% of your Life. An enemy must destroy it to drop the Power Charge.", "https://poe2db.tw/us/Lingering_Illusion"],
+ "Glacial Bolt": ["Loading it deals no damage. The Ice Crystal walls last 8 seconds and deal damage when shattered.", "https://poe2db.tw/us/Glacial_Bolt"]
+}

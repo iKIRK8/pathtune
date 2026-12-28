@@ -1,0 +1,181 @@
+{"name": "Alchemist's Boon", "needs_other": [], "gives_other": ["flask_charges", "buff"], "quote": "Grants you 0.35 Flask charges per second"}
+{"name": "Ancestral Cry", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Melee Strikes and Slams you use are Ancestrally Boosted"}
+{"name": "Ancestral Warrior Totem", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "Each warrior uses a socketed Mace Skill once"}
+{"name": "Arcane Parry", "needs_other": ["parry"], "gives_other": [], "quote": "your next successful Parry will Trigger Arcane Wave"}
+{"name": "Archmage", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "causes your Non-Channelling Spells to cost additional mana and deal extra Lightning damage"}
+{"name": "Arctic Armour", "needs_other": ["being_hit"], "gives_other": [], "quote": "Melee Attacks that hit you will remove a stage"}
+{"name": "Arctic Howl", "needs_other": ["partner_skill"], "gives_other": ["buff", "elemental_ground"], "quote": "Empowers your attacks with added Cold damage, causes Empowered Slams to create Chilled Ground"}
+{"name": "Attrition", "needs_other": ["rare_enemy"], "gives_other": ["buff"], "quote": "deal more Hit damage to Rare and Unique enemies the longer you've been fighting them"}
+{"name": "Ball Lightning", "needs_other": [], "gives_other": ["ball_lightning", "elemental_ground"], "quote": "create Ignited Ground as it travels"}
+{"name": "Barkskin", "needs_other": ["being_hit", "energy_shield"], "gives_other": [], "quote": "taking Hit damage from enemies to your Energy Shield"}
+{"name": "Barrage", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empowering your next Repeatable Bow or Projectile Spear Attack"}
+{"name": "Barrier Invocation", "needs_other": ["socketed_skill", "being_hit", "energy_shield"], "gives_other": [], "quote": "gains Energy when your Energy Shield is damaged by Enemy Hits"}
+{"name": "Berserk", "needs_other": [], "gives_other": ["buff"], "quote": "Grants 40% increased Rage effect"}
+{"name": "Blade Conduit", "needs_other": [], "gives_other": ["elemental_ground"], "quote": "leaving behind Shocked Ground"}
+{"name": "Blade Plunge", "needs_other": ["stance"], "gives_other": ["buried_blade"], "quote": "Using this Skill from Blood Stance or Sand Stance"}
+{"name": "Blade of Night", "needs_other": ["stealth"], "gives_other": ["darkness"], "quote": "When Ambushing, dash to your target"}
+{"name": "Blasphemy", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "Turn socketed Curse skills into vile Auras"}
+{"name": "Bloodied Blade", "needs_other": [], "gives_other": ["stance"], "quote": "Holding down the Skill places you in Ready Stance"}
+{"name": "Bone Offering", "needs_other": [], "gives_other": ["buff"], "quote": "shield your Minions while the spike remains"}
+{"name": "Briarpatch", "needs_other": ["partner_skill", "overgrown"], "gives_other": [], "quote": "Casting a Spell uses the stored damage"}
+{"name": "Cast on Critical", "needs_other": ["socketed_skill", "critical_hit"], "gives_other": [], "quote": "gains Energy when you Critically Hit enemies and triggers socketed Spells"}
+{"name": "Cast on Dodge", "needs_other": ["socketed_skill", "dodge"], "gives_other": [], "quote": "gains Energy when you dodge roll and triggers socketed spells"}
+{"name": "Cast on Elemental Ailment", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "triggers socketed spells on reaching maximum Energy"}
+{"name": "Cast on Minion Death", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "triggers socketed Spells upon reaching maximum Energy"}
+{"name": "Charge Regulation", "needs_other": [], "gives_other": ["buff"], "quote": "you gain powerful Buffs based on your active Charges"}
+{"name": "Charged Slash", "needs_other": ["stance"], "gives_other": ["buried_blade_charge"], "quote": "If used from Ready Stance, instead perform a spinning slash"}
+{"name": "Charged Staff", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "adding Lightning damage and a Lightning shockwave to your Quarterstaff Attacks"}
+{"name": "Cloak of Darkness", "needs_other": ["darkness"], "gives_other": [], "quote": "any Darkness that you consume will be converted into Guard"}
+{"name": "Cluster Grenade", "needs_other": ["heat"], "gives_other": [], "quote": "Consumes 5 Heat if possible"}
+{"name": "Cluster Trap", "needs_other": ["detonator"], "gives_other": [], "quote": "The bombs explode after a delay, or when Detonated"}
+{"name": "Concussive Trap", "needs_other": ["gas_cloud"], "gives_other": ["elemental_ground"], "quote": "any gas clouds in the area are expanded"}
+{"name": "Contagion", "needs_other": ["partner_skill"], "gives_other": [], "quote": "it spreads itself, Curses, and other Chaos damage over time Debuffs"}
+{"name": "Contingency Plan", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Trap Skills throw 2 additional Traps during Buff effect"}
+{"name": "Convalescence", "needs_other": ["energy_shield"], "gives_other": [], "quote": "instantly begin Recharging Energy Shield"}
+{"name": "Cross Slash", "needs_other": ["fragments"], "gives_other": [], "quote": "Fragments will be pulled into the location where the gouges cross"}
+{"name": "Cyclone", "needs_other": ["stance", "elemental_ground", "blood_ground"], "gives_other": [], "quote": "Overlapping an Elemental Ground Surface takes on that Element"}
+{"name": "Defiance Banner", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Attacking enemies builds Glory"}
+{"name": "Detonate", "needs_other": ["trap"], "gives_other": ["detonator"], "quote": "Trigger your placed Traps within a large area"}
+{"name": "Detonating Arrow", "needs_other": [], "gives_other": ["detonator"], "quote": "the arrow will create a Detonating explosion"}
+{"name": "Dread Banner", "needs_other": ["partner_skill"], "gives_other": ["buff", "flask_charges"], "quote": "Attacking enemies builds Glory"}
+{"name": "Duplicity", "needs_other": ["being_hit"], "gives_other": ["darkness", "shade", "stealth"], "quote": "The next time a nearby enemy would Hit you"}
+{"name": "Earthquake", "needs_other": [], "gives_other": ["jagged_ground"], "quote": "leaving behind Jagged Ground that slows enemies"}
+{"name": "Earthrend", "needs_other": ["stance"], "gives_other": ["buried_blade"], "quote": "If used from Ready Stance, instead create a series of blades"}
+{"name": "Earthshatter", "needs_other": ["partner_skill"], "gives_other": ["breakable_object"], "quote": "Warcries performed near the Earthen pillar will cause it to shatter"}
+{"name": "Echoing Strikes", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empower your next Strike with unnatural swiftness"}
+{"name": "Eclipse", "needs_other": ["darkness"], "gives_other": ["stealth"], "quote": "Build Glory by gaining Darkness"}
+{"name": "Elemental Conflux", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "causing you to deal greatly more damage of a randomly chosen Element"}
+{"name": "Elemental Invocation", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "consume the Energy to trigger socketed Spells"}
+{"name": "Emergency Reload", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empower each clip's Ammunition to deal more damage"}
+{"name": "Entangle", "needs_other": ["overgrown"], "gives_other": [], "quote": "Overgrown fissures expire 25% slower"}
+{"name": "Escape Shot", "needs_other": [], "gives_other": ["ice_fragment"], "quote": "This arrow will Trigger Ice Fragments on impact"}
+{"name": "Ethereal Knives", "needs_other": ["stealth"], "gives_other": [], "quote": "Using this Skill from Stealth does not break Stealth"}
+{"name": "Explosive Grenade", "needs_other": ["heat"], "gives_other": [], "quote": "Consumes 5 Heat if possible"}
+{"name": "Explosive Shot", "needs_other": ["trap"], "gives_other": ["detonator"], "quote": "cause any Grenades in its area of effect to also explode"}
+{"name": "Explosive Spear", "needs_other": ["detonator"], "gives_other": ["elemental_ground"], "quote": "The Spear will explode at the end of its Detonation Time or if Detonated"}
+{"name": "Eye of Winter", "needs_other": ["elemental_ground"], "gives_other": [], "quote": "If the Eye passes over an Elemental Ground Surface or Orb"}
+{"name": "Fangs of Frost", "needs_other": [], "gives_other": ["elemental_ground"], "quote": "leave Chilled Ground"}
+{"name": "Feral Invocation", "needs_other": ["socketed_skill", "mana_spent"], "gives_other": [], "quote": "gains Energy when you spend Mana"}
+{"name": "Ferocious Roar", "needs_other": ["socketed_skill", "partner_skill"], "gives_other": ["buff"], "quote": "socketing a human-form Warcry into this Skill triggers that Warcry instead"}
+{"name": "Flame Wall", "needs_other": [], "gives_other": ["buff"], "quote": "Any Projectiles fired through the wall by you and Allies deal added Fire damage"}
+{"name": "Forge Hammer", "needs_other": ["partner_skill"], "gives_other": ["molten_ground"], "quote": "using a Warcry near the lodged hammer causes it to shatter, releasing a number of Molten Fissures"}
+{"name": "Fortifying Cry", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Triggers Shield Wave when subsequent Shield Attacks deal damage"}
+{"name": "Fragmentation Rounds", "needs_other": ["ice_crystal"], "gives_other": [], "quote": "Bolts that hit an Ice Crystal cause it to explode"}
+{"name": "Freezing Mark", "needs_other": [], "gives_other": ["buff"], "quote": "Buff grants 30% of damage Gained as Cold damage"}
+{"name": "Freezing Salvo", "needs_other": ["ice_fragment"], "gives_other": [], "quote": "targeting a different Ice Fragment in its area of effect if able"}
+{"name": "Freezing Trap", "needs_other": [], "gives_other": ["ice_fragment"], "quote": "Extracting Impale from a target Triggers Ice Fragments"}
+{"name": "Frost Bomb", "needs_other": [], "gives_other": ["elemental_ground"], "quote": "Create a pulsing Orb of frost"}
+{"name": "Frost Wall", "needs_other": [], "gives_other": ["ice_crystal"], "quote": "Create a wall of Ice Crystals"}
+{"name": "Frostbolt", "needs_other": [], "gives_other": ["frostbolt"], "quote": "Fire a slow-moving Piercing Projectile"}
+{"name": "Frozen Locus", "needs_other": [], "gives_other": ["ice_crystal"], "quote": "call forth an Ice Crystal"}
+{"name": "Furious Slam", "needs_other": [], "gives_other": ["jagged_ground"], "quote": "create larger shockwaves that leave behind Jagged Ground"}
+{"name": "Fury of the Mountain", "needs_other": [], "gives_other": ["molten_ground"], "quote": "creating Molten Fissures"}
+{"name": "Galvanic Rounds", "needs_other": [], "gives_other": ["lightning_beam"], "quote": "emit Chaining Lightning beams when they Hit enemies"}
+{"name": "Gas Arrow", "needs_other": ["detonator"], "gives_other": ["gas_cloud"], "quote": "The cloud will detonate if hit by a Detonator Skill"}
+{"name": "Gas Grenade", "needs_other": ["detonator"], "gives_other": ["gas_cloud"], "quote": "Detonator skills will cause the cloud to explode"}
+{"name": "Gathering Storm", "needs_other": ["perfect_timing", "tempest_bell"], "gives_other": ["elemental_ground"], "quote": "Perfectly Timed dash also explodes Tempest Bells on hit"}
+{"name": "Ghost Dance", "needs_other": ["being_hit", "energy_shield"], "gives_other": [], "quote": "it is immediately consumed to recover Energy Shield based on your Evasion"}
+{"name": "Glacial Bolt", "needs_other": [], "gives_other": ["ice_crystal"], "quote": "create two walls of Ice Crystals"}
+{"name": "Glacial Cascade", "needs_other": ["ice_crystal"], "gives_other": [], "quote": "Ice Crystals hit by the final spike explode"}
+{"name": "Gladiator's Prowess", "needs_other": ["weapon_type"], "gives_other": ["stance"], "quote": "Striking with both of your Swords"}
+{"name": "Grim Bargain", "needs_other": ["critical_hit", "darkness"], "gives_other": ["darkness"], "quote": "you gain Darkness regeneration when you Critically Hit"}
+{"name": "Haemorrhage", "needs_other": ["stance"], "gives_other": [], "quote": "is performed immediately if you use this Skill from Ready Stance"}
+{"name": "Hand of Chayula", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "triggering socketed Marks with increased effect"}
+{"name": "Herald of Ash", "needs_other": ["kill"], "gives_other": [], "quote": "enemies you sufficiently Overkill with non-Herald Attacks"}
+{"name": "Herald of Blood", "needs_other": [], "gives_other": ["buff"], "quote": "Bleeding deals increased damage"}
+{"name": "Ice Nova", "needs_other": ["frostbolt"], "gives_other": ["elemental_ground"], "quote": "Casting Ice Nova targeting near a Frostbolt Projectile"}
+{"name": "Ice Shards", "needs_other": ["delay"], "gives_other": [], "quote": "dealing more damage the longer they have been armed"}
+{"name": "Ice-Tipped Arrows", "needs_other": ["partner_skill"], "gives_other": ["buff", "ice_fragment"], "quote": "Trigger Ice Fragments on Hit"}
+{"name": "Incendiary Shot", "needs_other": ["heat"], "gives_other": [], "quote": "Consumes 5 Heat if possible"}
+{"name": "Incinerate", "needs_other": ["mana_spent"], "gives_other": ["elemental_ground"], "quote": "Gain fuel by spending Mana on any Skill"}
+{"name": "Infernal Cry", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empowering subsequent Melee Attacks"}
+{"name": "Intimidate", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empowering subsequent Melee Attacks"}
+{"name": "Iron Ward", "needs_other": ["being_hit", "armour"], "gives_other": [], "quote": "stores a percentage of the Physical damage that is prevented by your Armour"}
+{"name": "Jagged Edge", "needs_other": [], "gives_other": ["buff"], "quote": "Each shard grants base Physical damage to your Melee Hits"}
+{"name": "Lightning Arrow", "needs_other": [], "gives_other": ["lightning_beam"], "quote": "the arrow will fire Chaining Lightning beams"}
+{"name": "Lightning Rod", "needs_other": ["lightning_beam"], "gives_other": ["lightning_rod"], "quote": "any Chaining Lightning beams can Chain to it"}
+{"name": "Lightning Warp", "needs_other": ["ball_lightning"], "gives_other": ["elemental_ground"], "quote": "Can also be used on Ball Lightning Projectiles"}
+{"name": "Lingering Illusion", "needs_other": ["dodge", "being_hit"], "gives_other": [], "quote": "creates a short-lived illusory copy of yourself whenever you dodge roll"}
+{"name": "Living Bomb", "needs_other": ["partner_skill"], "gives_other": [], "quote": "Dealing enough damage to the enemy, or killing it outright, causes the seed to explode"}
+{"name": "Lunar Blessing", "needs_other": ["partner_skill", "wolf"], "gives_other": ["buff"], "quote": "your Werewolf Melee Attacks call down Moonbeams on Hit"}
+{"name": "Magma Barrier", "needs_other": ["being_hit", "weapon_type"], "gives_other": [], "quote": "your next Block with your Shield raised"}
+{"name": "Magnetic Salvo", "needs_other": ["lightning_rod"], "gives_other": [], "quote": "fire energy missiles at lingering bolts or arrows created by other Lightning Attacks"}
+{"name": "Mana Tempest", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empowers your Mana-costing Spells while you remain inside it"}
+{"name": "Mantra of Destruction", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empower your next Quarterstaff Attack"}
+{"name": "Molten Forge", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "causing your Slam Skills to deal bonus Fire damage"}
+{"name": "Mortar Cannon", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "uses socketed Grenade Skills"}
+{"name": "Nightmare", "needs_other": ["shade"], "gives_other": [], "quote": "Build Glory by creating Shades"}
+{"name": "Null Trap", "needs_other": [], "gives_other": ["darkness"], "quote": "leaves behind a Remnant that grants 3 Darkness when collected"}
+{"name": "Oil Grenade", "needs_other": ["detonator", "elemental_ground"], "gives_other": ["detonatable"], "quote": "Oil created this way can be Ignited by Detonator Skills or Ignited Ground"}
+{"name": "Orb of Storms", "needs_other": ["partner_skill"], "gives_other": ["elemental_ground"], "quote": "when you cast a Spell near the Orb"}
+{"name": "Pain Offering", "needs_other": [], "gives_other": ["buff"], "quote": "making their skills faster and harder hitting"}
+{"name": "Perfect Strike", "needs_other": ["perfect_timing"], "gives_other": [], "quote": "Releasing with Perfect Timing"}
+{"name": "Perforate", "needs_other": ["stance"], "gives_other": [], "quote": "Using this Skill from Ready Stance immediately performs the Final Strike"}
+{"name": "Pestilent Volley", "needs_other": ["detonator"], "gives_other": ["gas_cloud"], "quote": "The cloud will explode if hit by a Detonator Skill"}
+{"name": "Poison Trap", "needs_other": ["detonator"], "gives_other": ["gas_cloud"], "quote": "The cloud will explode if hit by a Detonator Skill"}
+{"name": "Pounce", "needs_other": ["socketed_skill"], "gives_other": ["wolf"], "quote": "if a Mark gem is socketed into this Skill, that Mark will be Triggered instead"}
+{"name": "Projected Mirage", "needs_other": ["socketed_skill", "dodge"], "gives_other": [], "quote": "dodge rolling will Trigger a Mirage that uses Socketed Projectile Attacks"}
+{"name": "Raging Spirits", "needs_other": ["partner_skill"], "gives_other": [], "quote": "Fire Spells you or your Meta Minions use will also summon Raging Spirits"}
+{"name": "Rain of Steel", "needs_other": [], "gives_other": ["buried_blade"], "quote": "leaves behind a Buried Blade"}
+{"name": "Rapid Assault", "needs_other": ["detonator"], "gives_other": ["detonatable"], "quote": "Detonator Skills will cause the stuck spearheads to explode"}
+{"name": "Rapid Shot", "needs_other": [], "gives_other": ["heat"], "quote": "Other Skills can Consume Heat for extra benefits"}
+{"name": "Reaper's Invocation", "needs_other": ["socketed_skill", "kill"], "gives_other": [], "quote": "gains Energy when you kill an enemy with a Melee Attack"}
+{"name": "Rending Dash", "needs_other": ["wind_blade"], "gives_other": [], "quote": "Wind Blades on enemies you Hit are activated immediately"}
+{"name": "Resonating Shield", "needs_other": ["weapon_type"], "gives_other": [], "quote": "Repeatedly hammer your Shield with your weapon"}
+{"name": "Rhoa Mount", "needs_other": ["weapon_type"], "gives_other": [], "quote": "you can mount while you're wielding a Bow or Spear"}
+{"name": "Rolling Magma", "needs_other": ["molten_ground"], "gives_other": [], "quote": "Impacts on Molten Fissures or Volcanos will activate them"}
+{"name": "Sand Scour", "needs_other": [], "gives_other": ["stance"], "quote": "can be held to enter Ready Stance after use"}
+{"name": "Sandblast", "needs_other": ["partner_skill"], "gives_other": [], "quote": "Build Glory by Hitting enemies with Attacks"}
+{"name": "Savage Fury", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "your Fury builds from Attacking enemies"}
+{"name": "Scrap Collector", "needs_other": ["trap"], "gives_other": ["buff"], "quote": "your Traps and Grenades leave behind Scrap Remnants when they detonate"}
+{"name": "Seething Metal", "needs_other": ["buried_blade", "stance"], "gives_other": [], "quote": "Buried Blades in your Presence liquefy and reform as floating swords"}
+{"name": "Seismic Cry", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empowers subsequent Slams to perform an additional Aftershock"}
+{"name": "Shadow Assault", "needs_other": ["stealth", "shade"], "gives_other": ["shade"], "quote": "causing any other Shades you have to teleport to the target"}
+{"name": "Shadow Extraction", "needs_other": [], "gives_other": ["shade"], "quote": "manifesting a Shade that backstabs the enemy"}
+{"name": "Shard Scavenger", "needs_other": ["partner_skill", "weapon_type"], "gives_other": ["buff"], "quote": "Reloads your Crossbow, restores one cooldown use for your Grenades"}
+{"name": "Shattering Palm", "needs_other": [], "gives_other": ["breakable_object"], "quote": "Dealing enough damage to these enemies will shatter the shards"}
+{"name": "Shield Charge", "needs_other": ["weapon_type"], "gives_other": [], "quote": "your Shield is raised"}
+{"name": "Shield Wall", "needs_other": ["weapon_type"], "gives_other": ["breakable_object"], "quote": "Ram your Shield into the ground"}
+{"name": "Shock and Awe", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Triggering Charged Bolts on Melee Hit"}
+{"name": "Shockchain Arrow", "needs_other": [], "gives_other": ["lightning_rod"], "quote": "the arrow lodges into the ground as a Lightning Rod"}
+{"name": "Shockwave Totem", "needs_other": ["jagged_ground"], "gives_other": [], "quote": "Jagged Ground erupts when hit by this Slam"}
+{"name": "Shroud", "needs_other": [], "gives_other": ["stealth", "shade"], "quote": "enter Stealth, creating a Shade at your previous location"}
+{"name": "Skeletal Sniper", "needs_other": [], "gives_other": ["gas_cloud"], "quote": "fire a gas arrow on Command"}
+{"name": "Slicing Winds", "needs_other": ["partner_skill"], "gives_other": ["buff", "wind_blade"], "quote": "causing your Sword Attacks to apply Wind Blades"}
+{"name": "Snap", "needs_other": ["frostbolt"], "gives_other": [], "quote": "Can also be cast on a Frostbolt"}
+{"name": "Snipe", "needs_other": ["perfect_timing"], "gives_other": [], "quote": "Releasing with Perfect Timing"}
+{"name": "Sniper's Mark", "needs_other": ["critical_hit"], "gives_other": [], "quote": "The next Critical Hit the target receives Activates the Mark"}
+{"name": "Soul Offering", "needs_other": [], "gives_other": ["buff"], "quote": "granting you a powerful Spell damage Buff"}
+{"name": "Spear of Solaris", "needs_other": [], "gives_other": ["elemental_ground"], "quote": "creates expanding Ignited Ground"}
+{"name": "Spell Totem", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "raise a Totem that uses socketed Spells"}
+{"name": "Spirits of Solerai", "needs_other": ["partner_skill"], "gives_other": [], "quote": "Fire Spells you or your Meta Minions use will also manifest a Spirit of Solerai"}
+{"name": "Staggering Palm", "needs_other": [], "gives_other": ["buff"], "quote": "causes your Quarterstaff Attacks to also fire Projectiles"}
+{"name": "Stampede", "needs_other": ["jagged_ground"], "gives_other": ["jagged_ground"], "quote": "causes all nearby patches of Jagged Ground to explode"}
+{"name": "Storm Lance", "needs_other": ["detonator"], "gives_other": ["elemental_ground"], "quote": "If the Spear is Detonated by another Skill"}
+{"name": "Stormblast Bolts", "needs_other": ["detonator", "lightning_beam"], "gives_other": ["lightning_rod"], "quote": "explode if hit by a Detonator Skill or if a Lightning beam has chained to it"}
+{"name": "Tame Beast", "needs_other": ["rare_enemy"], "gives_other": [], "quote": "engulf a Rare Beast for a duration"}
+{"name": "Tempest Bell", "needs_other": [], "gives_other": ["tempest_bell"], "quote": "can be Hit by your skills, creating a damaging shockwave"}
+{"name": "Thrashing Vines", "needs_other": ["overgrown"], "gives_other": [], "quote": "Overgrown vines deal 50% more damage"}
+{"name": "Thunderstorm", "needs_other": [], "gives_other": ["overgrown"], "quote": "Plants in the area become Overgrown"}
+{"name": "Tornado", "needs_other": ["elemental_ground"], "gives_other": [], "quote": "A Tornado that overlaps an Elemental Ground Surface absorbs that surface's Debuff"}
+{"name": "Tornado Shot", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "causing the Tornado to spit out a ring of copied Projectiles"}
+{"name": "Toxic Domain", "needs_other": ["partner_skill"], "gives_other": ["overgrown"], "quote": "your Projectile Attacks Trigger Toxic Pustule on Hit"}
+{"name": "Toxic Growth", "needs_other": ["poison"], "gives_other": [], "quote": "They can also be Poisoned"}
+{"name": "Trail of Caltrops", "needs_other": ["dodge", "partner_skill"], "gives_other": [], "quote": "when you dodge or use a Travel Skill"}
+{"name": "Trinity", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "based off the highest Elemental Damage type dealt by your Hits"}
+{"name": "Twister", "needs_other": ["whirlwind", "elemental_ground"], "gives_other": [], "quote": "If a twister touches a Whirlwind from your other skills"}
+{"name": "Vine Arrow", "needs_other": ["poison"], "gives_other": [], "quote": "The plant can be Poisoned"}
+{"name": "Viper Strike", "needs_other": ["stealth"], "gives_other": ["buff"], "quote": "Ambushing a target Empowers your next few Melee Attacks"}
+{"name": "Volcanic Fissure", "needs_other": ["partner_skill"], "gives_other": ["molten_ground"], "quote": "Using a different Slam on a Molten Fissure creates a spreading Aftershock"}
+{"name": "Volcano", "needs_other": ["partner_skill"], "gives_other": ["molten_ground"], "quote": "Slamming it will cause another Projectile spray"}
+{"name": "Voltaic Mark", "needs_other": [], "gives_other": ["buff"], "quote": "Buff grants 30% of damage Gained as Lightning damage"}
+{"name": "Walking Calamity", "needs_other": [], "gives_other": ["buff"], "quote": "you Gain Fire damage and Rage regeneration"}
+{"name": "War Banner", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Attacking enemies builds Glory"}
+{"name": "Weaver's Trap", "needs_other": ["socketed_skill"], "gives_other": [], "quote": "Throws all Socketed Traps at once"}
+{"name": "Whirling Blades", "needs_other": ["stealth"], "gives_other": [], "quote": "When Ambushing, throws additional knives"}
+{"name": "Whirling Slash", "needs_other": ["movement"], "gives_other": ["whirlwind"], "quote": "Leaving the area collapses the storm"}
+{"name": "Whirlwind Lance", "needs_other": ["movement"], "gives_other": ["whirlwind"], "quote": "Entering the Whirlwind collapses it"}
+{"name": "Whispers of the Damned", "needs_other": ["partner_skill"], "gives_other": ["buff"], "quote": "Empowers subsequent Attacks you use or Trigger to deal extra Chaos damage"}
+{"name": "Wind Dancer", "needs_other": ["being_hit"], "gives_other": [], "quote": "Being Hit by an Enemy while you have this buff"}
+{"name": "Wolf Pack", "needs_other": [], "gives_other": ["wolf"], "quote": "summon a Pack of Wolf Companions"}
+{"name": "Worldcutter", "needs_other": ["stance"], "gives_other": ["blood_ground"], "quote": "Using this Skill from Blood or Sand Stances creates Blood Ground"}

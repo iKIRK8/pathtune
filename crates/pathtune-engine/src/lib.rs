@@ -1895,6 +1895,51 @@ Requires: Level 99, 280 (unmet) Str
         assert!(!ring["bases"].to_string().contains("Golden Hoop") && ring["bases"].to_string().contains("Iron Ring"));
     }
 
+    fn same_json(a: &Value, b: &Value) -> bool {
+        match (a, b) {
+            (Value::Number(x), Value::Number(y)) => (x.as_f64().unwrap() - y.as_f64().unwrap()).abs() < 1e-9,
+            (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_json(p, q)),
+            // Lua writes an empty object as an empty list
+            (Value::Array(x), Value::Object(y)) | (Value::Object(y), Value::Array(x)) => x.is_empty() && y.is_empty(),
+            (Value::Object(x), Value::Object(y)) => x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| same_json(v, w))),
+            _ => a == b,
+        }
+    }
+
+    fn read_json(path: &str) -> Vec<Value> {
+        serde_json::from_str(&std::fs::read_to_string(repo_root().join(path)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn test_f12_every_gem_is_reviewed() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let live = sup.gem_text(json!({})).unwrap()["gems"].as_array().unwrap().clone();
+        let reviewed: std::collections::HashMap<String, Value> =
+            read_json("engine/gem_review/game_text.json").into_iter().map(|g| (g["id"].as_str().unwrap().to_string(), g)).collect();
+        let labels: std::collections::HashSet<String> =
+            read_json("engine/gem_classes.json").iter().map(|g| g["id"].as_str().unwrap().to_string()).collect();
+        assert_eq!(live.len(), reviewed.len(), "a gem was added or removed");
+        for g in &live {
+            let id = g["id"].as_str().unwrap();
+            assert!(labels.contains(id), "no label for {}", g["name"]);
+            let old = reviewed.get(id).unwrap_or_else(|| panic!("{} was never reviewed", g["name"]));
+            assert!(same_json(g, old), "the text of {} changed:\n{g}\n{old}", g["name"]);
+        }
+    }
+
+    #[test]
+    fn test_f12_which_gems_feed_which() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let feeds = |skills: &[&str], support: &str| sup.gem_text(json!({ "skills": skills, "support": support })).unwrap()["feeds"] == true;
+        assert!(feeds(&["Permafrost Bolts"], "Biting Frost I"));
+        assert!(!feeds(&["Stormcaller Arrow"], "Biting Frost I"));
+        assert!(!feeds(&["Rolling Slam"], "Compound Fracture"), "it needs Heavy Stun and Bleeding");
+        assert!(feeds(&["Rolling Slam", "Rake"], "Compound Fracture"));
+        let partners = |skill: &str, others: &[&str]| sup.gem_text(json!({ "skills": others, "skill": skill })).unwrap()["partners"].clone();
+        assert_eq!(partners("Mantra of Destruction", &["Ice Strike", "Cyclone"]), json!([["Ice Strike"]]));
+        assert!(partners("Cyclone", &["Ice Strike"]).is_null());
+    }
+
     #[test]
     fn test_f07_refuses_a_sixth_support() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();

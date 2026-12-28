@@ -1,0 +1,572 @@
+{"n": 1, "name": "Abiding Hex", "codes": ["R_CHARGES"], "flow_impact": 1, "quote": "consume a Power Charge on use", "confidence": "high", "note": "Bonus only; skill still works without a charge"}
+{"n": 2, "name": "Abundant Remnants I", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% chance", "confidence": "high", "note": ""}
+{"n": 3, "name": "Abundant Remnants II", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "35% chance", "confidence": "high", "note": ""}
+{"n": 4, "name": "Accelerated Growth", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "when Overgrowing", "confidence": "high", "note": "Plant must Overgrow first"}
+{"n": 5, "name": "Acrimony", "codes": [], "flow_impact": 0, "quote": "20% more non-Ailment Damage over Time", "confidence": "high", "note": ""}
+{"n": 6, "name": "Acute Affliction", "codes": ["S_OTHER", "G_DURATION"], "flow_impact": 0, "quote": "if their duration is less than one second", "confidence": "high", "note": "Bonus is zero unless the effect lasts under one second; the damage number may already include the shorter duration"}
+{"n": 7, "name": "Adhesive Grenades I", "codes": ["G_OTHER"], "flow_impact": 0, "quote": "do not bounce", "confidence": "medium", "note": "Loses bounce; can be a gain for aiming, no number given"}
+{"n": 8, "name": "Adhesive Grenades II", "codes": ["S_RAMP", "G_OTHER"], "flow_impact": 1, "quote": "10% more Damage for each Second they've been stationary", "confidence": "high", "note": "Also loses bounce"}
+{"n": 9, "name": "Advancing Storm", "codes": ["G_CONTROL"], "flow_impact": 1, "quote": "originate from the player and move towards the target location", "confidence": "medium", "note": "Storm no longer starts where you aim"}
+{"n": 10, "name": "Aftershock I", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% Surpassing chance", "confidence": "high", "note": ""}
+{"n": 11, "name": "Aftershock II", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "35% Surpassing chance", "confidence": "high", "note": ""}
+{"n": 12, "name": "Ahn's Citadel", "codes": [], "flow_impact": 0, "quote": "created along a Fissure instead", "confidence": "low", "note": "Text does not say what a Fissure changes (shape, damage or control)"}
+{"n": 13, "name": "Ailith's Chimes", "codes": ["V_CHARGES"], "flow_impact": 0, "quote": "gain a Power Charge", "confidence": "high", "note": "Only for skills that already expend Combo"}
+{"n": 14, "name": "Alignment I", "codes": ["F_OTHER", "S_POSITION"], "flow_impact": 2, "quote": "when Attacking in indicated direction", "confidence": "high", "note": "Player must aim or move to match a changing direction"}
+{"n": 15, "name": "Alignment II", "codes": ["F_OTHER", "S_POSITION"], "flow_impact": 2, "quote": "when Attacking in indicated direction", "confidence": "high", "note": "Player must aim or move to match a changing direction"}
+{"n": 16, "name": "Amanamu's Tithe", "codes": ["S_ON_KILL", "V_OTHER"], "flow_impact": 0, "quote": "when Supported Skills Cull an Enemy", "confidence": "medium", "note": "Text does not say whether the support gives Culling Strike itself"}
+{"n": 17, "name": "Ambrosia I", "codes": ["R_FLASK"], "flow_impact": 1, "quote": "consume 14% of your maximum Mana Flask charges on use", "confidence": "high", "note": ""}
+{"n": 18, "name": "Ambrosia II", "codes": ["R_FLASK"], "flow_impact": 2, "quote": "consume 35% of your maximum Mana Flask charges on use", "confidence": "high", "note": "Empties the flask in about three uses"}
+{"n": 19, "name": "Ammo Conservation I", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "20% chance to not expend Ammunition", "confidence": "high", "note": ""}
+{"n": 20, "name": "Ammo Conservation II", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% chance to not expend Ammunition", "confidence": "high", "note": ""}
+{"n": 21, "name": "Amplification", "codes": [], "flow_impact": 0, "quote": "30% increased Magnitude of Shocks", "confidence": "high", "note": "Useless if the skill never Shocks"}
+{"n": 22, "name": "Ancestral Advantage", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "V_OTHER"], "flow_impact": 1, "quote": "Consuming Parried", "confidence": "high", "note": "Boost goes to the next Strike or Slam, at most every 2 seconds"}
+{"n": 23, "name": "Ancestral Call I", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "once every 5 seconds", "confidence": "high", "note": "Benefit on a timer; the skill itself stays free to use"}
+{"n": 24, "name": "Ancestral Call II", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "once every 3 seconds", "confidence": "high", "note": "Benefit on a timer; the skill itself stays free to use"}
+{"n": 25, "name": "Ancestral Crescendo", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "Final Strike of Supported Skill", "confidence": "high", "note": "Only the last hit of the sequence benefits"}
+{"n": 26, "name": "Ancestral Inferno", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "no more than once every 6 seconds", "confidence": "high", "note": "Benefit on a timer; not a cooldown on the skill"}
+{"n": 27, "name": "Arakaali's Lust", "codes": ["S_ENEMY_STATE", "S_RAMP"], "flow_impact": 0, "quote": "for each Poison on the Enemy", "confidence": "high", "note": "Needs 5 Poisons for the full bonus"}
+{"n": 28, "name": "Arbiter's Ignition", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "when you Ignite an Enemy", "confidence": "high", "note": ""}
+{"n": 29, "name": "Arbiter's Reach", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=30", "confidence": "high", "note": "Defensive, no damage"}
+{"n": 30, "name": "Arcane Surge", "codes": ["S_RAMP", "V_MANA"], "flow_impact": 0, "quote": "after Spending a total of 40% of your Maximum Mana", "confidence": "high", "note": "Also gives cast speed"}
+{"n": 31, "name": "Arjun's Medal", "codes": ["S_ON_KILL", "S_CHANCE", "V_OTHER"], "flow_impact": 0, "quote": "on dealing a Killing Blow", "confidence": "high", "note": ""}
+{"n": 32, "name": "Armour Demolisher I", "codes": [], "flow_impact": 0, "quote": "Break 50% more Armour", "confidence": "high", "note": ""}
+{"n": 33, "name": "Armour Demolisher II", "codes": [], "flow_impact": 0, "quote": "Break 70% more Armour", "confidence": "high", "note": ""}
+{"n": 34, "name": "Armour Explosion", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "when they Fully Break an enemy's Armour", "confidence": "high", "note": ""}
+{"n": 35, "name": "Armour Implosion", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot Break Armour", "confidence": "high", "note": "Something else must break the armour"}
+{"n": 36, "name": "Astral Projection", "codes": [], "flow_impact": 0, "quote": "Cast at the targeted location instead of around you", "confidence": "medium", "note": "Neutral trade: gains aim, loses the ring around you"}
+{"n": 37, "name": "Atalui's Bloodletting", "codes": ["R_LIFE"], "flow_impact": 1, "quote": "Mana Costs Converted to Life Costs", "confidence": "high", "note": "Bonus grows with the Life cost"}
+{"n": 38, "name": "Atmospheric Mana", "codes": ["R_SPIRIT", "S_MY_STATE"], "flow_impact": 1, "quote": "if you reached Low Mana Recently", "confidence": "high", "note": ""}
+{"n": 39, "name": "Atziri's Allure", "codes": ["G_DEFENCE"], "flow_impact": 1, "quote": "reflected back to you", "confidence": "high", "note": "You are cursed too"}
+{"n": 40, "name": "Atziri's Communion", "codes": ["R_LIFE"], "flow_impact": 0, "quote": "Reserve a percentage of your maximum Life", "confidence": "high", "note": "Permanent loss of Life pool, not a cost per use; saves Spirit"}
+{"n": 41, "name": "Atziri's Impatience", "codes": ["R_LIFE", "R_MANA", "R_OTHER"], "flow_impact": 2, "quote": "Lose 25% of maximum Life, Mana, and Energy Shield when you use", "confidence": "high", "note": "R_OTHER is Energy Shield"}
+{"n": 42, "name": "Barbs I", "codes": ["S_MY_STATE"], "flow_impact": 1, "quote": "after you Retaliate with Thorns", "confidence": "high", "note": "You must be hit first"}
+{"n": 43, "name": "Barbs II", "codes": ["S_MY_STATE"], "flow_impact": 1, "quote": "after you Retaliate with Thorns", "confidence": "high", "note": "You must be hit first"}
+{"n": 44, "name": "Battershout", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "Consume Fully Broken Armour", "confidence": "high", "note": "Something else must break the armour"}
+{"n": 45, "name": "Beguiling Shades", "codes": ["R_OTHER", "S_MY_STATE"], "flow_impact": 0, "quote": "Sacrificing a Shade", "confidence": "low", "note": "Text does not say what a Shade is worth or whether it is a Minion"}
+{"n": 46, "name": "Behead I", "codes": ["S_ON_KILL", "S_OTHER"], "flow_impact": 0, "quote": "Killing Blows from Supported Strike Skills against Rare monsters", "confidence": "high", "note": "Rare monsters only"}
+{"n": 47, "name": "Behead II", "codes": ["S_ON_KILL", "S_OTHER"], "flow_impact": 0, "quote": "Killing Blows from Supported Strike Skills against Rare monsters", "confidence": "high", "note": "Rare monsters only"}
+{"n": 48, "name": "Bidding I", "codes": [], "flow_impact": 0, "quote": "Command Skills deal 20% more Damage", "confidence": "high", "note": "Only Command Skills gain, not normal minion attacks"}
+{"n": 49, "name": "Bidding II", "codes": [], "flow_impact": 0, "quote": "Command Skills deal 30% more Damage", "confidence": "high", "note": "Only Command Skills gain, not normal minion attacks"}
+{"n": 50, "name": "Biting Frost I", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "Consume Freeze on enemies to deal 40% more Damage", "confidence": "high", "note": "Cannot build Freeze itself; ends the enemy's Freeze"}
+{"n": 51, "name": "Biting Frost II", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "Consume Freeze on enemies to deal 40% more Damage", "confidence": "high", "note": "Cannot build Freeze itself; ends the enemy's Freeze"}
+{"n": 52, "name": "Blade Eruption", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "5% chance to Trigger Buried Blade on Hit", "confidence": "high", "note": ""}
+{"n": 53, "name": "Blazing Critical", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "on Critically Hitting", "confidence": "high", "note": "Buffs all your Attacks; needs Critical Hits"}
+{"n": 54, "name": "Blinding Potency", "codes": [], "flow_impact": 0, "quote": "40% increased Effect", "confidence": "high", "note": ""}
+{"n": 55, "name": "Blood Reave", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT", "V_OTHER"], "flow_impact": 2, "quote": "when their Hits kill Bleeding targets", "confidence": "high", "note": "Cannot inflict the Bleeding it needs"}
+{"n": 56, "name": "Bloodthirst", "codes": ["S_ENEMY_STATE", "V_RAGE"], "flow_impact": 0, "quote": "on Hitting a Bleeding enemy", "confidence": "high", "note": ""}
+{"n": 57, "name": "Bone Shrapnel", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "on Killing Blow against Pinned Enemies", "confidence": "high", "note": "Cannot build the Pin it needs"}
+{"n": 58, "name": "Boundless Energy I", "codes": [], "flow_impact": 0, "quote": "35% increased Energy", "confidence": "high", "note": ""}
+{"n": 59, "name": "Boundless Energy II", "codes": [], "flow_impact": 0, "quote": "45% increased Energy", "confidence": "high", "note": ""}
+{"n": 60, "name": "Bounty", "codes": ["S_ON_KILL", "V_OTHER"], "flow_impact": 0, "quote": "when you kill an enemy", "confidence": "high", "note": "Gives Flask and Charm charges"}
+{"n": 61, "name": "Brambleslam", "codes": [], "flow_impact": 0, "quote": "activate after a duration", "confidence": "medium", "note": "Delay on the extra Brambles only, not on the Slam"}
+{"n": 62, "name": "Breachlord's Amalgam", "codes": ["F_COOLDOWN"], "flow_impact": 3, "quote": "adding a Cooldown", "confidence": "high", "note": ""}
+{"n": 63, "name": "Breachlord's Rift", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "when Freezing or Electrocuting", "confidence": "high", "note": ""}
+{"n": 64, "name": "Break Posture", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "when fully Breaking Armour", "confidence": "high", "note": ""}
+{"n": 65, "name": "Breaking Pin", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "Pinned inflicted by Supported Skills", "confidence": "high", "note": ""}
+{"n": 66, "name": "Brink I", "codes": ["G_AILMENT"], "flow_impact": 1, "quote": "cannot reach 100%", "confidence": "high", "note": "Another skill must finish the Heavy Stun"}
+{"n": 67, "name": "Brink II", "codes": ["G_AILMENT"], "flow_impact": 1, "quote": "cannot reach 100%", "confidence": "high", "note": "Another skill must finish the Heavy Stun"}
+{"n": 68, "name": "Brittle Armour", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "targets Frozen by Supported Skills", "confidence": "high", "note": ""}
+{"n": 69, "name": "Brutality I", "codes": ["G_DAMAGE_TYPE", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "50% less Elemental Damage", "confidence": "high", "note": ""}
+{"n": 70, "name": "Brutality II", "codes": ["G_DAMAGE_TYPE", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "50% less Elemental Damage", "confidence": "high", "note": ""}
+{"n": 71, "name": "Brutus' Brain", "codes": ["D_LESS_DAMAGE"], "flow_impact": 3, "quote": "deal no Damage", "confidence": "high", "note": "Minions become invulnerable but do zero damage; never a DPS pick"}
+{"n": 72, "name": "Burgeon I", "codes": ["F_HOLD", "S_RAMP"], "flow_impact": 1, "quote": "10% more Damage per second spent Channelling", "confidence": "high", "note": "4 seconds of channelling for the full bonus"}
+{"n": 73, "name": "Burgeon II", "codes": ["F_HOLD", "S_RAMP"], "flow_impact": 1, "quote": "20% more Damage per second spent Channelling", "confidence": "high", "note": "2 seconds of channelling for the full bonus"}
+{"n": 74, "name": "Burning Inscription", "codes": [], "flow_impact": 0, "quote": "when they expire", "confidence": "medium", "note": "Fires late; damage uses maximum Mana, not the skill"}
+{"n": 75, "name": "Burst Nova", "codes": ["F_COOLDOWN", "G_CONTROL", "D_LESS_DAMAGE"], "flow_impact": 3, "quote": "gaining a Cooldown", "confidence": "high", "note": ""}
+{"n": 76, "name": "Bursting Plague", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "S_RAMP"], "flow_impact": 0, "quote": "explode in a Plague Burst on death", "confidence": "high", "note": ""}
+{"n": 77, "name": "Cadence", "codes": ["F_LOCKOUT", "S_RAMP"], "flow_impact": 3, "quote": "unusable for 10 seconds after being used 6 or more times within four seconds", "confidence": "high", "note": "A fast attacker locks it"}
+{"n": 78, "name": "Calculated Traps", "codes": ["F_OTHER", "S_COMBO_PLAY"], "flow_impact": 2, "quote": "cannot be Triggered by Enemies", "confidence": "high", "note": "Needs a separate Detonator skill"}
+{"n": 79, "name": "Caltrops", "codes": [], "flow_impact": 0, "quote": "Trigger Caltrops when they reach the end of their flight", "confidence": "high", "note": ""}
+{"n": 80, "name": "Cannibalism I", "codes": ["R_SPIRIT", "S_ON_KILL", "V_LIFE"], "flow_impact": 0, "quote": "recovered on kill", "confidence": "high", "note": ""}
+{"n": 81, "name": "Cannibalism II", "codes": ["R_SPIRIT", "S_ON_KILL", "V_LIFE"], "flow_impact": 0, "quote": "recovered on kill", "confidence": "high", "note": ""}
+{"n": 82, "name": "Catalysing Elements", "codes": ["S_OTHER"], "flow_impact": 1, "quote": "when boosted by an Elemental Ground Surface", "confidence": "high", "note": "Needs a matching ground surface from somewhere"}
+{"n": 83, "name": "Catha's Brilliance", "codes": [], "flow_impact": 0, "quote": "within a 2 metre radius", "confidence": "medium", "note": "Works by itself when the Companion is close"}
+{"n": 84, "name": "Chain I", "codes": ["S_OTHER", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "30% less Hit damage after Chaining", "confidence": "high", "note": "Gain needs a second enemy"}
+{"n": 85, "name": "Chain II", "codes": ["S_OTHER", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "50% less Hit damage after Chaining", "confidence": "high", "note": "Gain needs more than one enemy"}
+{"n": 86, "name": "Chain III", "codes": ["S_OTHER", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "40% less Hit damage after Chaining", "confidence": "high", "note": "Gain needs more than one enemy"}
+{"n": 87, "name": "Chain Reaction", "codes": ["S_MY_STATE", "S_RAMP", "D_LESS_DAMAGE"], "flow_impact": 2, "quote": "when leaving Stealth", "confidence": "high", "note": "A plain loss outside a Stealth ambush with several Traps"}
+{"n": 88, "name": "Chaos Attunement", "codes": ["R_MANA"], "flow_impact": 0, "quote": "cost more Mana", "confidence": "high", "note": "Amount not stated"}
+{"n": 89, "name": "Chaos Mastery", "codes": [], "flow_impact": 0, "quote": "+1 to Level", "confidence": "high", "note": ""}
+{"n": 90, "name": "Chaotic Freeze", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "Contributes to Freeze buildup", "confidence": "medium", "note": "Freeze must come from Chaos Hits of any source"}
+{"n": 91, "name": "Charge Inhibitor", "codes": ["S_MY_STATE", "R_CHARGES", "G_OTHER"], "flow_impact": 1, "quote": "if you have a Charge", "confidence": "high", "note": "Charge is held, not spent; cannot consume Charges"}
+{"n": 92, "name": "Charge Profusion I", "codes": ["S_CHANCE", "V_CHARGES"], "flow_impact": 0, "quote": "30% chance to grant an additional Charge", "confidence": "high", "note": ""}
+{"n": 93, "name": "Charge Profusion II", "codes": ["S_CHANCE", "V_CHARGES"], "flow_impact": 0, "quote": "30% chance to grant an additional Charge", "confidence": "high", "note": ""}
+{"n": 94, "name": "Charged Mark", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "creates Shocked Ground", "confidence": "high", "note": ""}
+{"n": 95, "name": "Charged Shots I", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "One in every 3 shots", "confidence": "high", "note": ""}
+{"n": 96, "name": "Charged Shots II", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "One in every 3 shots", "confidence": "high", "note": ""}
+{"n": 97, "name": "Charged Sparks", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "your next 3 Spell casts", "confidence": "high", "note": "Needs a skill that generates Power Charges"}
+{"n": 98, "name": "Cirel's Cultivation", "codes": ["S_POSITION", "G_LIMIT"], "flow_impact": 2, "quote": "can only have one active Totem", "confidence": "high", "note": "Bonus needs other Totems nearby"}
+{"n": 99, "name": "Clarity I", "codes": ["R_SPIRIT", "V_MANA"], "flow_impact": 0, "quote": "spirit=10", "confidence": "high", "note": ""}
+{"n": 100, "name": "Clarity II", "codes": ["R_SPIRIT", "V_MANA"], "flow_impact": 0, "quote": "spirit=20", "confidence": "high", "note": ""}
+{"n": 101, "name": "Clash", "codes": ["S_ENEMY_LIFE", "S_MY_STATE", "D_LESS_DAMAGE"], "flow_impact": 1, "quote": "with a higher percentage of their Life remaining than you", "confidence": "high", "note": "Turns into a penalty as the enemy drops below you"}
+{"n": 102, "name": "Cleaving Stance", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "Skills used from Supported Ready Stance", "confidence": "high", "note": ""}
+{"n": 103, "name": "Close Combat I", "codes": ["S_POSITION"], "flow_impact": 1, "quote": "within 1 metre of you", "confidence": "high", "note": ""}
+{"n": 104, "name": "Close Combat II", "codes": ["S_POSITION"], "flow_impact": 1, "quote": "within 1 metre of you", "confidence": "high", "note": ""}
+{"n": 105, "name": "Cloud Of Vipers", "codes": [], "flow_impact": 0, "quote": "on creating a gas cloud", "confidence": "high", "note": ""}
+{"n": 106, "name": "Cold Attunement", "codes": ["G_DAMAGE_TYPE", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "50% less Fire and Lightning Damage", "confidence": "high", "note": ""}
+{"n": 107, "name": "Cold Exposure", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "on inflicting Freeze", "confidence": "high", "note": ""}
+{"n": 108, "name": "Cold Inhibitor", "codes": ["S_MY_STATE", "R_INFUSION", "G_OTHER"], "flow_impact": 1, "quote": "if you have a Cold Infusion", "confidence": "high", "note": "Infusion is held, not spent; loses its consume effect"}
+{"n": 109, "name": "Cold Mastery", "codes": [], "flow_impact": 0, "quote": "+1 to Level", "confidence": "high", "note": ""}
+{"n": 110, "name": "Combo Finisher I", "codes": ["R_COMBO", "S_COMBO_PLAY"], "flow_impact": 3, "quote": "require 6 Combo to use", "confidence": "high", "note": ""}
+{"n": 111, "name": "Combo Finisher II", "codes": ["R_COMBO", "S_COMBO_PLAY"], "flow_impact": 3, "quote": "require 8 Combo to use", "confidence": "high", "note": ""}
+{"n": 112, "name": "Combustion", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "on Killing Enemies Ignited", "confidence": "high", "note": ""}
+{"n": 113, "name": "Compound Fracture", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "on Hitting Heavy Stunned Enemies", "confidence": "high", "note": ""}
+{"n": 114, "name": "Compressed Duration I", "codes": ["G_DURATION"], "flow_impact": 0, "quote": "30% less Skill Effect Duration", "confidence": "high", "note": "Can be the wanted effect; text gives no other benefit"}
+{"n": 115, "name": "Compressed Duration II", "codes": ["G_DURATION"], "flow_impact": 0, "quote": "35% less Skill Effect Duration", "confidence": "high", "note": "Can be the wanted effect; text gives no other benefit"}
+{"n": 116, "name": "Conceal", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "Gain 10 Darkness", "confidence": "low", "note": "Text does not say what Darkness does"}
+{"n": 117, "name": "Concentrated Area", "codes": ["G_AREA"], "flow_impact": 0, "quote": "50% less Area of Effect", "confidence": "high", "note": ""}
+{"n": 118, "name": "Concoct I", "codes": ["R_FLASK"], "flow_impact": 1, "quote": "consume 20% of your maximum Life Flask charges on use", "confidence": "high", "note": "Drains the healing flask"}
+{"n": 119, "name": "Concoct II", "codes": ["R_FLASK"], "flow_impact": 2, "quote": "consume 30% of your maximum Life Flask charges on use", "confidence": "high", "note": "Drains the healing flask in about three uses"}
+{"n": 120, "name": "Concussive Spells", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "on Critically Hitting enemies with Physical damage", "confidence": "high", "note": ""}
+{"n": 121, "name": "Considered Casting", "codes": ["D_SLOWER"], "flow_impact": 1, "quote": "15% less Cast Speed", "confidence": "high", "note": ""}
+{"n": 122, "name": "Controlled Destruction", "codes": ["G_CRIT"], "flow_impact": 0, "quote": "cannot deal Critical Hits", "confidence": "high", "note": ""}
+{"n": 123, "name": "Controlled Hazard", "codes": ["F_OTHER"], "flow_impact": 1, "quote": "cannot be triggered for 3 seconds", "confidence": "medium", "note": "Delay with no stated benefit"}
+{"n": 124, "name": "Cool Headed", "codes": ["R_SPIRIT", "S_MY_STATE"], "flow_impact": 0, "quote": "spirit=15", "confidence": "high", "note": "Defensive; \"less Ignite duration\" is on you and is good"}
+{"n": 125, "name": "Cooldown Recovery I", "codes": [], "flow_impact": 0, "quote": "30% increased cooldown recovery rate", "confidence": "high", "note": ""}
+{"n": 126, "name": "Cooldown Recovery II", "codes": [], "flow_impact": 0, "quote": "40% increased cooldown recovery rate", "confidence": "high", "note": ""}
+{"n": 127, "name": "Corpse Conservation", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% chance to not be destroyed", "confidence": "high", "note": ""}
+{"n": 128, "name": "Corrosion", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "also Breaks Armour equal to 30% of Poison damage", "confidence": "high", "note": ""}
+{"n": 129, "name": "Corrupting Cry I", "codes": ["G_AREA"], "flow_impact": 0, "quote": "30% less Area of Effect", "confidence": "high", "note": "\"50% less on Unique enemies\" makes it weaker on bosses"}
+{"n": 130, "name": "Corrupting Cry II", "codes": [], "flow_impact": 0, "quote": "Trigger Corrupted Cry for each enemy in range", "confidence": "high", "note": "\"50% less on Unique enemies\" makes it weaker on bosses"}
+{"n": 131, "name": "Coursing Current", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "Projectiles can only collide with Drenched targets", "confidence": "high", "note": "Needs Shock or Electrocute on one enemy and a Drenched enemy nearby"}
+{"n": 132, "name": "Crater", "codes": [], "flow_impact": 0, "quote": "Trigger Crater on landing", "confidence": "high", "note": ""}
+{"n": 133, "name": "Crazed Minions", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "if they have Revived Recently", "confidence": "high", "note": "Only after the minion has died and come back"}
+{"n": 134, "name": "Creeping Chill", "codes": ["R_CHARGES"], "flow_impact": 1, "quote": "Consume a Power Charge", "confidence": "high", "note": ""}
+{"n": 135, "name": "Crescendo I", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "Final Strike of Supported Skills can be performed twice", "confidence": "high", "note": "Gain only on the last hit of the sequence"}
+{"n": 136, "name": "Crescendo II", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "Final Strike of Supported Skills can be performed twice", "confidence": "high", "note": "Gain is split: Final Strike repeats, other strikes are faster"}
+{"n": 137, "name": "Crystalline Shards", "codes": ["G_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "cannot Extract Impale", "confidence": "medium", "note": "Skill leaves Impales for others but cannot use them"}
+{"n": 138, "name": "Culling Strike I", "codes": ["S_ENEMY_LIFE"], "flow_impact": 0, "quote": "Culling Strike against Rare or Unique Enemies", "confidence": "medium", "note": "Text does not state the Life threshold"}
+{"n": 139, "name": "Culling Strike II", "codes": ["S_ENEMY_LIFE"], "flow_impact": 0, "quote": "Culling Strike against Rare or Unique Enemies", "confidence": "medium", "note": "Text does not state the base Life threshold"}
+{"n": 140, "name": "Culmination I", "codes": ["S_COMBO_PLAY", "R_COMBO", "S_RAMP"], "flow_impact": 2, "quote": "when you successfully Strike targets with other Melee Attacks", "confidence": "high", "note": "Usable without Combo, but gains nothing if spammed alone"}
+{"n": 141, "name": "Culmination II", "codes": ["S_COMBO_PLAY", "R_COMBO", "S_RAMP"], "flow_impact": 2, "quote": "when you successfully Strike targets with other Melee Attacks", "confidence": "high", "note": "Usable without Combo, but gains nothing if spammed alone"}
+{"n": 142, "name": "Cursed Ground", "codes": ["S_POSITION", "G_LIMIT"], "flow_impact": 1, "quote": "Cursed while within it", "confidence": "high", "note": "Curse ends when the enemy leaves the area; 2 areas at most"}
+{"n": 143, "name": "Danse Macabre", "codes": ["S_OTHER", "R_MINION"], "flow_impact": 1, "quote": "only applied if an additional skeletal Minion is targeted", "confidence": "high", "note": "Uses up a second skeletal Minion target; text does not say if it dies"}
+{"n": 144, "name": "Daresso's Passion", "codes": [], "flow_impact": 0, "quote": "require 50% less Glory to use", "confidence": "high", "note": ""}
+{"n": 145, "name": "Dark Torture", "codes": ["R_OTHER", "G_DEFENCE"], "flow_impact": 1, "quote": "spend 30 Darkness", "confidence": "low", "note": "Text does not say what Darkness gives, so the 30% less effect is an assumed defensive loss"}
+{"n": 146, "name": "Darktongue's Reproach", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot cause Pin buildup", "confidence": "high", "note": "Something else must Pin the enemy"}
+{"n": 147, "name": "Deadly Herald", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=20", "confidence": "high", "note": ""}
+{"n": 148, "name": "Deadly Poison I", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "25% less Damage with Hits", "confidence": "high", "note": "Good only if Poison is the main damage"}
+{"n": 149, "name": "Deadly Poison II", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "30% less Damage with Hits", "confidence": "high", "note": "Good only if Poison is the main damage"}
+{"n": 150, "name": "Deadly Resolve", "codes": ["S_MY_STATE", "S_RAMP"], "flow_impact": 1, "quote": "when a target Hits you", "confidence": "high", "note": "Deals nothing unless you are being hit after channelling"}
+{"n": 151, "name": "Deatheater", "codes": ["R_CORPSE", "S_OTHER", "V_LIFE", "V_MANA"], "flow_impact": 0, "quote": "consume 15 Corpses", "confidence": "high", "note": "Only when entering Stealth"}
+{"n": 152, "name": "Deathmarch", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "on death", "confidence": "high", "note": "Only when the minion dies"}
+{"n": 153, "name": "Decay", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "25% less Damage", "confidence": "high", "note": ""}
+{"n": 154, "name": "Decaying Hex", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "non-damaging Debuff that inflicts Decay", "confidence": "high", "note": ""}
+{"n": 155, "name": "Deep Cuts I", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "25% less Damage with Hits", "confidence": "high", "note": "Good only if Bleeding is the main damage"}
+{"n": 156, "name": "Deep Cuts II", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "30% less Damage with Hits", "confidence": "high", "note": "Good only if Bleeding is the main damage"}
+{"n": 157, "name": "Deep Freeze", "codes": [], "flow_impact": 0, "quote": "50% increased Freeze Duration on Enemies", "confidence": "high", "note": ""}
+{"n": 158, "name": "Defensive Stance", "codes": [], "flow_impact": 0, "quote": "gain Guard", "confidence": "high", "note": ""}
+{"n": 159, "name": "Defy I", "codes": ["S_POSITION"], "flow_impact": 1, "quote": "while you are Surrounded", "confidence": "high", "note": "Asks a player to stand in a pack; rare on a lone boss"}
+{"n": 160, "name": "Defy II", "codes": ["S_POSITION"], "flow_impact": 1, "quote": "while you are Surrounded", "confidence": "high", "note": "Asks a player to stand in a pack; rare on a lone boss"}
+{"n": 161, "name": "Delayed Gratification", "codes": ["F_OTHER"], "flow_impact": 2, "quote": "150% harder to meet", "confidence": "high", "note": "Condition is much harder; two uses each time, within 10 seconds"}
+{"n": 162, "name": "Delayed Reaction", "codes": ["F_OTHER", "G_DURATION"], "flow_impact": 1, "quote": "cannot be triggered by enemies unless triggered immediately", "confidence": "high", "note": "Damage comes late, enemies can walk away"}
+{"n": 163, "name": "Deliberation", "codes": ["F_OTHER"], "flow_impact": 1, "quote": "30% more Movement Speed penalty", "confidence": "high", "note": "Slower movement while attacking"}
+{"n": 164, "name": "Derange", "codes": ["R_OTHER"], "flow_impact": 1, "quote": "100% of Mana Cost as Extra Energy Shield Cost", "confidence": "high", "note": "Also useless for Hits"}
+{"n": 165, "name": "Dialla's Desire", "codes": [], "flow_impact": 0, "quote": "+1 to Level", "confidence": "high", "note": ""}
+{"n": 166, "name": "Direstrike I", "codes": ["R_SPIRIT", "S_MY_STATE"], "flow_impact": 2, "quote": "while on Low Life", "confidence": "high", "note": "Dangerous state to live in"}
+{"n": 167, "name": "Direstrike II", "codes": ["R_SPIRIT", "S_MY_STATE"], "flow_impact": 2, "quote": "while on Low Life", "confidence": "high", "note": "Dangerous state to live in; 40 Spirit"}
+{"n": 168, "name": "Dismember I", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "when they Dismember a target", "confidence": "low", "note": "Text does not say what Dismember needs; it may need a kill"}
+{"n": 169, "name": "Dismember II", "codes": ["S_OTHER", "S_CHANCE"], "flow_impact": 0, "quote": "when they Dismember a target", "confidence": "low", "note": "Text does not say what Dismember needs; it may need a kill"}
+{"n": 170, "name": "Doedre's Undoing", "codes": ["S_POSITION", "G_LIMIT"], "flow_impact": 1, "quote": "Cursed while within it", "confidence": "high", "note": "2 areas and 4 Witchtoads at most"}
+{"n": 171, "name": "Dominus' Grasp", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "Chain 100% more times", "confidence": "high", "note": "Does nothing without Chains or with one enemy"}
+{"n": 172, "name": "Double Barrel I", "codes": ["F_RELOAD"], "flow_impact": 1, "quote": "30% less Reload speed", "confidence": "high", "note": ""}
+{"n": 173, "name": "Double Barrel II", "codes": ["F_RELOAD"], "flow_impact": 1, "quote": "20% less Reload speed", "confidence": "high", "note": ""}
+{"n": 174, "name": "Double Barrel III", "codes": [], "flow_impact": 0, "quote": "load an additional bolt", "confidence": "high", "note": "No reload penalty at this tier"}
+{"n": 175, "name": "Drain Ailments", "codes": ["S_ENEMY_STATE", "S_CHANCE"], "flow_impact": 1, "quote": "if any Ailments were consumed", "confidence": "high", "note": "Removes a random Ailment type that other skills may rely on"}
+{"n": 176, "name": "Durability I", "codes": [], "flow_impact": 0, "quote": "can be Hit +2 times", "confidence": "high", "note": ""}
+{"n": 177, "name": "Durability II", "codes": [], "flow_impact": 0, "quote": "can be Hit +3 times", "confidence": "high", "note": ""}
+{"n": 178, "name": "Echoing Cry", "codes": ["F_MOVE", "G_AREA", "D_LESS_DAMAGE"], "flow_impact": 3, "quote": "unusable again after use", "confidence": "high", "note": "Must move 10 metres before each use"}
+{"n": 179, "name": "Efficiency I", "codes": [], "flow_impact": 0, "quote": "30% less Cost", "confidence": "high", "note": ""}
+{"n": 180, "name": "Efficiency II", "codes": [], "flow_impact": 0, "quote": "40% less Cost", "confidence": "high", "note": ""}
+{"n": 181, "name": "Einhar's Beastrite", "codes": ["S_ENEMY_LIFE", "S_ON_KILL", "G_OTHER"], "flow_impact": 3, "quote": "can only Damage Low Life Enemies", "confidence": "high", "note": "Does nothing for most of a fight; Rare monster kills only"}
+{"n": 182, "name": "Electrocute", "codes": [], "flow_impact": 0, "quote": "Contributes to Electrocution Buildup", "confidence": "high", "note": ""}
+{"n": 183, "name": "Electromagnetism", "codes": ["S_ENEMY_STATE", "S_POSITION"], "flow_impact": 1, "quote": "at least 3 Shocked or Electrocuted enemies within 4 metres", "confidence": "high", "note": "Not on a lone boss; removes their Shock"}
+{"n": 184, "name": "Elemental Armament I", "codes": [], "flow_impact": 0, "quote": "20% more Elemental Attack damage", "confidence": "high", "note": ""}
+{"n": 185, "name": "Elemental Armament II", "codes": [], "flow_impact": 0, "quote": "25% more Elemental Attack damage", "confidence": "high", "note": ""}
+{"n": 186, "name": "Elemental Army", "codes": [], "flow_impact": 0, "quote": "+30% to all Elemental Resistances", "confidence": "high", "note": ""}
+{"n": 187, "name": "Elemental Confluence", "codes": ["G_AILMENT", "S_ENEMY_STATE"], "flow_impact": 1, "quote": "cannot inflict Elemental Ailments", "confidence": "high", "note": "20% is always on; only the per-Ailment part needs another skill"}
+{"n": 188, "name": "Elemental Discharge", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "Cannot inflict Freeze, Shock or Ignite", "confidence": "high", "note": "Something else must apply the Ailment, which is then removed"}
+{"n": 189, "name": "Elemental Focus", "codes": ["G_AILMENT"], "flow_impact": 0, "quote": "cannot inflict Elemental Ailments", "confidence": "high", "note": ""}
+{"n": 190, "name": "Elemental Penetration", "codes": [], "flow_impact": 0, "quote": "Penetrate 30% of Enemy Elemental Resistances", "confidence": "high", "note": ""}
+{"n": 191, "name": "Embitter", "codes": ["G_DAMAGE_TYPE"], "flow_impact": 0, "quote": "they gain extra Cold Damage instead", "confidence": "high", "note": "Only changes gained damage"}
+{"n": 192, "name": "Encroaching Ground", "codes": ["S_RAMP"], "flow_impact": 0, "quote": "10% more Radius per second", "confidence": "high", "note": ""}
+{"n": 193, "name": "Enduring Impact I", "codes": ["S_CHANCE", "S_ENEMY_STATE", "V_CHARGES"], "flow_impact": 0, "quote": "on Heavy Stunning", "confidence": "high", "note": ""}
+{"n": 194, "name": "Enduring Impact II", "codes": ["S_CHANCE", "S_ENEMY_STATE", "V_CHARGES"], "flow_impact": 0, "quote": "on Heavy Stunning", "confidence": "high", "note": ""}
+{"n": 195, "name": "Energy Capacitor", "codes": [], "flow_impact": 0, "quote": "80% increased Maximum Energy", "confidence": "high", "note": ""}
+{"n": 196, "name": "Energy Retention", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "35% chance to refund", "confidence": "high", "note": ""}
+{"n": 197, "name": "Enraged Warcry I", "codes": ["R_RAGE"], "flow_impact": 1, "quote": "spend 20 Rage to bypass their Cooldown", "confidence": "high", "note": "Removes the wait instead of adding one"}
+{"n": 198, "name": "Enraged Warcry II", "codes": ["R_RAGE"], "flow_impact": 1, "quote": "spend 15 Rage to bypass their Cooldown", "confidence": "high", "note": "Removes the wait instead of adding one"}
+{"n": 199, "name": "Eonyr's Thunder", "codes": ["G_AILMENT", "S_ON_KILL", "S_ENEMY_STATE"], "flow_impact": 0, "quote": "Cannot inflict Shock", "confidence": "high", "note": "Explosion needs a kill; Electrocute buildup is always on"}
+{"n": 200, "name": "Eroding Sands", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "Break 1 Armour", "confidence": "high", "note": ""}
+{"n": 201, "name": "Escalating Poison", "codes": ["G_DURATION"], "flow_impact": 0, "quote": "20% less Poison Duration", "confidence": "high", "note": ""}
+{"n": 202, "name": "Escalating Totems", "codes": ["S_RAMP"], "flow_impact": 0, "quote": "5% increased Skill Speed per second they've existed", "confidence": "high", "note": "4 seconds to full speed"}
+{"n": 203, "name": "Esh's Prowess", "codes": [], "flow_impact": 0, "quote": "only roll the minimum or maximum value", "confidence": "high", "note": "Damage is uneven but the average is not stated to fall"}
+{"n": 204, "name": "Esh's Radiance", "codes": [], "flow_impact": 0, "quote": "Gain 40% of Lightning Damage as Extra Chaos Damage", "confidence": "high", "note": ""}
+{"n": 205, "name": "Essence Harvest", "codes": ["S_OTHER", "V_MANA"], "flow_impact": 0, "quote": "when a Persistent Reviving Minion created by Supported Skill dies", "confidence": "high", "note": ""}
+{"n": 206, "name": "Eternal Flame I", "codes": [], "flow_impact": 0, "quote": "75% increased Ignite Duration", "confidence": "high", "note": ""}
+{"n": 207, "name": "Eternal Flame II", "codes": [], "flow_impact": 0, "quote": "100% increased Ignite Duration", "confidence": "high", "note": ""}
+{"n": 208, "name": "Eternal Mark", "codes": [], "flow_impact": 0, "quote": "not Consumed the first time they Activate", "confidence": "high", "note": ""}
+{"n": 209, "name": "Excision", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "extract 1 additional Impale", "confidence": "high", "note": "Enemy must already be Impaled"}
+{"n": 210, "name": "Execute I", "codes": ["S_ENEMY_LIFE"], "flow_impact": 0, "quote": "against Enemies that are on Low Life", "confidence": "high", "note": ""}
+{"n": 211, "name": "Execute II", "codes": ["S_ENEMY_LIFE"], "flow_impact": 0, "quote": "against Enemies that are on Low Life", "confidence": "high", "note": ""}
+{"n": 212, "name": "Execute III", "codes": ["S_ENEMY_LIFE", "S_MY_STATE"], "flow_impact": 0, "quote": "against Enemies that are on Low Life", "confidence": "high", "note": "Two separate halves, one for each Low Life"}
+{"n": 213, "name": "Expand", "codes": ["F_HOLD", "S_RAMP"], "flow_impact": 1, "quote": "gain a Seal every 200% of cast time", "confidence": "high", "note": "Casting nonstop gains little or nothing"}
+{"n": 214, "name": "Expanse", "codes": ["F_COOLDOWN"], "flow_impact": 3, "quote": "have a Cooldown of 8 seconds", "confidence": "high", "note": ""}
+{"n": 215, "name": "Exploit Weakness", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "Consume Enemy Fully Broken Armour", "confidence": "high", "note": "Something else must break the armour each time"}
+{"n": 216, "name": "Explosive Retreat", "codes": [], "flow_impact": 0, "quote": "drop a Detonating bomb Projectile at your feet", "confidence": "high", "note": "2 second fuse on an extra effect"}
+{"n": 217, "name": "Exposing Cry", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "apply Exposure on Hit", "confidence": "high", "note": ""}
+{"n": 218, "name": "Extraction", "codes": ["R_LIFE"], "flow_impact": 1, "quote": "Sacrifice 10% of Life on use", "confidence": "high", "note": "Every cast"}
+{"n": 219, "name": "Fan The Flames I", "codes": ["S_ENEMY_STATE"], "flow_impact": 1, "quote": "when Hitting an Ignited enemy", "confidence": "high", "note": ""}
+{"n": 220, "name": "Fan The Flames II", "codes": ["S_ENEMY_STATE"], "flow_impact": 1, "quote": "when Hitting an Ignited enemy", "confidence": "high", "note": ""}
+{"n": 221, "name": "Feeding Frenzy I", "codes": ["G_DEFENCE"], "flow_impact": 0, "quote": "take 20% more Damage", "confidence": "high", "note": ""}
+{"n": 222, "name": "Feeding Frenzy II", "codes": ["G_DEFENCE"], "flow_impact": 0, "quote": "take 30% more Damage", "confidence": "high", "note": ""}
+{"n": 223, "name": "Fiery Death", "codes": ["S_ON_KILL", "S_CHANCE", "S_ENEMY_STATE"], "flow_impact": 0, "quote": "60% chance to explode on death", "confidence": "high", "note": ""}
+{"n": 224, "name": "Find Weakness", "codes": ["S_ENEMY_LIFE", "V_OTHER"], "flow_impact": 0, "quote": "against Enemies on Full Life", "confidence": "high", "note": "Only the opening hit"}
+{"n": 225, "name": "Fire Attunement", "codes": ["G_DAMAGE_TYPE", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "50% less Cold and Lightning Damage", "confidence": "high", "note": ""}
+{"n": 226, "name": "Fire Exposure", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "on Igniting a target", "confidence": "high", "note": ""}
+{"n": 227, "name": "Fire Inhibitor", "codes": ["S_MY_STATE", "R_INFUSION", "G_OTHER"], "flow_impact": 1, "quote": "if you have a Fire Infusion", "confidence": "high", "note": "Infusion is held, not spent; loses its consume effect"}
+{"n": 228, "name": "Fire Mastery", "codes": [], "flow_impact": 0, "quote": "+1 to Level", "confidence": "high", "note": ""}
+{"n": 229, "name": "Fist of War I", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "no more than once every 6 seconds", "confidence": "high", "note": "Benefit on a timer; not a cooldown on the skill"}
+{"n": 230, "name": "Fist of War II", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "no more than once every 4 seconds", "confidence": "high", "note": "Benefit on a timer; not a cooldown on the skill"}
+{"n": 231, "name": "Fist of War III", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "no more than once every 10 seconds", "confidence": "high", "note": "Benefit on a timer; most Slams get nothing"}
+{"n": 232, "name": "Fluke", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "between 40% less and 60% more Damage", "confidence": "high", "note": "Average is a gain"}
+{"n": 233, "name": "Focused Curse", "codes": [], "flow_impact": 0, "quote": "50% less delay", "confidence": "high", "note": ""}
+{"n": 234, "name": "Font of Anger", "codes": ["S_POSITION", "V_OTHER"], "flow_impact": 0, "quote": "Allies in Anger Fonts", "confidence": "high", "note": "Must stand near the Totem"}
+{"n": 235, "name": "Font of Blood", "codes": ["S_POSITION", "V_LIFE"], "flow_impact": 0, "quote": "Allies in Blood Fonts", "confidence": "high", "note": "Must stand near the Totem; Physical Damage only"}
+{"n": 236, "name": "Font of Mana", "codes": ["S_POSITION", "V_MANA"], "flow_impact": 0, "quote": "Allies in Mana Fonts", "confidence": "high", "note": "Must stand near the Totem; Physical Damage only"}
+{"n": 237, "name": "Fork", "codes": ["S_OTHER", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "30% less Damage after Forking", "confidence": "high", "note": "Gain needs a second enemy"}
+{"n": 238, "name": "Fortress I", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "40% less damage with Hits", "confidence": "high", "note": "Wall shape changes from line to circle"}
+{"n": 239, "name": "Fortress II", "codes": ["D_LESS_DAMAGE", "G_AREA"], "flow_impact": 0, "quote": "30% less damage with Hits", "confidence": "medium", "note": "Text also says lowered area of effect but the stats give no number"}
+{"n": 240, "name": "Freeze", "codes": [], "flow_impact": 0, "quote": "50% more Freeze Buildup", "confidence": "high", "note": ""}
+{"n": 241, "name": "Frenzied Riposte", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT", "V_CHARGES"], "flow_impact": 2, "quote": "Consume Parried Debuff on Hit", "confidence": "high", "note": "Something else must apply Parried"}
+{"n": 242, "name": "Fresh Clip", "codes": ["S_MY_STATE"], "flow_impact": 0, "quote": "for each bolt Reloaded by that Skill in the past 8 seconds", "confidence": "high", "note": ""}
+{"n": 243, "name": "From the Icy Brink", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "if they have Revived Recently", "confidence": "high", "note": "Only after the minion has died and come back"}
+{"n": 244, "name": "Frost Nexus", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "when they Freeze an Enemy", "confidence": "high", "note": ""}
+{"n": 245, "name": "Frostfire", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot cause Freeze buildup", "confidence": "high", "note": "Something else must Freeze; ends the Freeze"}
+{"n": 246, "name": "Frozen Spite", "codes": ["S_ON_KILL", "S_ENEMY_STATE"], "flow_impact": 0, "quote": "on Killing Blow against Frozen Enemies", "confidence": "high", "note": ""}
+{"n": 247, "name": "Galvanising Blades I", "codes": ["S_POSITION", "V_OTHER"], "flow_impact": 1, "quote": "per Supported Buried Blade within 2 metres", "confidence": "high", "note": ""}
+{"n": 248, "name": "Galvanising Blades II", "codes": ["S_POSITION", "V_OTHER"], "flow_impact": 1, "quote": "per Supported Buried Blade within 2 metres", "confidence": "high", "note": ""}
+{"n": 249, "name": "Gambleshot", "codes": ["S_CHANCE", "G_CONTROL"], "flow_impact": 0, "quote": "at random", "confidence": "high", "note": ""}
+{"n": 250, "name": "Garukhan's Resolve", "codes": ["R_COMBO", "S_COMBO_PLAY", "G_CRIT"], "flow_impact": 3, "quote": "require 12 Combo to use", "confidence": "high", "note": "G_CRIT here is a 50% cap, not a full loss"}
+{"n": 251, "name": "Glacier", "codes": [], "flow_impact": 0, "quote": "100% more Life", "confidence": "high", "note": "Tougher crystals are also harder to break if you want them to explode; text is silent on that"}
+{"n": 252, "name": "Glorious Carnage", "codes": ["S_ON_KILL", "V_GLORY"], "flow_impact": 0, "quote": "generate 1 Glory when you kill an enemy", "confidence": "high", "note": ""}
+{"n": 253, "name": "Gorge", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "Flask Charges for each Corpse Consumed", "confidence": "high", "note": "Only for skills that already consume Corpses"}
+{"n": 254, "name": "Gouge", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "when they inflict Bleeding", "confidence": "high", "note": "Chunks detonate after 1.5 seconds"}
+{"n": 255, "name": "Greatwolf's Bane", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "when you generate an Endurance Charge", "confidence": "high", "note": "Benefit lands on the next Attack"}
+{"n": 256, "name": "Grounding Rod", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY"], "flow_impact": 1, "quote": "when Electrocuting an enemy", "confidence": "high", "note": "Then needs a Chaining Lightning beam to Hit that enemy"}
+{"n": 257, "name": "Growing Storm", "codes": ["S_RAMP"], "flow_impact": 0, "quote": "10% increased area of effect per second", "confidence": "high", "note": ""}
+{"n": 258, "name": "Guatelitzi's Ablation", "codes": ["R_LIFE", "V_CHARGES", "V_LIFE", "V_MANA"], "flow_impact": 1, "quote": "Sacrifice 25% of Life on use", "confidence": "high", "note": "Life comes back only when the Offering ends"}
+{"n": 259, "name": "Haemocrystals", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot inflict Bleeding", "confidence": "high", "note": "Something else must cause the Bleeding"}
+{"n": 260, "name": "Hardy Totems I", "codes": [], "flow_impact": 0, "quote": "40% more maximum Life", "confidence": "high", "note": ""}
+{"n": 261, "name": "Hardy Totems II", "codes": [], "flow_impact": 0, "quote": "50% more maximum Life", "confidence": "high", "note": ""}
+{"n": 262, "name": "Harmonic Remnants I", "codes": [], "flow_impact": 0, "quote": "collected from 40% further away", "confidence": "high", "note": ""}
+{"n": 263, "name": "Harmonic Remnants II", "codes": [], "flow_impact": 0, "quote": "collected from 60% further away", "confidence": "high", "note": ""}
+{"n": 264, "name": "Hayoxi's Fulmination", "codes": ["F_COOLDOWN", "S_POSITION", "G_LIMIT", "F_HOLD"], "flow_impact": 2, "quote": "giving them a short Cooldown", "confidence": "high", "note": "2 second cooldown; the blast needs the area to last 7 seconds with the enemy still inside"}
+{"n": 265, "name": "Heavy Projectiles I", "codes": ["G_OTHER"], "flow_impact": 0, "quote": "25% less Projectile Speed", "confidence": "high", "note": "Slower projectiles miss moving targets more"}
+{"n": 266, "name": "Heavy Projectiles II", "codes": ["G_OTHER"], "flow_impact": 0, "quote": "30% less Projectile Speed", "confidence": "high", "note": "Slower projectiles miss moving targets more"}
+{"n": 267, "name": "Heavy Swing", "codes": ["D_SLOWER"], "flow_impact": 1, "quote": "10% less Attack Speed", "confidence": "high", "note": ""}
+{"n": 268, "name": "Heft", "codes": [], "flow_impact": 0, "quote": "30% more Maximum Physical Hit Damage", "confidence": "high", "note": ""}
+{"n": 269, "name": "Heightened Accuracy I", "codes": [], "flow_impact": 0, "quote": "50% more Accuracy Rating", "confidence": "high", "note": ""}
+{"n": 270, "name": "Heightened Accuracy II", "codes": [], "flow_impact": 0, "quote": "50% more Accuracy Rating", "confidence": "high", "note": "Always-hit part is only against full Life enemies"}
+{"n": 271, "name": "Heightened Charges", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% chance to be doubled", "confidence": "high", "note": ""}
+{"n": 272, "name": "Heightened Curse", "codes": [], "flow_impact": 0, "quote": "25% increased Magnitudes", "confidence": "high", "note": ""}
+{"n": 273, "name": "Helbrym's Hide", "codes": ["S_MY_STATE"], "flow_impact": 1, "quote": "for 2 seconds when Supported Skills cause you to Shapeshift", "confidence": "low", "note": "Text does not say what Helbrym's Composure does"}
+{"n": 274, "name": "Her Declaration", "codes": ["R_SPIRIT", "V_OTHER", "S_OTHER"], "flow_impact": 0, "quote": "entering your Presence", "confidence": "high", "note": "Only 4 seconds after an enemy enters, so weak on a boss that stays close"}
+{"n": 275, "name": "Herbalism I", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=15", "confidence": "high", "note": ""}
+{"n": 276, "name": "Herbalism II", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=30", "confidence": "high", "note": ""}
+{"n": 277, "name": "Hex Bloom", "codes": ["S_ON_KILL"], "flow_impact": 0, "quote": "when a Cursed enemy dies", "confidence": "high", "note": ""}
+{"n": 278, "name": "Hit and Run", "codes": ["F_MOVE"], "flow_impact": 3, "quote": "become usable after you have moved 10 metres", "confidence": "high", "note": "No damage penalty in the text, so any speed-based number is wrong for standing still"}
+{"n": 279, "name": "Holy Descent", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "create Consecrated Ground", "confidence": "high", "note": ""}
+{"n": 280, "name": "Hourglass", "codes": ["F_COOLDOWN"], "flow_impact": 3, "quote": "have a Cooldown of 10 seconds", "confidence": "high", "note": ""}
+{"n": 281, "name": "Hulking Minions", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "cost significantly more Spirit", "confidence": "medium", "note": "Stats only say Gigantic; no numbers for cost or gain"}
+{"n": 282, "name": "Hyrri's Draw", "codes": ["D_SLOWER", "G_OTHER"], "flow_impact": 1, "quote": "20% less Skill Speed", "confidence": "high", "note": "Also 20% less Projectile speed"}
+{"n": 283, "name": "Ice Bite I", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "when Freezing a target", "confidence": "high", "note": ""}
+{"n": 284, "name": "Ice Bite II", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "when Freezing a target", "confidence": "high", "note": ""}
+{"n": 285, "name": "Icicle", "codes": ["G_OTHER"], "flow_impact": 0, "quote": "50% less Life", "confidence": "medium", "note": "Can be wanted, crystals break sooner; text states no benefit"}
+{"n": 286, "name": "Ignite I", "codes": [], "flow_impact": 0, "quote": "deal Damage 20% faster", "confidence": "high", "note": ""}
+{"n": 287, "name": "Ignite II", "codes": [], "flow_impact": 0, "quote": "deal Damage 25% faster", "confidence": "high", "note": ""}
+{"n": 288, "name": "Ignite III", "codes": [], "flow_impact": 0, "quote": "deal Damage 30% faster", "confidence": "high", "note": ""}
+{"n": 289, "name": "Imminent Doom", "codes": ["G_DURATION"], "flow_impact": 1, "quote": "60% less Curse Duration", "confidence": "high", "note": "Curse ends sooner, which is also what fires the blast"}
+{"n": 290, "name": "Immolate", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot Ignite", "confidence": "high", "note": "Something else must Ignite the enemy"}
+{"n": 291, "name": "Impact Shockwave", "codes": ["S_ENEMY_STATE", "S_OTHER"], "flow_impact": 0, "quote": "when they Heavy Stun an enemy", "confidence": "high", "note": "Damages other enemies only, nothing on a lone boss"}
+{"n": 292, "name": "Impale", "codes": ["G_OTHER", "V_OTHER"], "flow_impact": 1, "quote": "unable to extract Impales", "confidence": "high", "note": "Another attack must collect the Impales"}
+{"n": 293, "name": "Impaling Blade I", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "periodically erupt", "confidence": "medium", "note": "Text gives no interval"}
+{"n": 294, "name": "Impaling Blade II", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "periodically erupt", "confidence": "medium", "note": "Text gives no interval"}
+{"n": 295, "name": "Impaling Blade III", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "periodically erupt", "confidence": "medium", "note": "Text gives no interval"}
+{"n": 296, "name": "Impending Doom", "codes": ["S_ON_KILL"], "flow_impact": 0, "quote": "when targets Cursed by Supported Skills are killed", "confidence": "high", "note": ""}
+{"n": 297, "name": "Infernal Empowerment", "codes": ["S_ON_KILL"], "flow_impact": 0, "quote": "on Killing Blow", "confidence": "high", "note": ""}
+{"n": 298, "name": "Infernal Legion I", "codes": ["G_DEFENCE"], "flow_impact": 1, "quote": "take 10% of their maximum Life as Fire Damage per second", "confidence": "high", "note": "Kills minions without Fire Resistance or recovery"}
+{"n": 299, "name": "Infernal Legion II", "codes": ["G_DEFENCE"], "flow_impact": 1, "quote": "take 10% of their maximum Life as Fire Damage per second", "confidence": "high", "note": "Kills minions without Fire Resistance or recovery"}
+{"n": 300, "name": "Inferno", "codes": ["S_CHANCE", "S_OTHER"], "flow_impact": 0, "quote": "20% chance to refresh Ignite duration on Critical Hit", "confidence": "high", "note": ""}
+{"n": 301, "name": "Infusion Inhibitor", "codes": ["S_MY_STATE", "R_INFUSION", "G_OTHER"], "flow_impact": 1, "quote": "if you have an Infusion", "confidence": "high", "note": "Infusion is held, not spent; loses its consume effect"}
+{"n": 302, "name": "Inner Rage", "codes": ["R_OTHER", "V_RAGE"], "flow_impact": 0, "quote": "equal to 100% of Darkness Consumed", "confidence": "high", "note": "Only when the attack Consumes Darkness"}
+{"n": 303, "name": "Innervate", "codes": ["S_ENEMY_STATE", "G_AILMENT", "V_OTHER"], "flow_impact": 0, "quote": "on Shocking or Electrocuting targets", "confidence": "high", "note": "50% less chance to Shock works against its own trigger"}
+{"n": 304, "name": "Innocence's Ambition", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot Ignite", "confidence": "high", "note": "Something else must Ignite the enemy"}
+{"n": 305, "name": "Intense Agony", "codes": ["S_ENEMY_LIFE", "G_DURATION"], "flow_impact": 1, "quote": "inflicted on full-life enemies", "confidence": "high", "note": "50% is only for the opening cast"}
+{"n": 306, "name": "Ixchel's Torment", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "between 40% less and 60% more Damage", "confidence": "high", "note": "Average is a gain"}
+{"n": 307, "name": "Jagged Ground", "codes": ["R_CHARGES", "V_OTHER"], "flow_impact": 1, "quote": "consume an Endurance Charge on Use", "confidence": "high", "note": ""}
+{"n": 308, "name": "Kalisa's Crescendo", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "for the final 30% of Supported Curse's duration", "confidence": "high", "note": "Recasting the Curse early may lose it"}
+{"n": 309, "name": "Kaom's Madness", "codes": ["G_AREA", "D_LESS_DAMAGE", "D_SLOWER"], "flow_impact": 1, "quote": "30% less Area of Effect", "confidence": "high", "note": ""}
+{"n": 310, "name": "Khatal's Rejuvenation", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "grant Khatal's Rejuvenation when collected", "confidence": "low", "note": "Text does not say what Khatal's Rejuvenation does"}
+{"n": 311, "name": "Knockback", "codes": [], "flow_impact": 0, "quote": "Knock Enemies Back on Hit", "confidence": "medium", "note": "Can push enemies out of melee or ground effects; no code fits a harmful side effect"}
+{"n": 312, "name": "Kulemak's Dominion", "codes": ["S_POSITION", "V_OTHER"], "flow_impact": 0, "quote": "affect an area around Supported Offerings", "confidence": "high", "note": "50% less applies to the extra areas, not to the normal cast"}
+{"n": 313, "name": "Kurgal's Leash", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "on Commanding Minions", "confidence": "high", "note": "15 seconds per Command"}
+{"n": 314, "name": "Last Gasp", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "after their Life is reduced to 0", "confidence": "high", "note": "Only when a minion dies"}
+{"n": 315, "name": "Lasting Shock", "codes": ["G_AILMENT"], "flow_impact": 0, "quote": "30% less chance to Shock", "confidence": "high", "note": "Partial loss, not a full one"}
+{"n": 316, "name": "Life Drain", "codes": ["S_ON_KILL", "V_LIFE"], "flow_impact": 0, "quote": "when Supported Skills Cull an Enemy", "confidence": "medium", "note": "Text does not say whether the support gives Culling Strike itself"}
+{"n": 317, "name": "Life Leech I", "codes": ["V_LIFE"], "flow_impact": 0, "quote": "Leech 12% of Physical Attack Damage", "confidence": "high", "note": "Physical damage only"}
+{"n": 318, "name": "Life Leech II", "codes": ["V_LIFE"], "flow_impact": 0, "quote": "Leech 16% of Physical Attack Damage", "confidence": "high", "note": "Physical damage only"}
+{"n": 319, "name": "Life Leech III", "codes": ["V_LIFE"], "flow_impact": 0, "quote": "Leech 16% of Physical Attack Damage", "confidence": "high", "note": "Physical damage only"}
+{"n": 320, "name": "Lifetap", "codes": ["R_LIFE"], "flow_impact": 1, "quote": "Mana Costs Converted to Life Costs", "confidence": "high", "note": ""}
+{"n": 321, "name": "Lightning Attunement", "codes": ["G_DAMAGE_TYPE", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "50% less Cold and Fire Damage", "confidence": "high", "note": ""}
+{"n": 322, "name": "Lightning Exposure", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "on Shocking a target", "confidence": "high", "note": ""}
+{"n": 323, "name": "Lightning Inhibitor", "codes": ["S_MY_STATE", "R_INFUSION", "G_OTHER"], "flow_impact": 1, "quote": "if you have a Lightning Infusion", "confidence": "high", "note": "Infusion is held, not spent; loses its consume effect"}
+{"n": 324, "name": "Lightning Mastery", "codes": [], "flow_impact": 0, "quote": "+1 to Level", "confidence": "high", "note": ""}
+{"n": 325, "name": "Living Lightning I", "codes": [], "flow_impact": 0, "quote": "on dealing Lightning Damage Hits", "confidence": "high", "note": ""}
+{"n": 326, "name": "Living Lightning II", "codes": [], "flow_impact": 0, "quote": "on dealing Lightning Damage Hits", "confidence": "high", "note": ""}
+{"n": 327, "name": "Long Fuse I", "codes": ["F_OTHER"], "flow_impact": 1, "quote": "50% increased Detonation Time", "confidence": "high", "note": "Damage lands later, moving enemies leave the blast"}
+{"n": 328, "name": "Long Fuse II", "codes": ["F_OTHER"], "flow_impact": 1, "quote": "70% increased Detonation Time", "confidence": "high", "note": "Damage lands later, moving enemies leave the blast"}
+{"n": 329, "name": "Longshot I", "codes": ["S_POSITION"], "flow_impact": 1, "quote": "further than 7 metres from you", "confidence": "high", "note": ""}
+{"n": 330, "name": "Longshot II", "codes": ["S_POSITION"], "flow_impact": 1, "quote": "further than 7 metres from you", "confidence": "high", "note": ""}
+{"n": 331, "name": "Loyalty", "codes": ["G_DEFENCE"], "flow_impact": 0, "quote": "30% less maximum Life", "confidence": "high", "note": "Companion is weaker while you are safer"}
+{"n": 332, "name": "Lunar Bombardment", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "when you generate a Frenzy Charge", "confidence": "high", "note": "Benefit lands on the next Attack"}
+{"n": 333, "name": "Magnified Area I", "codes": [], "flow_impact": 0, "quote": "35% increased Area of Effect", "confidence": "high", "note": ""}
+{"n": 334, "name": "Magnified Area II", "codes": [], "flow_impact": 0, "quote": "45% increased Area of Effect", "confidence": "high", "note": ""}
+{"n": 335, "name": "Maim", "codes": [], "flow_impact": 0, "quote": "always Maim on Hit", "confidence": "high", "note": ""}
+{"n": 336, "name": "Malignant Growth", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "when Overgrowing", "confidence": "high", "note": "Plant must Overgrow first, then a 3 second delay"}
+{"n": 337, "name": "Mana Flare", "codes": ["R_MANA", "S_OTHER"], "flow_impact": 1, "quote": "Consumes 25% of current Mana", "confidence": "high", "note": "On every Critical Hit; no limit stated"}
+{"n": 338, "name": "Mana Leech", "codes": ["V_MANA"], "flow_impact": 0, "quote": "Leech 8% of Physical Attack Damage", "confidence": "high", "note": "Physical damage only"}
+{"n": 339, "name": "Mark for Death I", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "take 30% increased Armour Break", "confidence": "high", "note": ""}
+{"n": 340, "name": "Mark for Death II", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "take 40% increased Armour Break", "confidence": "high", "note": ""}
+{"n": 341, "name": "Mark of Siphoning I", "codes": ["V_MANA"], "flow_impact": 0, "quote": "cause you to Leech Mana", "confidence": "high", "note": ""}
+{"n": 342, "name": "Mark of Siphoning II", "codes": ["V_LIFE", "V_MANA"], "flow_impact": 0, "quote": "cause you to Leech Life", "confidence": "high", "note": ""}
+{"n": 343, "name": "Master's Will", "codes": [], "flow_impact": 0, "quote": "80% increased Cooldown Recovery Rate for Command Skills", "confidence": "high", "note": ""}
+{"n": 344, "name": "Measured Ammo Conservation", "codes": ["F_RELOAD", "S_CHANCE"], "flow_impact": 1, "quote": "20% less Reload speed", "confidence": "high", "note": ""}
+{"n": 345, "name": "Meat Shield I", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "deal 35% less Damage", "confidence": "high", "note": "Taking less damage is the benefit"}
+{"n": 346, "name": "Meat Shield II", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "deal 40% less Damage", "confidence": "high", "note": "Taking less damage is the benefit"}
+{"n": 347, "name": "Medved's Felling", "codes": ["R_LIFE", "R_RAGE", "S_RAMP", "V_RAGE"], "flow_impact": 1, "quote": "cost of 1% of maximum Life per 5 Rage", "confidence": "high", "note": "Rage is held, not spent; Life cost grows with Rage"}
+{"n": 348, "name": "Meginord's Pride", "codes": ["R_GLORY"], "flow_impact": 3, "quote": "require 30 Glory to use", "confidence": "medium", "note": "Builds Glory from attack Hits; text unclear if the skill builds its own"}
+{"n": 349, "name": "Minion Instability", "codes": ["S_OTHER", "R_MINION"], "flow_impact": 1, "quote": "explode when reduced to Low Life", "confidence": "low", "note": "Text does not say outright that the minion dies"}
+{"n": 350, "name": "Minion Mastery", "codes": [], "flow_impact": 0, "quote": "+1 to Level", "confidence": "high", "note": ""}
+{"n": 351, "name": "Minion Pact I", "codes": ["R_MINION"], "flow_impact": 1, "quote": "remove 100% of your maximum Life from a nearby Minion", "confidence": "high", "note": "No bonus if no minion has enough Life"}
+{"n": 352, "name": "Minion Pact II", "codes": ["R_MINION"], "flow_impact": 1, "quote": "remove 150% of your maximum Life from a nearby Minion", "confidence": "high", "note": "No bonus if no minion has enough Life"}
+{"n": 353, "name": "Minion Splash I", "codes": [], "flow_impact": 0, "quote": "Strikes have Melee Splash", "confidence": "high", "note": ""}
+{"n": 354, "name": "Minion Splash II", "codes": [], "flow_impact": 0, "quote": "Strikes have Melee Splash", "confidence": "high", "note": ""}
+{"n": 355, "name": "Mobility", "codes": [], "flow_impact": 0, "quote": "25% less Movement Speed penalty", "confidence": "high", "note": "A benefit"}
+{"n": 356, "name": "Momentum", "codes": ["S_OTHER"], "flow_impact": 1, "quote": "After moving at least 2 metres during a single use", "confidence": "high", "note": "Movement is during the use, not before it; does nothing for a skill used standing still"}
+{"n": 357, "name": "Morgana's Tempest", "codes": ["G_AREA", "G_CONTROL"], "flow_impact": 1, "quote": "25% less area of effect", "confidence": "high", "note": "Storm starts at the player"}
+{"n": 358, "name": "Morrigan's Insight", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "Consume Freeze on enemies to deal 50% more Damage", "confidence": "high", "note": "Cannot build Freeze itself; ends the enemy's Freeze"}
+{"n": 359, "name": "Multishot I", "codes": ["D_LESS_DAMAGE", "D_SLOWER"], "flow_impact": 1, "quote": "20% less Skill Speed", "confidence": "high", "note": "Extra projectiles may not all Hit one enemy"}
+{"n": 360, "name": "Multishot II", "codes": ["D_LESS_DAMAGE", "D_SLOWER"], "flow_impact": 1, "quote": "20% less Skill Speed", "confidence": "high", "note": "Extra projectiles may not all Hit one enemy"}
+{"n": 361, "name": "Multitrap", "codes": ["G_LIMIT", "D_LESS_DAMAGE"], "flow_impact": 2, "quote": "-1 Cooldown use", "confidence": "high", "note": "Can make the skill unusable if it has only one use"}
+{"n": 362, "name": "Muster", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "for each different type of Reviving Undead Minion", "confidence": "high", "note": "Depends on how many minion types the build has"}
+{"n": 363, "name": "Mysticism I", "codes": ["R_SPIRIT", "S_MY_STATE"], "flow_impact": 1, "quote": "while on full Energy Shield", "confidence": "high", "note": "Gone as soon as you are hit"}
+{"n": 364, "name": "Mysticism II", "codes": ["R_SPIRIT", "S_MY_STATE"], "flow_impact": 1, "quote": "while on full Energy Shield", "confidence": "high", "note": "Gone as soon as you are hit"}
+{"n": 365, "name": "Neural Overload", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "Electrocute Primed enemies", "confidence": "high", "note": ""}
+{"n": 366, "name": "Ngamahu's Fire", "codes": ["R_CHARGES"], "flow_impact": 1, "quote": "consume an Endurance Charge", "confidence": "high", "note": ""}
+{"n": 367, "name": "Nimble Reload", "codes": [], "flow_impact": 0, "quote": "60% increased Crossbow Reload speed", "confidence": "high", "note": "A faster reload, not a cost"}
+{"n": 368, "name": "Nova Projectiles", "codes": ["G_CONTROL"], "flow_impact": 1, "quote": "fire Projectiles in a circle", "confidence": "high", "note": "Most projectiles miss a single target"}
+{"n": 369, "name": "Oisin's Oath", "codes": [], "flow_impact": 0, "quote": "based on Elemental Damage Types instead of Physical Damage", "confidence": "high", "note": "Needs Mana Leech from elsewhere; loses Physical leech"}
+{"n": 370, "name": "Olroth's Conviction", "codes": ["R_OTHER"], "flow_impact": 1, "quote": "Cost +500 Runic Ward", "confidence": "high", "note": ""}
+{"n": 371, "name": "Olroth's Hubris", "codes": ["R_OTHER"], "flow_impact": 2, "quote": "cost an additional 20% of maximum Runic Ward", "confidence": "high", "note": "Empty after about five uses"}
+{"n": 372, "name": "Open Wound", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "while they are Bleeding", "confidence": "high", "note": ""}
+{"n": 373, "name": "Open Wound II", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "while they are Bleeding", "confidence": "high", "note": ""}
+{"n": 374, "name": "Opening Move", "codes": ["S_ENEMY_LIFE", "V_OTHER"], "flow_impact": 0, "quote": "on full life", "confidence": "high", "note": "Only the opening hit"}
+{"n": 375, "name": "Overabundance I", "codes": ["G_DURATION"], "flow_impact": 0, "quote": "50% less Skill Effect Duration", "confidence": "high", "note": ""}
+{"n": 376, "name": "Overabundance II", "codes": ["G_DURATION"], "flow_impact": 0, "quote": "40% less Skill Effect Duration", "confidence": "high", "note": ""}
+{"n": 377, "name": "Overamplification", "codes": ["G_DEFENCE"], "flow_impact": 1, "quote": "reflected back to you", "confidence": "high", "note": "You take your own Shocks"}
+{"n": 378, "name": "Overchannel", "codes": ["F_HOLD", "V_OTHER"], "flow_impact": 1, "quote": "after Channelling Supported Skills for 1.5 seconds", "confidence": "high", "note": ""}
+{"n": 379, "name": "Overpowering Fury", "codes": ["S_ENEMY_STATE", "G_AILMENT", "V_OTHER"], "flow_impact": 0, "quote": "on Heavy Stunning an enemy", "confidence": "high", "note": "50% less Stun buildup works against its own trigger"}
+{"n": 380, "name": "Paquate's Pact", "codes": ["R_LIFE", "S_RAMP"], "flow_impact": 1, "quote": "Cost 10% of maximum Life for each time they have been used or Triggered Recently", "confidence": "high", "note": "\"50% less on Unique enemies\" makes it weaker on bosses"}
+{"n": 381, "name": "Payload", "codes": ["F_COOLDOWN", "S_CHANCE"], "flow_impact": 2, "quote": "70% reduced Cooldown Recovery Rate", "confidence": "high", "note": "Cooldown is roughly three times as long"}
+{"n": 382, "name": "Perfected Endurance", "codes": ["S_OTHER", "V_CHARGES"], "flow_impact": 1, "quote": "when Perfectly Timed", "confidence": "high", "note": "Needs timed use"}
+{"n": 383, "name": "Perfection", "codes": ["S_OTHER", "F_OTHER", "V_OTHER"], "flow_impact": 2, "quote": "lost on failing to execute any Perfect Timing", "confidence": "high", "note": "One missed timing, on any skill, loses the whole bonus; no number given"}
+{"n": 384, "name": "Perpetual Charge", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% chance to not remove Charges", "confidence": "high", "note": ""}
+{"n": 385, "name": "Persistent Ground I", "codes": [], "flow_impact": 0, "quote": "50% increased duration of Ground Surfaces", "confidence": "high", "note": ""}
+{"n": 386, "name": "Persistent Ground II", "codes": [], "flow_impact": 0, "quote": "50% increased duration of Ground Surfaces", "confidence": "high", "note": ""}
+{"n": 387, "name": "Pervasive Profanity", "codes": ["R_CORPSE"], "flow_impact": 1, "quote": "consume up to 10 Corpses", "confidence": "high", "note": "Few or no corpses on a lone boss"}
+{"n": 388, "name": "Phasing", "codes": ["S_POSITION"], "flow_impact": 2, "quote": "cannot collide with targets until they have travelled at least 6 metres", "confidence": "high", "note": "Skill misses everything close to you; no damage number shows it"}
+{"n": 389, "name": "Physical Mastery", "codes": [], "flow_impact": 0, "quote": "+1 to Level", "confidence": "high", "note": ""}
+{"n": 390, "name": "Pierce I", "codes": ["S_OTHER", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "20% less Damage if they've Pierced an enemy", "confidence": "high", "note": "Gain needs a second enemy"}
+{"n": 391, "name": "Pierce II", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "Surpassing chance to Pierce a target", "confidence": "high", "note": "Gain needs a second enemy"}
+{"n": 392, "name": "Pierce III", "codes": ["S_OTHER", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "20% less Damage for each Enemy they Pierce", "confidence": "high", "note": "Gain needs a second enemy"}
+{"n": 393, "name": "Pin", "codes": ["G_AILMENT"], "flow_impact": 0, "quote": "cannot cause Stun Buildup", "confidence": "high", "note": "Pin replaces Stun"}
+{"n": 394, "name": "Pinned", "codes": [], "flow_impact": 0, "quote": "50% more duration", "confidence": "high", "note": ""}
+{"n": 395, "name": "Planned Fuse", "codes": ["F_OTHER", "S_COMBO_PLAY", "G_LIMIT"], "flow_impact": 2, "quote": "cannot otherwise explode", "confidence": "high", "note": "Needs a separate Detonator Skill or it deals nothing"}
+{"n": 396, "name": "Poison Spores", "codes": ["S_RAMP"], "flow_impact": 0, "quote": "Detonation Time is 15 seconds", "confidence": "high", "note": "Weak without Poison to speed it up"}
+{"n": 397, "name": "Polar Sparks", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "your next 3 Spell casts", "confidence": "high", "note": "Needs a skill that generates Power Charges"}
+{"n": 398, "name": "Potent Exposure", "codes": [], "flow_impact": 0, "quote": "30% increased effect", "confidence": "high", "note": ""}
+{"n": 399, "name": "Practical Magic", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "on Heavy Stunning an enemy", "confidence": "high", "note": ""}
+{"n": 400, "name": "Practiced Combo", "codes": ["S_CHANCE", "V_OTHER"], "flow_impact": 0, "quote": "50% chance to build an additional Combo", "confidence": "high", "note": "Gives Combo; there is no V_COMBO code"}
+{"n": 401, "name": "Precision I", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=10", "confidence": "high", "note": ""}
+{"n": 402, "name": "Precision II", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=20", "confidence": "high", "note": ""}
+{"n": 403, "name": "Profanity", "codes": ["R_CORPSE"], "flow_impact": 1, "quote": "consume a Corpse within 5 metres on use, if possible", "confidence": "high", "note": "Few or no corpses on a lone boss"}
+{"n": 404, "name": "Projectile Acceleration", "codes": [], "flow_impact": 0, "quote": "40% increased Projectile Speed", "confidence": "high", "note": ""}
+{"n": 405, "name": "Prolonged Duration I", "codes": [], "flow_impact": 0, "quote": "30% more Skill Effect Duration", "confidence": "high", "note": ""}
+{"n": 406, "name": "Prolonged Duration II", "codes": [], "flow_impact": 0, "quote": "35% more Skill Effect Duration", "confidence": "high", "note": ""}
+{"n": 407, "name": "Prolonged Electrocution", "codes": ["S_ENEMY_STATE", "S_RAMP", "V_OTHER"], "flow_impact": 0, "quote": "gain 1 Jolt each second", "confidence": "high", "note": ""}
+{"n": 408, "name": "Prototype Seventeen", "codes": ["S_MY_STATE", "R_RAGE"], "flow_impact": 1, "quote": "Lose all Rage when you deal a Critical Hit", "confidence": "high", "note": "The bonus removes itself when it works"}
+{"n": 409, "name": "Punch Through", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "apply Easy Target on Knockback", "confidence": "high", "note": "Helps the next Projectile Attack, not this skill"}
+{"n": 410, "name": "Puppet Master I", "codes": ["R_SPIRIT", "S_OTHER", "S_CHANCE", "V_OTHER"], "flow_impact": 0, "quote": "when one of your Minions is Revived", "confidence": "low", "note": "Text does not say what a Puppet Master stack gives"}
+{"n": 411, "name": "Puppet Master II", "codes": ["R_SPIRIT", "S_OTHER", "S_CHANCE", "V_OTHER"], "flow_impact": 0, "quote": "when one of your Minions is Revived", "confidence": "low", "note": "Text does not say what a Puppet Master stack gives"}
+{"n": 412, "name": "Pure Brutality", "codes": ["G_DAMAGE_TYPE", "D_LESS_DAMAGE"], "flow_impact": 0, "quote": "deal no Elemental Damage", "confidence": "high", "note": "Also no Chaos Damage"}
+{"n": 413, "name": "Pursuit I", "codes": ["S_COMBO_PLAY", "G_OTHER"], "flow_impact": 2, "quote": "if you have Damaged an Enemy with a Projectile Attack Hit in the past 8 seconds", "confidence": "high", "note": "Must weave a ranged attack; skill loses its own Projectile damage"}
+{"n": 414, "name": "Pursuit II", "codes": ["S_COMBO_PLAY", "G_OTHER"], "flow_impact": 2, "quote": "if you have Damaged an Enemy with a Projectile Attack Hit in the past 8 seconds", "confidence": "high", "note": "Must weave a ranged attack; skill loses its own Projectile damage"}
+{"n": 415, "name": "Pursuit III", "codes": ["S_COMBO_PLAY", "G_OTHER"], "flow_impact": 2, "quote": "if you have Damaged an Enemy with a Projectile Attack Hit Recently", "confidence": "high", "note": "Shorter window (four seconds) than tiers I and II"}
+{"n": 416, "name": "Quench", "codes": ["R_CHARGES"], "flow_impact": 1, "quote": "if a Frenzy Charge was Consumed", "confidence": "high", "note": ""}
+{"n": 417, "name": "Quill Burst", "codes": ["S_MY_STATE", "S_OTHER"], "flow_impact": 1, "quote": "after you Retaliate with Thorns", "confidence": "high", "note": "You must be hit first; cannot Hit the target it came from, so nothing on a lone boss"}
+{"n": 418, "name": "Rage I", "codes": ["V_RAGE"], "flow_impact": 0, "quote": "grant 3 Rage on Melee Hit", "confidence": "high", "note": ""}
+{"n": 419, "name": "Rage II", "codes": ["V_RAGE"], "flow_impact": 0, "quote": "grant 5 Rage on Melee Hit", "confidence": "high", "note": ""}
+{"n": 420, "name": "Rage III", "codes": ["V_RAGE", "S_MY_STATE"], "flow_impact": 0, "quote": "grant 5 Rage on Melee Hit", "confidence": "high", "note": "Speed part stops at maximum Rage, which this support helps you reach"}
+{"n": 421, "name": "Rageforged I", "codes": ["R_RAGE"], "flow_impact": 1, "quote": "spend 10 Rage if possible", "confidence": "high", "note": "No bonus without Rage"}
+{"n": 422, "name": "Rageforged II", "codes": ["R_RAGE", "S_CHANCE"], "flow_impact": 1, "quote": "spend 10 Rage if possible", "confidence": "high", "note": "No bonus without Rage, except on the 30% chance"}
+{"n": 423, "name": "Raging Cry", "codes": ["V_RAGE"], "flow_impact": 0, "quote": "grant 4 Rage per 5 Power", "confidence": "high", "note": ""}
+{"n": 424, "name": "Rakiata's Flow", "codes": ["S_COMBO_PLAY", "S_ENEMY_STATE"], "flow_impact": 1, "quote": "inverted if Empowered", "confidence": "high", "note": "Hurts you against enemies with low or negative resistance; needs another skill to Empower this one"}
+{"n": 425, "name": "Rapid Attacks I", "codes": [], "flow_impact": 0, "quote": "15% increased Attack Speed", "confidence": "high", "note": ""}
+{"n": 426, "name": "Rapid Attacks II", "codes": [], "flow_impact": 0, "quote": "20% increased Attack Speed", "confidence": "high", "note": ""}
+{"n": 427, "name": "Rapid Casting I", "codes": [], "flow_impact": 0, "quote": "15% increased Cast Speed", "confidence": "high", "note": ""}
+{"n": 428, "name": "Rapid Casting II", "codes": [], "flow_impact": 0, "quote": "20% increased Cast Speed", "confidence": "high", "note": ""}
+{"n": 429, "name": "Rapid Clip", "codes": ["S_MY_STATE"], "flow_impact": 0, "quote": "for each bolt Reloaded by that Skill in the past 4 seconds", "confidence": "high", "note": ""}
+{"n": 430, "name": "Ratha's Assault", "codes": ["F_RELOAD", "F_MOVE"], "flow_impact": 2, "quote": "cannot Reload", "confidence": "high", "note": "Must Dodge Roll to load; the bolts look like a pure damage gain"}
+{"n": 431, "name": "Rearm I", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% Surpassing Chance", "confidence": "high", "note": ""}
+{"n": 432, "name": "Rearm II", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "35% Surpassing Chance", "confidence": "high", "note": ""}
+{"n": 433, "name": "Refraction I", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=10", "confidence": "high", "note": ""}
+{"n": 434, "name": "Refraction II", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=10", "confidence": "high", "note": ""}
+{"n": 435, "name": "Relentless Stun", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "50% less Damage", "confidence": "high", "note": ""}
+{"n": 436, "name": "Remnant Potency", "codes": [], "flow_impact": 0, "quote": "25% increased effect", "confidence": "high", "note": ""}
+{"n": 437, "name": "Remnant Resonance", "codes": ["F_OTHER"], "flow_impact": 1, "quote": "occur 5 seconds after being collected", "confidence": "high", "note": "Late effect"}
+{"n": 438, "name": "Reprieve", "codes": [], "flow_impact": 0, "quote": "Slows targets by 40%", "confidence": "high", "note": ""}
+{"n": 439, "name": "Resilient Shades I", "codes": [], "flow_impact": 0, "quote": "50% more maximum Life", "confidence": "high", "note": ""}
+{"n": 440, "name": "Resilient Shades II", "codes": [], "flow_impact": 0, "quote": "50% more maximum Life", "confidence": "high", "note": ""}
+{"n": 441, "name": "Retaliate I", "codes": ["S_MY_STATE"], "flow_impact": 1, "quote": "while you have Stun Buildup", "confidence": "high", "note": "You must be getting hit"}
+{"n": 442, "name": "Retaliate II", "codes": ["S_MY_STATE"], "flow_impact": 1, "quote": "while you have Stun Buildup", "confidence": "high", "note": "You must be getting hit"}
+{"n": 443, "name": "Retreat I", "codes": ["S_COMBO_PLAY", "G_OTHER"], "flow_impact": 2, "quote": "if you have Damaged an Enemy with a Melee Hit in the past 8 seconds", "confidence": "high", "note": "A ranged player must go into melee; skill loses its own Melee damage"}
+{"n": 444, "name": "Retreat II", "codes": ["S_COMBO_PLAY", "G_OTHER"], "flow_impact": 2, "quote": "if you have Damaged an Enemy with a Melee Hit in the past 8 seconds", "confidence": "high", "note": "A ranged player must go into melee; skill loses its own Melee damage"}
+{"n": 445, "name": "Retreat III", "codes": ["S_COMBO_PLAY", "G_OTHER"], "flow_impact": 2, "quote": "if you have Damaged an Enemy with a Melee Hit Recently", "confidence": "high", "note": "A ranged player must go into melee; skill loses its own Melee damage"}
+{"n": 446, "name": "Ricochet I", "codes": ["S_POSITION", "S_CHANCE"], "flow_impact": 0, "quote": "Chain an additional time from terrain", "confidence": "high", "note": "Needs walls nearby"}
+{"n": 447, "name": "Ricochet II", "codes": ["S_POSITION"], "flow_impact": 0, "quote": "Chain an additional time from terrain", "confidence": "high", "note": "Needs walls nearby"}
+{"n": 448, "name": "Rigwald's Ferocity", "codes": ["S_MY_STATE", "D_LESS_DAMAGE", "D_SLOWER"], "flow_impact": 1, "quote": "if used in Weapon Set I", "confidence": "high", "note": "Different trade in each Weapon Set"}
+{"n": 449, "name": "Rip", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "V_LIFE"], "flow_impact": 0, "quote": "when dealing a killing blow to a Bleeding Enemy", "confidence": "high", "note": "Remnant must be picked up"}
+{"n": 450, "name": "Rising Tempest", "codes": ["S_COMBO_PLAY"], "flow_impact": 1, "quote": "for each Elemental Type of Skills used in the past 8 seconds", "confidence": "medium", "note": "Unclear if the skill counts itself; full value needs several elements"}
+{"n": 451, "name": "Ritualistic Curse", "codes": ["F_OTHER"], "flow_impact": 1, "quote": "erupt after 30% more delay", "confidence": "high", "note": ""}
+{"n": 452, "name": "Romira's Requital", "codes": ["G_DEFENCE", "V_LIFE"], "flow_impact": 0, "quote": "30% less maximum Life", "confidence": "high", "note": "Companion is weaker while you are safer"}
+{"n": 453, "name": "Sacrificial Lamb I", "codes": [], "flow_impact": 0, "quote": "target Minions from Supported Skills within 6 metres if possible", "confidence": "high", "note": "Changes which minion is targeted; that is the wanted effect"}
+{"n": 454, "name": "Sacrificial Lamb II", "codes": [], "flow_impact": 0, "quote": "always considered to be Detonatable", "confidence": "high", "note": "Changes which minion is targeted; that is the wanted effect"}
+{"n": 455, "name": "Sacrificial Offering", "codes": ["R_LIFE"], "flow_impact": 1, "quote": "Sacrifice 15% of Life on use", "confidence": "high", "note": ""}
+{"n": 456, "name": "Salvo", "codes": ["F_HOLD", "S_RAMP", "G_CONTROL"], "flow_impact": 2, "quote": "gain a Seal every 1 second", "confidence": "high", "note": "Full bonus needs 6 seconds without firing; random directions even with no Seals"}
+{"n": 457, "name": "Sand and Death", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT", "V_OTHER"], "flow_impact": 2, "quote": "when their Hits kill Blinded targets", "confidence": "low", "note": "Cannot inflict the Blind it needs; text does not say what Sand-Ingrained gives"}
+{"n": 458, "name": "Sandstorm", "codes": [], "flow_impact": 0, "quote": "Gain 30% of damage as extra Lightning damage", "confidence": "high", "note": ""}
+{"n": 459, "name": "Searing Flame I", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "10% less Damage with Hits", "confidence": "high", "note": "Good only if Ignite is the main damage"}
+{"n": 460, "name": "Searing Flame II", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "20% less Damage with Hits", "confidence": "high", "note": "Good only if Ignite is the main damage"}
+{"n": 461, "name": "Searing Flame III", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "40% less Damage with Hits", "confidence": "high", "note": "Good only if Ignite is the main damage"}
+{"n": 462, "name": "Second Wind I", "codes": ["F_COOLDOWN"], "flow_impact": 1, "quote": "50% less Cooldown Recovery Rate", "confidence": "high", "note": "Two uses, each slower to come back; no steady gain"}
+{"n": 463, "name": "Second Wind II", "codes": ["F_COOLDOWN"], "flow_impact": 1, "quote": "40% less Cooldown Recovery Rate", "confidence": "high", "note": "Two uses, each slower to come back"}
+{"n": 464, "name": "Second Wind III", "codes": ["F_COOLDOWN", "V_LIFE"], "flow_impact": 1, "quote": "40% less Cooldown Recovery Rate", "confidence": "high", "note": "Two uses, each slower to come back"}
+{"n": 465, "name": "Seismic Upheaval", "codes": ["D_LESS_DAMAGE", "D_SLOWER"], "flow_impact": 1, "quote": "20% less Skill Speed", "confidence": "high", "note": ""}
+{"n": 466, "name": "Selfless Remnants", "codes": ["G_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "instead of you when collected", "confidence": "high", "note": "You lose the Remnant effect yourself"}
+{"n": 467, "name": "Seraph's Heart", "codes": ["R_SPIRIT", "S_CHANCE"], "flow_impact": 0, "quote": "spirit=45", "confidence": "high", "note": ""}
+{"n": 468, "name": "Sevira's Devotion", "codes": ["R_LIFE"], "flow_impact": 2, "quote": "Consumes 25% of current Life", "confidence": "high", "note": "On every Attack Hit, no limit stated; the Life cost is only in the triggered skill's text"}
+{"n": 469, "name": "Sevira's Malice", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot cause Freeze buildup", "confidence": "high", "note": "Something else must Freeze; ends the Freeze"}
+{"n": 470, "name": "Sharpened Blades", "codes": ["S_OTHER", "S_RAMP", "V_OTHER"], "flow_impact": 0, "quote": "when a Supported Skill Dismembers a target", "confidence": "low", "note": "Text does not say what Dismember needs; it may need a kill"}
+{"n": 471, "name": "Shattering Parry", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "Break 3 Armour when inflicting Parried", "confidence": "high", "note": ""}
+{"n": 472, "name": "Shifting Rapid Casting", "codes": ["S_COMBO_PLAY", "S_RAMP"], "flow_impact": 1, "quote": "for each different Spell you've cast in the last eight seconds", "confidence": "medium", "note": "Unclear if the spell counts itself; full value needs several spells"}
+{"n": 473, "name": "Shock", "codes": [], "flow_impact": 0, "quote": "100% more chance to Shock", "confidence": "high", "note": ""}
+{"n": 474, "name": "Shock Conduction I", "codes": ["S_CHANCE", "S_ENEMY_STATE", "S_OTHER"], "flow_impact": 0, "quote": "50% chance to also Shock enemies", "confidence": "high", "note": "Needs a second enemy"}
+{"n": 475, "name": "Shocking Leap", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "when they Critically Hit", "confidence": "high", "note": ""}
+{"n": 476, "name": "Short Fuse I", "codes": [], "flow_impact": 0, "quote": "40% less Detonation Time", "confidence": "high", "note": "A benefit"}
+{"n": 477, "name": "Short Fuse II", "codes": ["D_LESS_DAMAGE"], "flow_impact": 0, "quote": "30% less Damage", "confidence": "high", "note": "\"80% less Detonation Time\" is the benefit"}
+{"n": 478, "name": "Silas' Hunger", "codes": ["G_DEFENCE", "R_LIFE"], "flow_impact": 2, "quote": "Gain Corrupted Blood equal to 10% of your maximum Life on Hit", "confidence": "high", "note": "Every Hit; text does not say how Corrupted Blood stacks or what a Vampiric Boost does"}
+{"n": 479, "name": "Sin's Lament", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot cause Freeze buildup", "confidence": "high", "note": "Something else must Freeze; added damage only after Forking"}
+{"n": 480, "name": "Sione's Temper", "codes": ["S_CHANCE", "S_RAMP"], "flow_impact": 0, "quote": "20% chance to fire 8 additional Projectiles in a circle per Wildshard", "confidence": "high", "note": "At worst every fifth cast"}
+{"n": 481, "name": "Sitting Duck", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "while Pinned", "confidence": "high", "note": ""}
+{"n": 482, "name": "Skitterbots", "codes": ["G_CONTROL"], "flow_impact": 1, "quote": "land in front of you and run at enemies", "confidence": "high", "note": "Traps choose their own path"}
+{"n": 483, "name": "Skittering Stone I", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "when shattered", "confidence": "high", "note": ""}
+{"n": 484, "name": "Skittering Stone II", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "when shattered", "confidence": "high", "note": ""}
+{"n": 485, "name": "Slow Potency", "codes": [], "flow_impact": 0, "quote": "15% increased Slow Magnitude", "confidence": "high", "note": ""}
+{"n": 486, "name": "Solerai's Spite", "codes": ["S_ENEMY_STATE", "S_COMBO_PLAY", "G_AILMENT"], "flow_impact": 2, "quote": "cannot Ignite", "confidence": "high", "note": "Something else must Ignite the enemy"}
+{"n": 487, "name": "Soul Drain", "codes": ["S_ON_KILL", "V_MANA"], "flow_impact": 0, "quote": "when Supported Skills Cull an Enemy", "confidence": "medium", "note": "Text does not say whether the support gives Culling Strike itself"}
+{"n": 488, "name": "Spectral Staggershot", "codes": ["F_HOLD", "D_LESS_DAMAGE"], "flow_impact": 2, "quote": "if no Spectral Projectiles have been created in the last 2 seconds", "confidence": "high", "note": "Stored shots fire only after you stop attacking; 30% less is on stored shots only"}
+{"n": 489, "name": "Spectral Twinshot", "codes": ["F_HOLD", "D_LESS_DAMAGE"], "flow_impact": 1, "quote": "in the last 0.35 seconds", "confidence": "low", "note": "Text suggests a fast attacker may never release the stored shot"}
+{"n": 490, "name": "Spectral Volley", "codes": ["F_HOLD", "D_LESS_DAMAGE"], "flow_impact": 2, "quote": "if no Spectral Projectiles have been created in the last 3 seconds", "confidence": "high", "note": "Stored shots fire only after you stop attacking; 20% less is on stored shots only"}
+{"n": 491, "name": "Spell Cascade", "codes": ["D_LESS_DAMAGE", "G_AREA", "G_CONTROL"], "flow_impact": 0, "quote": "Cascade to either side of the targeted Area along a random axis", "confidence": "high", "note": "Side areas may miss a single target"}
+{"n": 492, "name": "Spell Echo", "codes": ["D_SLOWER"], "flow_impact": 1, "quote": "30% less Cast Speed", "confidence": "high", "note": ""}
+{"n": 493, "name": "Splinter Totem I", "codes": ["G_LIMIT", "G_AREA", "D_LESS_DAMAGE"], "flow_impact": 1, "quote": "can only have one active Totem", "confidence": "high", "note": ""}
+{"n": 494, "name": "Splinter Totem II", "codes": ["G_LIMIT", "G_AREA", "D_LESS_DAMAGE"], "flow_impact": 1, "quote": "can only have one active Totem", "confidence": "high", "note": ""}
+{"n": 495, "name": "Splintering Ice", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "for every 10 Life they lose", "confidence": "high", "note": "Crystal must be damaged"}
+{"n": 496, "name": "Static Shocks", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "when Shocking or Electrocuting an enemy", "confidence": "high", "note": ""}
+{"n": 497, "name": "Steadfast I", "codes": [], "flow_impact": 0, "quote": "50% more Stun Threshold", "confidence": "high", "note": ""}
+{"n": 498, "name": "Steadfast II", "codes": [], "flow_impact": 0, "quote": "100% more Ailment Threshold", "confidence": "high", "note": ""}
+{"n": 499, "name": "Stoicism I", "codes": ["S_RAMP", "S_MY_STATE", "F_OTHER"], "flow_impact": 2, "quote": "resets if you Dodge Roll or use a Travel Skill", "confidence": "high", "note": "Punishes dodging, which a player must do on bosses"}
+{"n": 500, "name": "Stoicism II", "codes": ["S_RAMP", "S_MY_STATE", "F_OTHER"], "flow_impact": 2, "quote": "resets if you Dodge Roll or use a Travel Skill", "confidence": "high", "note": "Punishes dodging, which a player must do on bosses"}
+{"n": 501, "name": "Stomping Ground", "codes": [], "flow_impact": 0, "quote": "Triggers a Shockwave when you take a step", "confidence": "high", "note": ""}
+{"n": 502, "name": "Stormfire", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "Targets Shocked by Supported Skills", "confidence": "high", "note": "Also needs Ignite on the same enemy"}
+{"n": 503, "name": "Streamlined Rounds", "codes": ["D_LESS_DAMAGE", "F_RELOAD"], "flow_impact": 1, "quote": "30% less Reload speed", "confidence": "high", "note": ""}
+{"n": 504, "name": "Strong Hearted", "codes": ["R_SPIRIT", "S_MY_STATE"], "flow_impact": 0, "quote": "spirit=15", "confidence": "high", "note": "Defensive; \"less Shock duration\" is on you and is good"}
+{"n": 505, "name": "Stun I", "codes": [], "flow_impact": 0, "quote": "50% more Stun buildup", "confidence": "high", "note": ""}
+{"n": 506, "name": "Stun II", "codes": [], "flow_impact": 0, "quote": "70% more Stun buildup", "confidence": "high", "note": ""}
+{"n": 507, "name": "Stunforged", "codes": ["S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "when Heavily Stunned", "confidence": "low", "note": "Text does not say what Forged in Flame gives"}
+{"n": 508, "name": "Styrn's Ferocity", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "Break Armour equal to 10% of Physical damage dealt", "confidence": "high", "note": ""}
+{"n": 509, "name": "Styrn's Mountain", "codes": ["S_COMBO_PLAY", "S_MY_STATE", "V_OTHER"], "flow_impact": 1, "quote": "if you've Blocked a Hit with Supported Skills Recently", "confidence": "high", "note": "Bonus goes to your other Melee Skills"}
+{"n": 510, "name": "Subjugation", "codes": ["R_SPIRIT", "S_POSITION", "V_OTHER"], "flow_impact": 0, "quote": "per 1000 player Armour", "confidence": "high", "note": "Near zero for a build without Armour"}
+{"n": 511, "name": "Supercritical", "codes": ["G_CRIT"], "flow_impact": 0, "quote": "20% less Critical Hit chance", "confidence": "medium", "note": "Partial loss that a damage number shows"}
+{"n": 512, "name": "Surprise Attack", "codes": ["S_ENEMY_LIFE"], "flow_impact": 0, "quote": "Blind full life Enemies", "confidence": "high", "note": "Only the opening hit"}
+{"n": 513, "name": "Swift Affliction I", "codes": ["G_DURATION"], "flow_impact": 0, "quote": "20% less Duration", "confidence": "high", "note": ""}
+{"n": 514, "name": "Swift Affliction II", "codes": ["G_DURATION"], "flow_impact": 0, "quote": "10% less Duration", "confidence": "high", "note": ""}
+{"n": 515, "name": "Tacati's Ire", "codes": ["S_MY_STATE", "R_RAGE"], "flow_impact": 1, "quote": "2% faster per Rage", "confidence": "high", "note": "Rage is held, not spent"}
+{"n": 516, "name": "Tangmazu's Thurible", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=30", "confidence": "high", "note": "Gain depends on your own Evasion and Deflection; text gives no number for Gigantic"}
+{"n": 517, "name": "Tasalio's Rhythm", "codes": ["S_OTHER", "S_RAMP", "F_OTHER"], "flow_impact": 2, "quote": "lost on failing to execute any Perfect Timing", "confidence": "high", "note": "Timing window halves with each stack"}
+{"n": 518, "name": "Tawhoa's Tending", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "on death", "confidence": "high", "note": "Extra Life is always on; the explosion needs the Totem to die"}
+{"n": 519, "name": "Tear", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "S_CHANCE"], "flow_impact": 0, "quote": "killing blows on Bleeding Enemies", "confidence": "high", "note": "Needs other On-Kill effects to double"}
+{"n": 520, "name": "Tecrod's Revenge", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "when their Life is reduced to 0", "confidence": "high", "note": "Minion must be dying"}
+{"n": 521, "name": "Tectonic Ground", "codes": ["S_OTHER", "V_OTHER"], "flow_impact": 0, "quote": "Aftershocks caused by Supported Skills", "confidence": "high", "note": "Does nothing without a source of Aftershocks"}
+{"n": 522, "name": "Tectonic Slams", "codes": ["D_SLOWER", "G_AREA", "D_LESS_DAMAGE"], "flow_impact": 1, "quote": "15% less Attack Speed", "confidence": "high", "note": "Area and damage losses are on Aftershocks only"}
+{"n": 523, "name": "Thornskin I", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=20", "confidence": "high", "note": ""}
+{"n": 524, "name": "Thornskin II", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=40", "confidence": "high", "note": ""}
+{"n": 525, "name": "Thrill of the Kill I", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "on Culling a Shocked or Electrocuted target", "confidence": "medium", "note": "Text does not say whether it gives Culling Strike itself"}
+{"n": 526, "name": "Thrill of the Kill II", "codes": ["S_ON_KILL", "S_ENEMY_STATE", "V_OTHER"], "flow_impact": 0, "quote": "on Culling a Shocked or Electrocuted target", "confidence": "medium", "note": "Text does not say whether it gives Culling Strike itself"}
+{"n": 527, "name": "Tireless", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% chance to not count", "confidence": "high", "note": ""}
+{"n": 528, "name": "Trickster's Shard", "codes": ["S_RAMP"], "flow_impact": 1, "quote": "If you reach the Limit of Fractured Mimics", "confidence": "high", "note": "Needs 4 casts within 5 seconds, so slow casters may never trigger it"}
+{"n": 529, "name": "Tul's Avalanche", "codes": ["S_MY_STATE", "S_RAMP"], "flow_impact": 1, "quote": "gain a Seal every 2 times you Block", "confidence": "high", "note": "Nothing without Block"}
+{"n": 530, "name": "Tul's Stillness", "codes": [], "flow_impact": 0, "quote": "Gain 40% of Cold Damage as Extra Chaos Damage", "confidence": "high", "note": ""}
+{"n": 531, "name": "Uhtred's Augury", "codes": ["G_OTHER"], "flow_impact": 0, "quote": "if exactly two other Supports are modifying them", "confidence": "high", "note": "Leaves other support slots empty"}
+{"n": 532, "name": "Uhtred's Constellation", "codes": ["F_COOLDOWN", "S_COMBO_PLAY"], "flow_impact": 1, "quote": "50% less Cooldown Recovery Rate", "confidence": "high", "note": "Damage part needs other Cooldown skills"}
+{"n": 533, "name": "Uhtred's Exodus", "codes": ["G_OTHER"], "flow_impact": 0, "quote": "if no other Supports are modifying them", "confidence": "high", "note": "Every other support slot must stay empty"}
+{"n": 534, "name": "Uhtred's Omen", "codes": ["G_OTHER"], "flow_impact": 0, "quote": "if exactly one other Support is modifying them", "confidence": "high", "note": "Leaves other support slots empty"}
+{"n": 535, "name": "Uhtred's Rite", "codes": ["S_MY_STATE", "R_FLASK"], "flow_impact": 1, "quote": "if you've used a Life Flask in the past 8 seconds", "confidence": "low", "note": "Text does not say what Overflowing Chalice does"}
+{"n": 536, "name": "Unleash", "codes": ["F_HOLD", "S_RAMP"], "flow_impact": 1, "quote": "gain a Seal every 200% of cast time", "confidence": "high", "note": "Casting nonstop gains little; Repeats deal 50% less Damage"}
+{"n": 537, "name": "Unstable Ground", "codes": ["S_POSITION", "V_OTHER"], "flow_impact": 0, "quote": "Enemies in Jagged Ground", "confidence": "high", "note": "Needs a source of Jagged Ground on this Slam"}
+{"n": 538, "name": "Upheaval", "codes": ["D_LESS_DAMAGE", "D_SLOWER"], "flow_impact": 1, "quote": "20% less Skill Speed", "confidence": "high", "note": ""}
+{"n": 539, "name": "Urgent Totems I", "codes": [], "flow_impact": 0, "quote": "80% increased Totem Placement speed", "confidence": "high", "note": ""}
+{"n": 540, "name": "Urgent Totems II", "codes": [], "flow_impact": 0, "quote": "100% increased Totem Placement speed", "confidence": "high", "note": ""}
+{"n": 541, "name": "Uruk's Smelting", "codes": ["S_ENEMY_STATE", "S_RAMP", "V_OTHER"], "flow_impact": 0, "quote": "Fully Breaking Armour", "confidence": "high", "note": "Four full breaks for the cap"}
+{"n": 542, "name": "Uul-Netol's Embrace", "codes": ["V_OTHER"], "flow_impact": 0, "quote": "Break Armour equal to 5% of Chaos Damage", "confidence": "high", "note": "40% gain is always on for Physical Damage"}
+{"n": 543, "name": "Vampirism", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "once every 6 seconds", "confidence": "high", "note": "Benefit on a timer; not a cooldown on the skill"}
+{"n": 544, "name": "Vanguard I", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "when you Stun an Enemy", "confidence": "high", "note": ""}
+{"n": 545, "name": "Vanguard II", "codes": ["S_ENEMY_STATE"], "flow_impact": 0, "quote": "when you Stun an Enemy", "confidence": "high", "note": ""}
+{"n": 546, "name": "Varashta's Blessing", "codes": ["S_COMBO_PLAY"], "flow_impact": 1, "quote": "for each different Command Skill you have used in the last 15 seconds", "confidence": "high", "note": ""}
+{"n": 547, "name": "Verglas", "codes": ["S_COMBO_PLAY", "S_OTHER"], "flow_impact": 1, "quote": "Destroying an Ice Crystal", "confidence": "high", "note": "Needs crystals with very high Life for a real bonus"}
+{"n": 548, "name": "Vilenta's Propulsion", "codes": [], "flow_impact": 0, "quote": "75% of increases and reductions to Cast speed", "confidence": "high", "note": "Reductions apply too, so it hurts a build with reduced cast speed"}
+{"n": 549, "name": "Viridi's Lead", "codes": ["S_OTHER", "S_RAMP"], "flow_impact": 0, "quote": "for each time you've Critically Struck Recently", "confidence": "high", "note": "You must attack and Critically Hit yourself"}
+{"n": 550, "name": "Vitality I", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=20", "confidence": "high", "note": ""}
+{"n": 551, "name": "Vitality II", "codes": ["R_SPIRIT"], "flow_impact": 0, "quote": "spirit=40", "confidence": "high", "note": ""}
+{"n": 552, "name": "Volatile Shades", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "on death", "confidence": "high", "note": "Shade must die"}
+{"n": 553, "name": "Volcanic Eruption", "codes": ["S_ENEMY_STATE"], "flow_impact": 1, "quote": "on Hitting Ignited Enemies", "confidence": "high", "note": ""}
+{"n": 554, "name": "Volt", "codes": ["F_MOVE", "S_RAMP"], "flow_impact": 2, "quote": "gain 4 Voltaic Charge per Metre travelled", "confidence": "high", "note": "Skill is still usable standing still, but with no bonus; full charge takes 10 metres"}
+{"n": 555, "name": "Vorana's Siege", "codes": ["S_POSITION"], "flow_impact": 0, "quote": "against Isolated targets", "confidence": "high", "note": "Larger area is always on"}
+{"n": 556, "name": "Vruun's Aftermath", "codes": ["S_OTHER", "S_COMBO_PLAY", "V_OTHER"], "flow_impact": 1, "quote": "if they destroy at least 5 total Ice Crystals and Ice Fragments", "confidence": "high", "note": ""}
+{"n": 557, "name": "Vruun's Inevitability", "codes": ["S_COMBO_PLAY", "R_COMBO", "S_RAMP"], "flow_impact": 2, "quote": "when you successfully Strike targets with other Melee Attacks", "confidence": "high", "note": "Usable without Combo; gives area only"}
+{"n": 558, "name": "Warm Blooded", "codes": ["R_SPIRIT", "S_MY_STATE"], "flow_impact": 0, "quote": "spirit=15", "confidence": "high", "note": "Defensive; \"less Freeze duration\" is on you and is good"}
+{"n": 559, "name": "Wasting Hex", "codes": [], "flow_impact": 0, "quote": "trigger Wasting Torment on each target Cursed", "confidence": "high", "note": ""}
+{"n": 560, "name": "Wildfire", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "Spread to other enemies", "confidence": "high", "note": "Needs a second enemy"}
+{"n": 561, "name": "Wildshards I", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "20% chance", "confidence": "high", "note": "Circle projectiles mostly miss a single target"}
+{"n": 562, "name": "Wildshards II", "codes": ["S_CHANCE"], "flow_impact": 0, "quote": "25% chance", "confidence": "high", "note": "Circle projectiles mostly miss a single target"}
+{"n": 563, "name": "Wind Blades", "codes": ["S_OTHER"], "flow_impact": 0, "quote": "inflict 1 Wind Blade", "confidence": "low", "note": "Text does not say what a Wind Blade does or what activates it"}
+{"n": 564, "name": "Window of Opportunity I", "codes": ["S_OTHER", "F_OTHER"], "flow_impact": 2, "quote": "35% shorter Perfect Timing window", "confidence": "high", "note": "No gain if you miss the timing"}
+{"n": 565, "name": "Window of Opportunity II", "codes": ["S_OTHER", "F_OTHER"], "flow_impact": 2, "quote": "35% shorter Perfect Timing window", "confidence": "high", "note": "No gain if you miss the timing"}
+{"n": 566, "name": "Withering Touch", "codes": ["S_CHANCE", "V_OTHER"], "flow_impact": 0, "quote": "chance to inflict Withered on Hit", "confidence": "high", "note": "Needs Chaos damage; tiny on high-threshold enemies"}
+{"n": 567, "name": "Xibaqua's Rending", "codes": ["R_CORPSE", "S_OTHER"], "flow_impact": 0, "quote": "Destroys corpses around you", "confidence": "high", "note": "Nothing without corpses nearby"}
+{"n": 568, "name": "Xoph's Pyre", "codes": [], "flow_impact": 0, "quote": "Gain 40% of Fire Damage as Extra Chaos Damage", "confidence": "high", "note": ""}
+{"n": 569, "name": "Zarokh's Refrain", "codes": ["F_COOLDOWN"], "flow_impact": 3, "quote": "gain a Cooldown", "confidence": "high", "note": ""}
+{"n": 570, "name": "Zenith I", "codes": ["S_MY_STATE"], "flow_impact": 2, "quote": "while you are above 90% of your Maximum Mana", "confidence": "high", "note": "Repeated casting drops you below 90%"}
+{"n": 571, "name": "Zenith II", "codes": ["S_MY_STATE"], "flow_impact": 2, "quote": "while you are above 90% of your Maximum Mana", "confidence": "high", "note": "Repeated casting drops you below 90%"}
+{"n": 572, "name": "Zerphi's Infamy", "codes": ["R_GLORY", "R_LIFE"], "flow_impact": 3, "quote": "require 50 Glory to use", "confidence": "high", "note": "Glory comes only from Life spent on other Skills"}

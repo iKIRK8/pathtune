@@ -64,6 +64,14 @@ jobs:
         shell: pwsh
         run: cargo test -p pathtune-engine -- --test-threads=1
 
+      - name: Check that every gem has a reviewed label
+        shell: pwsh
+        run: |
+          foreach ($f in "check_new_gems.py", "links.py", "partners.py") {
+            python engine/gem_review/$f
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
       - name: Build PoE 2 tree icon sprite atlas
         shell: pwsh
         run: |

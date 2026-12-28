@@ -1,0 +1,380 @@
+{"kind": "support", "name": "Ahn's Citadel", "clear": false, "context": "The web line says it has no penalty now, but how the fissure changes the wall's shape, length or number of pieces is still missing.", "change": [{"field": "loses", "should_be": [], "quote": "It has no penalty now."}]}
+{"kind": "support", "name": "Amanamu's Tithe", "gives": ["buff_all"], "clear": false, "context": "Killing by Cull gives you one stolen monster modifier for 20 seconds, but which Abyssal modifiers you can get is still missing.", "change": []}
+{"kind": "support", "name": "Amplification", "gives": ["shock"], "context": "", "change": []}
+{"kind": "support", "name": "Ancestral Advantage", "needs": [{"state": "parried", "by": "other"}], "gives": ["buff_attack"], "clear": true, "context": "After you use up Parried, your next Strike is echoed by two spirits, or your next Slam deals 30% more damage in a 25% larger area; at most once every 2 seconds.", "change": []}
+{"kind": "support", "name": "Ancestral Call I", "clear": true, "context": "Every 5 seconds the strike is echoed by two ancestral spirits that repeat it; no cost.", "change": []}
+{"kind": "support", "name": "Ancestral Call II", "clear": true, "context": "Every 3 seconds the strike is echoed by two ancestral spirits that repeat it; no cost.", "change": []}
+{"kind": "support", "name": "Ancestral Crescendo", "clear": true, "context": "The last strike of the sequence is echoed by two ancestral spirits; no cost, but you must finish the sequence.", "change": []}
+{"kind": "support", "name": "Ancestral Inferno", "clear": true, "context": "Every 6 seconds the spell gets 30% more damage and 25% larger area; no cost.", "change": []}
+{"kind": "support", "name": "Arakaali's Lust", "needs": [{"state": "poison", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Arbiter's Ignition", "needs": [{"state": "ignite", "by": "self"}], "gives": ["buff_spell"], "clear": true, "context": "Elemental Archon gives spells 25% more Elemental damage, 100% more Freeze buildup, Flammability and Shock chance, but spells deal no Physical or Chaos damage and any non-instant Attack ends it.", "change": []}
+{"kind": "support", "name": "Arcane Surge", "gives": ["buff_spell", "mana"], "context": "Arcane Surge gives 15% increased Cast Speed and 20% more Mana Regeneration for 8 seconds.", "change": []}
+{"kind": "support", "name": "Arjun's Medal", "gives": ["x:bolts"], "context": "", "change": []}
+{"kind": "support", "name": "Armour Demolisher I", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "support", "name": "Armour Demolisher II", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "support", "name": "Armour Explosion", "needs": [{"state": "fully_broken_armour", "by": "self"}], "context": "", "change": []}
+{"kind": "support", "name": "Armour Implosion", "needs": [{"state": "fully_broken_armour", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Atmospheric Mana", "gives": ["buff_spell"], "context": "Low Mana means 35% of your maximum Mana or less.", "change": []}
+{"kind": "support", "name": "Battershout", "needs": [{"state": "fully_broken_armour", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Beguiling Shades", "clear": true, "context": "When you are about to be spotted, your nearest Shade is used up to keep you hidden 1 more second; Shades last 6 seconds, you can have 3, and another skill may have to make them.", "change": []}
+{"kind": "support", "name": "Behead I", "needs": [{"state": "rare_enemy", "by": "any"}], "gives": ["buff_all"], "context": "You must land the killing blow on a Rare monster, and you do not choose which modifier you get.", "change": []}
+{"kind": "support", "name": "Behead II", "needs": [{"state": "rare_enemy", "by": "any"}], "gives": ["buff_all"], "context": "You must land the killing blow on a Rare monster, and you do not choose which modifiers you get.", "change": []}
+{"kind": "support", "name": "Biting Frost I", "needs": [{"state": "freeze", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Biting Frost II", "needs": [{"state": "freeze", "by": "other"}], "gives": ["chill"], "context": "", "change": []}
+{"kind": "support", "name": "Blade Eruption", "gives": ["buried_blade"], "context": "", "change": []}
+{"kind": "support", "name": "Blazing Critical", "gives": ["buff_attack"], "context": "", "change": []}
+{"kind": "support", "name": "Blinding Potency", "gives": ["blind"], "context": "", "change": []}
+{"kind": "support", "name": "Blood Reave", "needs": [{"state": "bleed", "by": "other"}], "gives": ["x:blood_stance"], "clear": true, "context": "Blood-Soaked lets one skill with a Blood Stance bonus act as if you were in Blood Stance, then it is used up; another skill must cause the Bleeding.", "change": []}
+{"kind": "support", "name": "Bloodthirst", "needs": [{"state": "bleed", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Bone Shrapnel", "needs": [{"state": "pin", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Bounty", "gives": ["flask_charges"], "context": "", "change": []}
+{"kind": "support", "name": "Brambleslam", "gives": ["maim"], "context": "The Brambles only arm after a delay, then damage and Maim enemies that touch them; 20 at most.", "change": []}
+{"kind": "support", "name": "Breachlord's Rift", "needs": [{"state": "freeze", "by": "self"}, {"state": "electrocute", "by": "self"}], "gives": ["armour_break", "fully_broken_armour", "x:damage_taken"], "context": "", "change": []}
+{"kind": "support", "name": "Break Posture", "needs": [{"state": "fully_broken_armour", "by": "self"}], "gives": ["daze"], "context": "Dazed enemies take 50% more Stun buildup.", "change": []}
+{"kind": "support", "name": "Breaking Pin", "needs": [{"state": "pin", "by": "self"}], "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "support", "name": "Brink I", "gives": ["stun_buildup", "primed"], "context": "Another skill must land the Heavy Stun.", "change": []}
+{"kind": "support", "name": "Brink II", "gives": ["stun_buildup", "primed"], "context": "Another skill must land the Heavy Stun.", "change": []}
+{"kind": "support", "name": "Brittle Armour", "needs": [{"state": "freeze", "by": "self"}], "gives": ["armour_break", "fully_broken_armour", "x:damage_taken"], "context": "", "change": []}
+{"kind": "support", "name": "Burning Inscription", "gives": ["ignited_ground", "ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Bursting Plague", "needs": [{"state": "poison", "by": "self"}], "context": "", "change": []}
+{"kind": "support", "name": "Caltrops", "gives": ["maim"], "context": "", "change": []}
+{"kind": "support", "name": "Catha's Brilliance", "gives": ["blind", "ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Chaotic Freeze", "needs": [{"state": "chaos_dot", "by": "self"}], "gives": ["freeze"], "context": "The Freeze comes from separate Chaos damage Hits, so you need a skill that Hits with Chaos damage.", "change": []}
+{"kind": "support", "name": "Charged Mark", "gives": ["shocked_ground", "shock"], "context": "Nothing happens until the Mark's own condition is met and it Activates.", "change": [{"field": "when", "should_be": "build", "quote": "Marks all have a condition that makes them Activate."}]}
+{"kind": "support", "name": "Charged Sparks", "gives": ["buff_spell"], "context": "", "change": []}
+{"kind": "support", "name": "Cleaving Stance", "gives": ["buff_all"], "context": "The larger area also applies to other skills you use from the Ready Stance, but using a skill normally ends the stance.", "change": []}
+{"kind": "support", "name": "Cold Exposure", "needs": [{"state": "freeze", "by": "self"}], "gives": ["exposure"], "context": "", "change": []}
+{"kind": "support", "name": "Combustion", "needs": [{"state": "ignite", "by": "self"}], "gives": ["buff_attack"], "context": "", "change": []}
+{"kind": "support", "name": "Compound Fracture", "needs": [{"state": "heavy_stun", "by": "any"}], "context": "The target must also already be Bleeding; Aggravated Bleeding deals 100% extra damage even if the target stands still.", "change": []}
+{"kind": "support", "name": "Conceal", "gives": ["darkness"], "clear": true, "context": "Each Darkness gives your next Ambushing Attack 2% more damage and all of it is spent at once, so 10 Darkness is 20% more; it competes with Rage for space.", "change": []}
+{"kind": "support", "name": "Concussive Spells", "gives": ["daze"], "context": "Dazed enemies take 50% more Stun buildup for 8 seconds.", "change": []}
+{"kind": "support", "name": "Controlled Hazard", "clear": false, "context": "Hazards cannot go off for their first 3 seconds; what you gain in return is still missing.", "change": []}
+{"kind": "support", "name": "Corrosion", "gives": ["armour_break"], "context": "Your skill needs its own chance to Poison, because damage alone never Poisons.", "change": [{"field": "when", "should_be": "build", "quote": "Damage does not Contribute to Poison chance, so it cannot be inflicted without an explicit source of Poison chance."}]}
+{"kind": "support", "name": "Coursing Current", "needs": [{"state": "shock", "by": "self"}, {"state": "electrocute", "by": "self"}], "context": "It also needs nearby Drenched enemies, because the chaining Projectiles only go to those.", "change": []}
+{"kind": "support", "name": "Creeping Chill", "gives": ["chilled_ground", "chill"], "context": "", "change": []}
+{"kind": "support", "name": "Crystalline Shards", "gives": ["impale"], "context": "", "change": []}
+{"kind": "support", "name": "Culling Strike II", "gives": ["buff_all"], "context": "Culling kills Rare enemies at 10% life and Unique enemies at 5%.", "change": []}
+{"kind": "support", "name": "Danse Macabre", "clear": false, "context": "With a second skeleton you get 30% more damage and Buff effect; still missing is whether the targeted skeletons are lost, and whether without a second one you lose everything or only this bonus.", "change": []}
+{"kind": "support", "name": "Dark Torture", "clear": true, "context": "An Ambushing Attack uses all your Darkness for 2% more damage each, here 30% weaker, and the 30 it spends is your whole default maximum.", "change": [{"field": "play", "should_be": "adjust", "quote": "By default you have 30 maximum Darkness"}, {"field": "loses", "should_be": ["G_OTHER"], "quote": "Ambushing Attacks expend all of your Darkness to deal 2% more damage per Darkness expended."}]}
+{"kind": "support", "name": "Darktongue's Reproach", "needs": [{"state": "pin", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Decay", "gives": ["decay"], "clear": true, "context": "Decay does nothing by itself; certain damage over time skills use it up to deal more damage, so you need one of those, and this skill deals 25% less damage.", "change": [{"field": "when", "should_be": "build", "quote": "Decay does not inherently affect the target, but several skills which inflict damage over time can remove Decay from the target to deal higher damage"}]}
+{"kind": "support", "name": "Decaying Hex", "gives": ["decay"], "clear": true, "context": "Decay does nothing by itself; you need a damage over time skill that uses it up to deal more damage.", "change": [{"field": "when", "should_be": "build", "quote": "Decay does not inherently affect the target, but several skills which inflict damage over time can remove Decay from the target to deal higher damage"}]}
+{"kind": "support", "name": "Deep Freeze", "gives": ["freeze"], "context": "", "change": []}
+{"kind": "support", "name": "Dismember I", "needs": [{"state": "dismembered", "by": "self"}], "clear": true, "context": "Dismember only happens when a Hit that can Dismember, or a Wind Blade, kills the monster; it also destroys the corpse.", "change": [{"field": "when", "should_be": "moment", "quote": "Some Hits will Dismember Monsters they kill."}]}
+{"kind": "support", "name": "Dismember II", "needs": [{"state": "dismembered", "by": "self"}, {"state": "wind_blade", "by": "self"}], "clear": true, "context": "Dismember only happens on a kill by a Hit that can do it or by a Wind Blade, and it destroys the corpse; Wind Blades from this skill also have a 10% chance to work without a kill.", "change": [{"field": "when", "should_be": "moment", "quote": "Some Hits will Dismember Monsters they kill."}]}
+{"kind": "support", "name": "Drain Ailments", "needs": [{"state": "any_ailment", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Einhar's Beastrite", "gives": ["buff_all"], "context": "Low Life means 35% life or less, so this skill does nothing to healthier enemies.", "change": []}
+{"kind": "support", "name": "Electrocute", "gives": ["electrocute"], "context": "", "change": []}
+{"kind": "support", "name": "Electromagnetism", "needs": [{"state": "shock", "by": "any"}, {"state": "electrocute", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Elemental Confluence", "needs": [{"state": "elemental_ailment", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Elemental Discharge", "needs": [{"state": "freeze", "by": "other"}, {"state": "shock", "by": "other"}, {"state": "ignite", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Enduring Impact I", "needs": [{"state": "heavy_stun", "by": "self"}], "context": "", "change": []}
+{"kind": "support", "name": "Enduring Impact II", "needs": [{"state": "heavy_stun", "by": "self"}], "context": "", "change": []}
+{"kind": "support", "name": "Eonyr's Thunder", "needs": [{"state": "electrocute", "by": "self"}], "gives": ["electrocute"], "context": "", "change": []}
+{"kind": "support", "name": "Eroding Sands", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "support", "name": "Esh's Radiance", "gives": ["shock"], "context": "", "change": []}
+{"kind": "support", "name": "Eternal Flame I", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Eternal Flame II", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Excision", "needs": [{"state": "impale", "by": "other"}], "context": "A skill that Impales cannot also take Impales out, so a different skill must apply them.", "change": [{"field": "play", "should_be": "adjust", "quote": "Hits that can inflict Impale cannot Extract Impale."}]}
+{"kind": "support", "name": "Exploit Weakness", "needs": [{"state": "fully_broken_armour", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Exposing Cry", "gives": ["exposure"], "context": "", "change": []}
+{"kind": "support", "name": "Fan The Flames I", "needs": [{"state": "ignite", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Fan The Flames II", "needs": [{"state": "ignite", "by": "any"}], "gives": ["ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Fiery Death", "needs": [{"state": "ignite", "by": "self"}], "context": "", "change": []}
+{"kind": "support", "name": "Find Weakness", "gives": ["critical_weakness"], "context": "Each stack gives Hits against the target +1% to total Critical Hit chance for 8 seconds, so this is +5%.", "change": []}
+{"kind": "support", "name": "Fire Exposure", "needs": [{"state": "ignite", "by": "self"}], "gives": ["exposure"], "context": "", "change": []}
+{"kind": "support", "name": "Fist of War I", "clear": true, "context": "Every 6 seconds the slam gets 30% more damage and 25% larger area; no cost.", "change": []}
+{"kind": "support", "name": "Fist of War II", "clear": true, "context": "Every 4 seconds the slam gets 30% more damage and 25% larger area; no cost.", "change": []}
+{"kind": "support", "name": "Fist of War III", "clear": true, "context": "Every 10 seconds the slam gets a double boost, about 60% more damage and 50% larger area; no cost.", "change": []}
+{"kind": "support", "name": "Font of Anger", "gives": ["ally_buff", "minion_buff"], "context": "You do not count as your own Ally, so only Minions and other allies get the Fire damage.", "change": [{"field": "when", "should_be": "build", "quote": "You do not count as your own Ally."}]}
+{"kind": "support", "name": "Freeze", "gives": ["freeze"], "context": "", "change": []}
+{"kind": "support", "name": "Frenzied Riposte", "needs": [{"state": "parried", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Frost Nexus", "needs": [{"state": "freeze", "by": "self"}], "gives": ["chilled_ground", "chill"], "context": "", "change": []}
+{"kind": "support", "name": "Frostfire", "needs": [{"state": "freeze", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Frozen Spite", "needs": [{"state": "freeze", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Galvanising Blades I", "gives": ["buff_attack", "ally_buff"], "context": "", "change": []}
+{"kind": "support", "name": "Galvanising Blades II", "gives": ["buff_attack", "ally_buff"], "context": "", "change": []}
+{"kind": "support", "name": "Gorge", "gives": ["flask_charges"], "context": "", "change": []}
+{"kind": "support", "name": "Gouge", "needs": [{"state": "bleed", "by": "self"}], "context": "", "change": []}
+{"kind": "support", "name": "Greatwolf's Bane", "gives": ["buff_attack"], "context": "", "change": []}
+{"kind": "support", "name": "Grounding Rod", "needs": [{"state": "electrocute", "by": "self"}], "gives": ["electrocute", "x:grounding_rod"], "context": "It pays off only if another skill with a Chaining Lightning beam hits the Electrocuted enemy.", "change": []}
+{"kind": "support", "name": "Haemocrystals", "needs": [{"state": "bleed", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Helbrym's Hide", "gives": ["rage", "buff_defence"], "clear": true, "context": "For 2 seconds it stores the damage you take, then gives Guard equal to 50% of it and Rage equal to 3% of it; if you are not hit, or change form early, you get nothing.", "change": [{"field": "when", "should_be": "moment", "quote": "While you have this Buff, damage you take is stored."}, {"field": "needs", "should_be": ["being_hit:must"], "quote": "While you have this Buff, damage you take is stored."}]}
+{"kind": "support", "name": "Her Declaration", "gives": ["intimidate"], "context": "Intimidated enemies take 10% more damage and deal 10% less.", "change": []}
+{"kind": "support", "name": "Holy Descent", "gives": ["consecrated_ground"], "context": "Standing on it restores 5% of your maximum Life per second and halves Curses on you.", "change": []}
+{"kind": "support", "name": "Hulking Minions", "clear": false, "context": "Gigantic gives 20% more Life, 20% more damage and 20% larger size; how much more Spirit it costs is still missing.", "change": [{"field": "play", "should_be": "adjust", "quote": "cost significantly more Spirit"}]}
+{"kind": "support", "name": "Ice Bite I", "needs": [{"state": "freeze", "by": "self"}], "gives": ["buff_all"], "context": "", "change": []}
+{"kind": "support", "name": "Ice Bite II", "needs": [{"state": "freeze", "by": "self"}], "gives": ["buff_all"], "context": "", "change": []}
+{"kind": "support", "name": "Ignite I", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Ignite II", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Ignite III", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Immolate", "needs": [{"state": "ignite", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Impact Shockwave", "needs": [{"state": "heavy_stun", "by": "self"}], "context": "", "change": []}
+{"kind": "support", "name": "Impale", "gives": ["impale"], "context": "A different Attack must hit the target to take out the Impale and deal its stored 30% extra Physical damage.", "change": []}
+{"kind": "support", "name": "Impaling Blade II", "gives": ["impale"], "context": "", "change": []}
+{"kind": "support", "name": "Impaling Blade III", "gives": ["impale"], "context": "", "change": []}
+{"kind": "support", "name": "Infernal Empowerment", "gives": ["buff_attack"], "context": "", "change": []}
+{"kind": "support", "name": "Inferno", "needs": [{"state": "ignite", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Innervate", "needs": [{"state": "shock", "by": "self"}, {"state": "electrocute", "by": "self"}], "gives": ["buff_all"], "context": "", "change": []}
+{"kind": "support", "name": "Innocence's Ambition", "needs": [{"state": "ignite", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Jagged Ground", "gives": ["jagged_ground", "slow"], "clear": true, "context": "Jagged Ground slows enemy movement by 40%; each patch uses up an Endurance Charge, and without a charge you get none.", "change": []}
+{"kind": "support", "name": "Kalisa's Crescendo", "gives": ["x:pacified"], "clear": true, "context": "Pacified enemies deal no damage, but only for the last 30% of the Curse, so let it run out instead of casting it again early.", "change": []}
+{"kind": "support", "name": "Khatal's Rejuvenation", "gives": ["buff_all"], "clear": true, "context": "Each Remnant picked up gives 5% increased Cooldown Recovery Rate for 10 seconds, up to 8 stacks (40%).", "change": [{"field": "when", "should_be": "average", "quote": "Khatal's Rejuvenation stacks up to 8 times and grants 5% increased Cooldown Recovery Rate per stack."}]}
+{"kind": "support", "name": "Kulemak's Dominion", "gives": ["buff_spell"], "context": "", "change": []}
+{"kind": "support", "name": "Kurgal's Leash", "gives": ["buff_all"], "clear": true, "context": "Unholy Might adds 30% of all your damage as extra Chaos damage for 15 seconds; you must use the Minion's Command to get it.", "change": []}
+{"kind": "support", "name": "Lasting Shock", "gives": ["shock"], "context": "", "change": []}
+{"kind": "support", "name": "Lightning Exposure", "needs": [{"state": "shock", "by": "self"}], "gives": ["exposure"], "context": "", "change": []}
+{"kind": "support", "name": "Lunar Bombardment", "gives": ["buff_attack"], "context": "", "change": []}
+{"kind": "support", "name": "Maim", "gives": ["maim"], "context": "", "change": []}
+{"kind": "support", "name": "Mark for Death I", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "support", "name": "Mark for Death II", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "support", "name": "Medved's Felling", "clear": true, "context": "You gain 20% of maximum Rage per melee hit and 5% increased Attack Speed per 5 Rage; at 30 Rage that is 30% speed for 6% of your maximum Life per use.", "change": [{"field": "when", "should_be": "average", "quote": "20% of maximum Rage on Melee hit"}]}
+{"kind": "support", "name": "Morrigan's Insight", "needs": [{"state": "freeze", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Mysticism I", "gives": ["buff_spell"], "clear": true, "context": "You deal 15% more Spell damage, but spells cost Energy Shield instead of Mana, so each cast with a cost takes you off the full Energy Shield it needs until you recharge.", "change": [{"field": "needs", "should_be": ["spirit:pays", "energy_shield:pays"], "quote": "Spells have Mana costs Converted to Energy Shield costs."}]}
+{"kind": "support", "name": "Mysticism II", "gives": ["buff_spell"], "clear": true, "context": "You deal about 20% more Spell damage, but spells cost Energy Shield instead of Mana, so each cast with a cost takes you off the full Energy Shield it needs until you recharge.", "change": [{"field": "needs", "should_be": ["spirit:pays", "energy_shield:pays"], "quote": "Spells have Mana costs Converted to Energy Shield costs."}]}
+{"kind": "support", "name": "Neural Overload", "needs": [{"state": "primed", "by": "any"}], "gives": ["electrocute"], "context": "Primed here means 40% to 70% Electrocution buildup, which only skills that say they Electrocute can build.", "change": []}
+{"kind": "support", "name": "Ngamahu's Fire", "clear": true, "context": "Spending an Endurance Charge gives the spell 30% more damage and 25% larger area; without a charge it casts normally.", "change": []}
+{"kind": "support", "name": "Olroth's Hubris", "gives": ["freeze"], "context": "Runic Ward is what saves you from a killing blow, and each use spends 20% of it.", "change": []}
+{"kind": "support", "name": "Open Wound", "needs": [{"state": "bleed", "by": "self"}], "gives": ["x:damage_taken"], "context": "", "change": []}
+{"kind": "support", "name": "Open Wound II", "needs": [{"state": "bleed", "by": "self"}], "gives": ["x:damage_taken"], "context": "", "change": []}
+{"kind": "support", "name": "Opening Move", "gives": ["daze"], "context": "Dazed enemies take 50% more Stun buildup for 8 seconds.", "change": []}
+{"kind": "support", "name": "Overamplification", "gives": ["shock"], "context": "A Shocked player takes 20% increased damage, or 30% with this gem's stronger Shocks.", "change": []}
+{"kind": "support", "name": "Overchannel", "gives": ["buff_all"], "context": "", "change": []}
+{"kind": "support", "name": "Overpowering Fury", "needs": [{"state": "heavy_stun", "by": "self"}], "gives": ["buff_all"], "context": "", "change": []}
+{"kind": "support", "name": "Perfection", "gives": ["buff_all"], "clear": true, "context": "Each perfect release gives 8% more damage for 10 seconds, up to 3 stacks (24%), for all your skills; one mistimed release removes all stacks.", "change": []}
+{"kind": "support", "name": "Pin", "gives": ["pin"], "context": "Pinned enemies cannot move or Evade for 3 seconds.", "change": []}
+{"kind": "support", "name": "Pinned", "gives": ["pin"], "context": "", "change": []}
+{"kind": "support", "name": "Poison Spores", "needs": [{"state": "poison", "by": "any"}], "context": "The pustule bursts after a delay even without Poison; Poison damage only makes it burst sooner and harder.", "change": [{"field": "play", "should_be": "free", "quote": "Detonates after a delay, dealing Attack damage."}, {"field": "when", "should_be": "average", "quote": "Detonates after a delay, dealing Attack damage."}]}
+{"kind": "support", "name": "Polar Sparks", "gives": ["buff_spell"], "context": "", "change": []}
+{"kind": "support", "name": "Potent Exposure", "gives": ["exposure"], "context": "", "change": []}
+{"kind": "support", "name": "Practical Magic", "needs": [{"state": "heavy_stun", "by": "self"}], "gives": ["buff_spell"], "context": "", "change": []}
+{"kind": "support", "name": "Practiced Combo", "gives": ["combo"], "context": "", "change": []}
+{"kind": "support", "name": "Prolonged Electrocution", "needs": [{"state": "electrocute", "by": "self"}], "gives": ["electrocute", "x:damage_taken"], "context": "Each Jolt makes the target take 5% more Lightning damage, up to 30% at 6 Jolts.", "change": []}
+{"kind": "support", "name": "Punch Through", "gives": ["x:easy_target"], "context": "", "change": []}
+{"kind": "support", "name": "Puppet Master I", "gives": ["minion_buff"], "clear": true, "context": "Each stack lasts 8 seconds and gives Minions 10% more Command damage, 3% Skill Speed and 2% Movement Speed, plus 10% faster Commands, up to 5 stacks; Minions must die and revive first.", "change": []}
+{"kind": "support", "name": "Puppet Master II", "gives": ["minion_buff"], "clear": true, "context": "Each stack lasts 8 seconds and gives Minions 10% more Command damage, 3% Skill Speed and 2% Movement Speed, plus 10% faster Commands, up to 5 stacks; Minions must die and revive first.", "change": []}
+{"kind": "support", "name": "Quench", "gives": ["chilled_ground", "chill"], "context": "", "change": []}
+{"kind": "support", "name": "Rakiata's Flow", "needs": [{"state": "x:empowered", "by": "other"}], "context": "It needs no enemy state: the skill itself must be Empowered, for example by a Warcry or an Ancestral Boost.", "change": []}
+{"kind": "support", "name": "Relentless Stun", "gives": ["stun_buildup", "heavy_stun"], "context": "", "change": []}
+{"kind": "support", "name": "Rip", "needs": [{"state": "bleed", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Sand and Death", "needs": [{"state": "blind", "by": "other"}], "gives": ["x:sand_stance"], "clear": true, "context": "Sand-Ingrained lets one skill with a Sand Stance bonus act as if you were in Sand Stance, then it is used up; another skill must Blind the enemy.", "change": []}
+{"kind": "support", "name": "Selfless Remnants", "gives": ["ally_buff", "minion_buff"], "context": "Your Minions count as Allies, but you do not, so you get nothing from the Remnant.", "change": []}
+{"kind": "support", "name": "Sevira's Malice", "needs": [{"state": "freeze", "by": "other"}], "context": "Corrupted Blood makes the target lose extra Life whenever anything damages it, up to double the Life lost, so your other skills benefit too.", "change": [{"field": "gives", "should_be": ["other"], "quote": "Corrupted Blood is a Debuff that causes additional Life Loss when taking damage."}]}
+{"kind": "support", "name": "Sharpened Blades", "needs": [{"state": "dismembered", "by": "self"}], "gives": ["buff_all"], "clear": true, "context": "Dismember only happens when a Hit that can Dismember, or a Wind Blade, kills the monster; each one gives 10% extra Physical damage for 8 seconds, up to 3 stacks.", "change": [{"field": "when", "should_be": "moment", "quote": "Some Hits will Dismember Monsters they kill."}]}
+{"kind": "support", "name": "Shattering Parry", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "support", "name": "Shock", "gives": ["shock"], "context": "", "change": []}
+{"kind": "support", "name": "Shock Conduction I", "needs": [{"state": "shock", "by": "self"}], "gives": ["shock"], "context": "", "change": []}
+{"kind": "support", "name": "Shocking Leap", "gives": ["shocked_ground", "shock"], "context": "", "change": []}
+{"kind": "support", "name": "Silas' Hunger", "clear": true, "context": "Every use deals 30% more Physical damage and leeches 30% of Physical damage as Life, but each hit puts Corrupted Blood worth 10% of your maximum Life on you, which makes you lose extra Life when damaged.", "change": [{"field": "gives", "should_be": ["life"], "quote": "Vampirically Boosted Skills deal 30% more Physical damage and Leech 30% of Physical damage as Life."}]}
+{"kind": "support", "name": "Sin's Lament", "needs": [{"state": "freeze", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Sitting Duck", "needs": [{"state": "pin", "by": "self"}], "gives": ["x:damage_taken"], "context": "", "change": []}
+{"kind": "support", "name": "Slow Potency", "gives": ["slow"], "context": "", "change": []}
+{"kind": "support", "name": "Solerai's Spite", "needs": [{"state": "ignite", "by": "other"}], "context": "", "change": []}
+{"kind": "support", "name": "Static Shocks", "needs": [{"state": "shock", "by": "self"}, {"state": "electrocute", "by": "self"}], "context": "", "change": []}
+{"kind": "support", "name": "Stormfire", "needs": [{"state": "shock", "by": "self"}], "gives": ["x:damage_taken"], "context": "The target must also be Ignited, by any skill, because the bonus is added to Ignite damage.", "change": []}
+{"kind": "support", "name": "Stun I", "gives": ["stun_buildup", "heavy_stun"], "context": "", "change": []}
+{"kind": "support", "name": "Stun II", "gives": ["stun_buildup", "heavy_stun"], "context": "", "change": []}
+{"kind": "support", "name": "Stunforged", "needs": [{"state": "heavy_stun", "by": "self"}], "gives": ["buff_attack"], "clear": true, "context": "Each Forged in Flame, up to 10, is spent by your next Slam to gain 25% of its damage as extra Fire damage, so you also need a Slam skill.", "change": []}
+{"kind": "support", "name": "Styrn's Ferocity", "gives": ["crushed", "armour_break"], "context": "Crushed lowers the target's Physical Damage Reduction by 15%.", "change": []}
+{"kind": "support", "name": "Styrn's Mountain", "gives": ["buff_attack"], "context": "", "change": []}
+{"kind": "support", "name": "Subjugation", "gives": ["exposure"], "context": "", "change": []}
+{"kind": "support", "name": "Surprise Attack", "gives": ["blind"], "context": "", "change": []}
+{"kind": "support", "name": "Tangmazu's Thurible", "clear": true, "context": "The Companion gets 20% more Life, 20% more damage and 20% larger size, plus 40% of your Evasion and Deflection Rating; the last part does nothing if you have neither.", "change": []}
+{"kind": "support", "name": "Tear", "needs": [{"state": "bleed", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Tectonic Ground", "gives": ["jagged_ground", "slow"], "clear": true, "context": "Jagged Ground slows enemy movement by 40% for 4 seconds; the slam must already cause Aftershocks.", "change": []}
+{"kind": "support", "name": "Thrill of the Kill I", "needs": [{"state": "shock", "by": "any"}, {"state": "electrocute", "by": "any"}], "gives": ["buff_all"], "context": "The enemy must also be low enough to Cull: 35% life for Normal, 20% Magic, 10% Rare, 5% Unique.", "change": []}
+{"kind": "support", "name": "Thrill of the Kill II", "needs": [{"state": "shock", "by": "any"}, {"state": "electrocute", "by": "any"}], "gives": ["buff_all"], "context": "The enemy must also be low enough to Cull: 35% life for Normal, 20% Magic, 10% Rare, 5% Unique.", "change": []}
+{"kind": "support", "name": "Tireless", "gives": ["buff_attack"], "context": "", "change": []}
+{"kind": "support", "name": "Tul's Stillness", "gives": ["freeze"], "context": "", "change": []}
+{"kind": "support", "name": "Uhtred's Rite", "clear": true, "context": "Overflowing Chalice gives your Life and Mana Flasks 2 charges per second and 30% increased recovery, for as long as the skill's cooldown; the damage and Mana bonuses need a Flask used in the last 8 seconds.", "change": [{"field": "gives", "should_be": ["other"], "quote": "Overflowing Chalice is a buff that causes Life and Mana Flasks to gain 2 charges per second and provide 30% increased recovery."}]}
+{"kind": "support", "name": "Unstable Ground", "gives": ["x:damage_taken"], "context": "", "change": []}
+{"kind": "support", "name": "Uruk's Smelting", "needs": [{"state": "fully_broken_armour", "by": "self"}], "gives": ["armour_break", "fully_broken_armour", "x:damage_taken"], "context": "", "change": []}
+{"kind": "support", "name": "Uul-Netol's Embrace", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "support", "name": "Vampirism", "clear": true, "context": "Every 6 seconds the strike deals 30% more Physical damage and leeches 30% of Physical damage as Life; no cost.", "change": [{"field": "gives", "should_be": ["life"], "quote": "Vampirically Boosted Skills deal 30% more Physical damage and Leech 30% of Physical damage as Life."}]}
+{"kind": "support", "name": "Vanguard I", "needs": [{"state": "heavy_stun", "by": "self"}, {"state": "x:light_stun", "by": "self"}], "context": "Guard absorbs damage from Hits before your Life or Energy Shield does.", "change": []}
+{"kind": "support", "name": "Vanguard II", "needs": [{"state": "heavy_stun", "by": "self"}, {"state": "x:light_stun", "by": "self"}], "context": "Guard absorbs damage from Hits before your Life or Energy Shield does.", "change": []}
+{"kind": "support", "name": "Volcanic Eruption", "needs": [{"state": "ignite", "by": "any"}], "context": "", "change": []}
+{"kind": "support", "name": "Vruun's Aftermath", "gives": ["buff_attack"], "context": "", "change": []}
+{"kind": "support", "name": "Wildfire", "needs": [{"state": "ignite", "by": "self"}], "gives": ["ignite"], "context": "", "change": []}
+{"kind": "support", "name": "Wind Blades", "gives": ["wind_blade"], "clear": true, "context": "Each Wind Blade stores 20% of the hit's Physical damage and deals it after 2 seconds, up to 10 at once, but every new blade restarts the 2 seconds.", "change": [{"field": "when", "should_be": "average", "quote": "Wind Blades on a target activate after a default 2 second delay, which is reset if any new Wind Blades are added."}]}
+{"kind": "support", "name": "Withering Touch", "gives": ["wither"], "context": "Each Withered stack makes the target take 5% increased damage over time, up to 10 stacks.", "change": []}
+{"kind": "support", "name": "Xoph's Pyre", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "skill", "name": "Ancestral Cry", "needs": [{"state": "ignite", "by": "other"}], "context": "Your other skills must Ignite enemies to build the 100 Glory before you can use it.", "change": []}
+{"kind": "skill", "name": "Arc", "gives": ["shock"], "context": "", "change": []}
+{"kind": "skill", "name": "Arcane Parry", "gives": ["parried", "mana"], "context": "", "change": []}
+{"kind": "skill", "name": "Arctic Armour", "gives": ["chill", "freeze"], "context": "", "change": []}
+{"kind": "skill", "name": "Arctic Howl", "needs": [{"state": "primed", "by": "other"}, {"state": "freeze", "by": "other"}], "gives": ["freeze", "buff_attack", "ally_buff", "minion_buff", "chilled_ground", "chill"], "context": "It builds no Freeze itself; Primed means 40% to 70% Freeze buildup, which another skill must supply.", "change": []}
+{"kind": "skill", "name": "Armour Breaker", "gives": ["armour_break", "knockback"], "context": "", "change": []}
+{"kind": "skill", "name": "Armour Piercing Rounds", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "skill", "name": "Artillery Ballista", "gives": ["pin", "maim"], "context": "", "change": []}
+{"kind": "skill", "name": "Ball Lightning", "gives": ["shock", "ignited_ground", "ignite", "x:ball_lightning"], "context": "The Ignited Ground only appears if you spend a Fire Infusion.", "change": []}
+{"kind": "skill", "name": "Blade Conduit", "gives": ["shocked_ground", "shock"], "context": "", "change": []}
+{"kind": "skill", "name": "Blade Vortex", "needs": [{"state": "impale", "by": "other"}], "context": "It cannot Impale, so another skill must put Impales on the target first.", "change": []}
+{"kind": "skill", "name": "Blade of Night", "gives": ["x:engulfed", "blind", "darkness"], "context": "Engulfed enemies are Blinded and explode when killed or Immobilised, dropping a Remnant worth 3 Darkness.", "change": []}
+{"kind": "skill", "name": "Blasphemy", "gives": ["curse"], "context": "", "change": []}
+{"kind": "skill", "name": "Blood Hunt", "needs": [{"state": "bleed", "by": "other"}, {"state": "x:blood_loss", "by": "other"}], "context": "Blood Loss builds up from any Physical damage over time, mostly Bleeding.", "change": []}
+{"kind": "skill", "name": "Bloodhound's Mark", "needs": [{"state": "bleed", "by": "other"}, {"state": "x:blood_loss", "by": "other"}], "gives": ["mark", "stun_buildup", "heavy_stun"], "context": "Blood Loss builds up from any Physical damage over time, mostly Bleeding, which another skill must cause.", "change": []}
+{"kind": "skill", "name": "Bloodied Blade", "needs": [{"state": "parried", "by": "other"}], "gives": ["bleed", "x:blood_stance"], "context": "", "change": []}
+{"kind": "skill", "name": "Bone Cage", "gives": ["pin"], "context": "", "change": []}
+{"kind": "skill", "name": "Bone Offering", "clear": false, "context": "Protects your Minions: 15% less damage from Hits and one big Hit absorbed each, until the 8 second spike dies; whether the skeleton you impale is lost is still missing.", "change": []}
+{"kind": "skill", "name": "Boneshatter", "needs": [{"state": "primed", "by": "other"}], "gives": ["heavy_stun", "charges"], "context": "It builds no Stun itself; Primed means 40% to 70% Heavy Stun buildup, which another skill must supply.", "change": []}
+{"kind": "skill", "name": "Bonestorm", "gives": ["impale"], "context": "", "change": []}
+{"kind": "skill", "name": "Cast on Elemental Ailment", "needs": [{"state": "freeze", "by": "other"}, {"state": "shock", "by": "other"}, {"state": "ignite", "by": "other"}], "context": "Spells it triggers do not give it Energy, so another skill must cause the ailments.", "change": []}
+{"kind": "skill", "name": "Charged Slash", "gives": ["shock", "x:buried_blade_charge"], "context": "", "change": []}
+{"kind": "skill", "name": "Cluster Trap", "gives": ["impale", "x:detonatable"], "context": "", "change": []}
+{"kind": "skill", "name": "Cobra Lash", "needs": [{"state": "poison", "by": "other"}], "gives": ["poison"], "context": "", "change": []}
+{"kind": "skill", "name": "Combat Frenzy", "needs": [{"state": "freeze", "by": "other"}, {"state": "electrocute", "by": "other"}, {"state": "pin", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Concussive Trap", "needs": [{"state": "freeze", "by": "other"}, {"state": "ignite", "by": "other"}], "gives": ["stun_buildup", "heavy_stun", "ignited_ground", "ignite"], "context": "The Ignited Ground only appears if the target was already Ignited.", "change": []}
+{"kind": "skill", "name": "Contagion", "gives": ["chaos_dot", "decay"], "context": "Decay does nothing alone, but damage over time skills that remove it deal more damage.", "change": []}
+{"kind": "skill", "name": "Cross Slash", "needs": [{"state": "mark", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Cull The Weak", "needs": [{"state": "low_life", "by": "any"}], "context": "Cull works at 35% life on Normal enemies, 20% Magic, 10% Rare and 5% Unique.", "change": []}
+{"kind": "skill", "name": "Cyclone", "gives": ["shock", "chill", "ignite"], "context": "It only spreads these if you spin over matching Elemental Ground.", "change": []}
+{"kind": "skill", "name": "Dark Effigy", "needs": [{"state": "chaos_dot", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Despair", "gives": ["curse"], "context": "", "change": []}
+{"kind": "skill", "name": "Devour", "needs": [{"state": "low_life", "by": "any"}, {"state": "corpse", "by": "any"}], "context": "Cull works at 35% life on Normal enemies, 20% Magic, 10% Rare and 5% Unique.", "change": []}
+{"kind": "skill", "name": "Disengage", "needs": [{"state": "parried", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Duplicity", "gives": ["x:engulfed", "blind", "darkness", "stealth", "shade"], "context": "", "change": []}
+{"kind": "skill", "name": "Earthquake", "gives": ["jagged_ground", "slow"], "context": "", "change": []}
+{"kind": "skill", "name": "Electrocuting Arrow", "gives": ["electrocute"], "context": "", "change": []}
+{"kind": "skill", "name": "Electrocution Trap", "needs": [{"state": "impale", "by": "other"}], "gives": ["electrocute"], "context": "", "change": []}
+{"kind": "skill", "name": "Elemental Invocation", "needs": [{"state": "freeze", "by": "other"}, {"state": "shock", "by": "other"}, {"state": "ignite", "by": "other"}], "context": "Spells it triggers do not give it Energy, so another skill must cause the ailments.", "change": []}
+{"kind": "skill", "name": "Elemental Sundering", "needs": [{"state": "freeze", "by": "other"}, {"state": "shock", "by": "other"}, {"state": "ignite", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Elemental Weakness", "gives": ["curse"], "context": "", "change": []}
+{"kind": "skill", "name": "Enfeeble", "gives": ["curse"], "context": "", "change": []}
+{"kind": "skill", "name": "Engage", "needs": [{"state": "parried", "by": "other"}], "gives": ["charges", "knockback", "stun_buildup", "heavy_stun"], "context": "", "change": []}
+{"kind": "skill", "name": "Entangle", "gives": ["slow"], "context": "", "change": []}
+{"kind": "skill", "name": "Escape Shot", "gives": ["chill", "freeze", "x:ice_fragment"], "context": "", "change": []}
+{"kind": "skill", "name": "Essence Drain", "gives": ["chaos_dot"], "context": "", "change": []}
+{"kind": "skill", "name": "Ethereal Knives", "gives": ["impale"], "context": "", "change": []}
+{"kind": "skill", "name": "Explosive Shot", "needs": [{"state": "x:grenade", "by": "other"}], "context": "", "change": [{"field": "needs", "should_be": ["grenade:bonus"], "quote": "The explosion will cause any Grenades in its area of effect to also explode."}]}
+{"kind": "skill", "name": "Explosive Spear", "gives": ["ignited_ground", "ignite", "x:detonatable"], "clear": true, "context": "It explodes 2.5 seconds after landing, or at once if you spend a Frenzy Charge; only the charged version creates Ignited Ground, and only 1 spear can be lodged.", "change": []}
+{"kind": "skill", "name": "Fangs of Frost", "needs": [{"state": "parried", "by": "other"}], "gives": ["chill", "freeze", "chilled_ground"], "context": "", "change": []}
+{"kind": "skill", "name": "Ferocious Roar", "gives": ["rage", "armour_break", "buff_attack"], "context": "", "change": []}
+{"kind": "skill", "name": "Fire Trap", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "skill", "name": "Firestorm", "clear": true, "context": "One storm at a time for 6 seconds; Infusions are optional, and Fire alone gives 100% more damage, twice the bolts and a larger area.", "change": []}
+{"kind": "skill", "name": "Flame Breath", "gives": ["ignite", "x:detonator"], "clear": true, "context": "You move 30% slower while breathing, it has a 6 second cooldown, and 6 Rage per second is only charged after the first 4 seconds.", "change": [{"field": "gives", "should_be": ["debuff", "detonator"], "quote": "It is a Detonator."}]}
+{"kind": "skill", "name": "Flame Wall", "gives": ["ignite", "buff_all"], "context": "Only Projectiles fired through the wall get the added damage.", "change": []}
+{"kind": "skill", "name": "Flash Grenade", "gives": ["blind", "stun_buildup", "heavy_stun"], "context": "", "change": []}
+{"kind": "skill", "name": "Fragmentation Rounds", "needs": [{"state": "freeze", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Freezing Mark", "needs": [{"state": "freeze", "by": "other"}], "gives": ["mark", "freeze", "buff_all"], "context": "The Mark deals no damage, so your other skills must build the Freeze; it finishes once the target is Primed at 40% to 70%.", "change": [{"field": "needs", "should_be": ["enemy_state:must"], "quote": "When the Marked target is Frozen, the Mark Activates, granting you a Buff"}]}
+{"kind": "skill", "name": "Freezing Salvo", "gives": ["chill", "freeze"], "context": "", "change": []}
+{"kind": "skill", "name": "Freezing Trap", "needs": [{"state": "impale", "by": "other"}], "gives": ["chill", "freeze", "x:ice_fragment"], "context": "", "change": []}
+{"kind": "skill", "name": "Frost Bomb", "gives": ["exposure", "infusion", "chill"], "context": "", "change": [{"field": "gives", "should_be": ["debuff", "infusion"], "quote": "dealing Cold damage to surrounding enemies and leaving behind a Cold Infusion."}]}
+{"kind": "skill", "name": "Frost Darts", "needs": [{"state": "chill", "by": "other"}, {"state": "freeze", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Frost Wall", "gives": ["ice_crystal", "chill", "freeze"], "context": "", "change": []}
+{"kind": "skill", "name": "Frostbolt", "gives": ["chill", "x:frostbolt"], "context": "", "change": []}
+{"kind": "skill", "name": "Furious Slam", "gives": ["jagged_ground", "slow", "stun_buildup", "heavy_stun"], "context": "Jagged Ground slows enemy movement by 40%, and only appears if you spend 10 Rage.", "change": []}
+{"kind": "skill", "name": "Fury of the Mountain", "clear": false, "context": "It gains 3 Rage per hit and leaves up to 12 Molten Fissures that other Slams can set off again; whether it also spends Rage is still missing.", "change": []}
+{"kind": "skill", "name": "Galvanic Rounds", "gives": ["shock", "x:lightning_beam", "x:buried_blade_charge"], "context": "", "change": []}
+{"kind": "skill", "name": "Gas Arrow", "gives": ["gas_cloud", "poison"], "context": "", "change": []}
+{"kind": "skill", "name": "Gas Grenade", "gives": ["gas_cloud", "poison"], "context": "", "change": []}
+{"kind": "skill", "name": "Gathering Storm", "gives": ["shocked_ground", "shock"], "context": "The Shocked Ground needs a Perfect Timing release.", "change": []}
+{"kind": "skill", "name": "Glacial Bolt", "clear": true, "context": "The bolt itself deals no damage; it leaves two Ice Crystal walls for 8 seconds that deal Cold damage only when something breaks them.", "change": []}
+{"kind": "skill", "name": "Glacial Cascade", "needs": [{"state": "freeze", "by": "any"}], "context": "", "change": []}
+{"kind": "skill", "name": "Glacial Lance", "gives": ["chill", "freeze"], "context": "", "change": []}
+{"kind": "skill", "name": "Gladiator's Prowess", "needs": [{"state": "parried", "by": "other"}, {"state": "primed", "by": "any"}], "gives": ["bleed", "heavy_stun", "x:blood_stance", "x:sand_stance"], "context": "", "change": []}
+{"kind": "skill", "name": "Grim Feast", "clear": true, "context": "Reserves 30 Spirit; Minions that die drop a Remnant with 35% of their Life for 8 seconds, and collecting enough lets you revive them at once.", "change": []}
+{"kind": "skill", "name": "Haemorrhage", "needs": [{"state": "bleed", "by": "any"}], "context": "Rupturing makes the remaining Bleeding damage land in 0.1 seconds; it adds no total damage and ends that Bleeding sooner.", "change": []}
+{"kind": "skill", "name": "Hailstorm Rounds", "gives": ["chill", "freeze"], "context": "", "change": []}
+{"kind": "skill", "name": "Hammer of the Gods", "needs": [{"state": "heavy_stun", "by": "other"}], "context": "Your other skills must Heavy Stun enemies to build the 20 Glory first.", "change": []}
+{"kind": "skill", "name": "Hand of Chayula", "gives": ["mark", "curse"], "context": "", "change": []}
+{"kind": "skill", "name": "Herald of Ash", "gives": ["ignite"], "context": "Overkill is the damage beyond what was needed to kill the enemy.", "change": []}
+{"kind": "skill", "name": "Herald of Blood", "needs": [{"state": "bleed", "by": "other"}, {"state": "x:blood_loss", "by": "other"}], "context": "Blood Loss builds up from any Physical damage over time, mostly Bleeding.", "change": []}
+{"kind": "skill", "name": "Herald of Ice", "needs": [{"state": "freeze", "by": "any"}], "context": "Shattering means killing a Frozen enemy.", "change": [{"field": "needs", "should_be": ["enemy_state:must", "kill:must", "spirit:must"], "quote": "Frozen enemies Shatter when killed"}]}
+{"kind": "skill", "name": "Herald of Plague", "needs": [{"state": "poison", "by": "any"}], "gives": ["poison", "hinder"], "context": "", "change": [{"field": "needs", "should_be": ["enemy_state:must", "kill:must", "spirit:must"], "quote": "killing a Poisoned enemy spreads its Poison to other nearby enemies"}]}
+{"kind": "skill", "name": "Herald of Thunder", "needs": [{"state": "shock", "by": "any"}], "context": "", "change": [{"field": "needs", "should_be": ["enemy_state:must", "kill:must", "spirit:must"], "quote": "killing Shocked enemies with a non-Herald Attack Hit"}]}
+{"kind": "skill", "name": "Hexblast", "needs": [{"state": "curse", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "High Velocity Rounds", "needs": [{"state": "fully_broken_armour", "by": "other"}], "gives": ["x:damage_taken"], "context": "Riven Armour adds 5% of this hit's Physical damage to each of your later Attack Hits on that enemy.", "change": []}
+{"kind": "skill", "name": "Ice Nova", "gives": ["chill", "freeze", "knockback", "chilled_ground"], "context": "", "change": []}
+{"kind": "skill", "name": "Ice Shot", "gives": ["chill", "freeze"], "context": "", "change": []}
+{"kind": "skill", "name": "Incendiary Shot", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "skill", "name": "Incinerate", "gives": ["ignite", "ignited_ground"], "context": "", "change": []}
+{"kind": "skill", "name": "Intimidate", "gives": ["intimidate", "buff_attack"], "context": "Intimidated enemies take 10% more damage and deal 10% less.", "change": []}
+{"kind": "skill", "name": "Iron Ward", "gives": [], "context": "", "change": [{"field": "gives", "should_be": [], "quote": "Using this Skill releases the stored damage as a nova of spikes."}]}
+{"kind": "skill", "name": "Jagged Edge", "needs": [{"state": "impale", "by": "other"}], "context": "One skill must Impale and a different Attack must hit to take the Impale out.", "change": []}
+{"kind": "skill", "name": "Killing Palm", "needs": [{"state": "low_life", "by": "any"}], "context": "Cull works at 35% life on Normal enemies, 20% Magic, 10% Rare and 5% Unique.", "change": []}
+{"kind": "skill", "name": "Leap Slam", "needs": [{"state": "fully_broken_armour", "by": "other"}], "gives": ["stun_buildup", "heavy_stun", "knockback"], "context": "", "change": []}
+{"kind": "skill", "name": "Lightning Conduit", "needs": [{"state": "shock", "by": "any"}], "context": "", "change": []}
+{"kind": "skill", "name": "Lightning Spear", "gives": ["shock"], "context": "", "change": []}
+{"kind": "skill", "name": "Lightning Warp", "needs": [{"state": "low_life", "by": "any"}], "gives": ["shocked_ground", "shock", "infusion"], "context": "The teleport needs an enemy low enough to Cull: 35% life for Normal, 20% Magic, 10% Rare, 5% Unique.", "change": []}
+{"kind": "skill", "name": "Lingering Illusion", "clear": true, "context": "Reserves 30 Spirit; each dodge roll leaves a copy for 3 seconds with 1% of your Life, and an enemy must destroy it to drop the Power Charge you then pick up.", "change": []}
+{"kind": "skill", "name": "Lunar Assault", "gives": ["chill", "freeze"], "context": "", "change": []}
+{"kind": "skill", "name": "Magnetic Salvo", "clear": false, "context": "Missiles explode for more damage near your own lingering Lightning bolts or arrows and destroy them; what they do with none nearby is still missing.", "change": []}
+{"kind": "skill", "name": "Mana Remnants", "needs": [{"state": "elemental_ailment", "by": "other"}], "context": "Elemental Ailments are Ignite, Chill, Freeze, Shock and Electrocute.", "change": []}
+{"kind": "skill", "name": "Molten Blast", "gives": ["ignite", "armour_break"], "context": "", "change": []}
+{"kind": "skill", "name": "Null Trap", "gives": ["x:engulfed", "blind", "darkness"], "context": "Engulfed enemies are Blinded and explode when killed or Immobilised, dropping a Remnant worth 3 Darkness.", "change": []}
+{"kind": "skill", "name": "Oil Barrage", "gives": ["oil", "slow", "exposure"], "context": "Oil burns if an Ignited enemy, Ignited Ground or a Detonator touches it, which Ignites enemies but stops the slow; spending Power Charges leaves no Oil Ground.", "change": [{"field": "gives", "should_be": ["debuff", "detonatable"], "quote": "Ignited enemies, Ignited Ground, or Detonator Skills that touch the Oil cause it to catch fire"}]}
+{"kind": "skill", "name": "Oil Grenade", "gives": ["oil", "slow", "exposure"], "context": "", "change": []}
+{"kind": "skill", "name": "Overwhelming Presence", "gives": ["x:lower_thresholds"], "context": "", "change": []}
+{"kind": "skill", "name": "Perforate", "gives": ["bleed"], "context": "", "change": []}
+{"kind": "skill", "name": "Permafrost Bolts", "gives": ["freeze", "chill"], "context": "", "change": []}
+{"kind": "skill", "name": "Pestilent Volley", "needs": [{"state": "poison", "by": "other"}], "gives": ["gas_cloud", "poison"], "context": "", "change": []}
+{"kind": "skill", "name": "Plague Bearer", "needs": [{"state": "poison", "by": "any"}], "gives": ["poison"], "context": "", "change": []}
+{"kind": "skill", "name": "Plasma Blast", "gives": [], "context": "", "change": [{"field": "gives", "should_be": [], "quote": "require a lengthy charging period to fire but deal devastating damage, Pierce through enemies, and explode upon hitting terrain"}]}
+{"kind": "skill", "name": "Poison Trap", "gives": ["gas_cloud", "poison"], "context": "", "change": []}
+{"kind": "skill", "name": "Poisonburst Arrow", "gives": ["poison"], "context": "", "change": []}
+{"kind": "skill", "name": "Pounce", "gives": ["mark"], "context": "Predator's Mark makes the target take more damage the more of its enemies stand near it, and summons a Wolf when it dies.", "change": []}
+{"kind": "skill", "name": "Primal Strikes", "needs": [{"state": "shock", "by": "any"}], "gives": ["exposure", "shock"], "context": "", "change": []}
+{"kind": "skill", "name": "Profane Ritual", "gives": ["charges", "decay", "chaos_dot"], "context": "Decay does nothing alone, but damage over time skills that remove it deal more damage.", "change": []}
+{"kind": "skill", "name": "Rain of Arrows", "clear": true, "context": "One rain of 30 arrows at a time; a Frenzy Charge is optional and gives 150% more arrows.", "change": []}
+{"kind": "skill", "name": "Rain of Steel", "needs": [{"state": "heavy_stun", "by": "other"}], "context": "Your other skills must Heavy Stun enemies to build the 40 Glory first.", "change": []}
+{"kind": "skill", "name": "Rake", "gives": ["bleed"], "context": "", "change": []}
+{"kind": "skill", "name": "Rapid Assault", "gives": ["bleed", "maim", "x:detonatable"], "context": "", "change": []}
+{"kind": "skill", "name": "Ravenous Swarm", "gives": ["poison", "armour_break"], "context": "", "change": []}
+{"kind": "skill", "name": "Rending Dash", "needs": [{"state": "wind_blade", "by": "other"}, {"state": "bleed", "by": "other"}, {"state": "x:blood_loss", "by": "other"}, {"state": "low_life", "by": "any"}], "context": "Cull works at 35% life on Normal enemies, 20% Magic, 10% Rare and 5% Unique.", "change": []}
+{"kind": "skill", "name": "Resonating Shield", "gives": ["armour_break"], "context": "", "change": []}
+{"kind": "skill", "name": "Rolling Magma", "gives": ["ignite"], "context": "", "change": []}
+{"kind": "skill", "name": "Rolling Slam", "gives": ["stun_buildup", "heavy_stun", "knockback"], "context": "", "change": []}
+{"kind": "skill", "name": "Sand Scour", "needs": [{"state": "primed", "by": "any"}], "gives": ["blind", "heavy_stun", "x:sand_stance"], "context": "", "change": []}
+{"kind": "skill", "name": "Scavenged Plating", "needs": [{"state": "fully_broken_armour", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Seismic Cry", "needs": [{"state": "primed", "by": "any"}, {"state": "heavy_stun", "by": "any"}], "gives": ["heavy_stun", "knockback", "buff_attack"], "context": "", "change": []}
+{"kind": "skill", "name": "Shadow Extraction", "needs": [{"state": "x:engulfed", "by": "other"}], "context": "Another skill must Engulf the enemy in Darkness first; those are skills that Trigger Grasp of Darkness.", "change": []}
+{"kind": "skill", "name": "Shard Scavenger", "needs": [{"state": "freeze", "by": "other"}, {"state": "shock", "by": "other"}, {"state": "ignite", "by": "other"}, {"state": "fully_broken_armour", "by": "other"}], "context": "The state must be Consumed, so you need a skill that uses it up, not only one that causes it.", "change": []}
+{"kind": "skill", "name": "Shock and Awe", "needs": [{"state": "shock", "by": "other"}], "context": "Your other skills must Shock enemies to build the 50 Glory first.", "change": []}
+{"kind": "skill", "name": "Shockburst Shards", "needs": [{"state": "shock", "by": "any"}, {"state": "electrocute", "by": "any"}], "context": "", "change": []}
+{"kind": "skill", "name": "Shockchain Arrow", "needs": [{"state": "shock", "by": "other"}, {"state": "electrocute", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Shroud", "gives": ["stealth", "shade", "blind", "stun_buildup"], "context": "Dealing or taking a Hit, or using a skill, breaks Stealth.", "change": []}
+{"kind": "skill", "name": "Siege Cascade", "needs": [], "context": "", "change": [{"field": "needs", "should_be": [], "quote": "dropping a bolt near every enemy in the target area"}]}
+{"kind": "skill", "name": "Siphon Elements", "needs": [{"state": "freeze", "by": "other"}, {"state": "shock", "by": "other"}, {"state": "ignite", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Siphoning Strike", "needs": [{"state": "shock", "by": "other"}], "gives": ["charges", "knockback", "stun_buildup", "heavy_stun"], "context": "", "change": []}
+{"kind": "skill", "name": "Skeletal Brute", "needs": [{"state": "primed", "by": "any"}, {"state": "freeze", "by": "other"}], "gives": ["heavy_stun", "intimidate"], "context": "The Freeze is used up by the Command Warcry to deal area damage.", "change": []}
+{"kind": "skill", "name": "Skeletal Sniper", "clear": true, "context": "The Command arrow leaves a gas cloud that inflicts Necrotic Poison and explodes when any Detonator Skill hits it; 4 second cooldown.", "change": [{"field": "gives", "should_be": ["minion", "gas_cloud", "debuff"], "quote": "creating a cloud of flammable gas that inflicts Necrotic Poison on enemies within it"}, {"field": "needs", "should_be": ["spirit:must", "detonator:bonus"], "quote": "The cloud will explode if hit by a Detonator Skill"}]}
+{"kind": "skill", "name": "Skewer", "needs": [{"state": "heavy_stun", "by": "any"}], "gives": ["x:damage_taken"], "context": "While the enemy's Life is inside the Weakness segment, it takes 20% more damage from you.", "change": []}
+{"kind": "skill", "name": "Slicing Winds", "gives": ["wind_blade", "buff_attack"], "context": "Wind Blades deal 20% of the hit's Physical damage after 2 seconds, and each new blade restarts the delay.", "change": []}
+{"kind": "skill", "name": "Snap", "needs": [{"state": "freeze", "by": "any"}, {"state": "shock", "by": "any"}, {"state": "ignite", "by": "any"}], "context": "", "change": []}
+{"kind": "skill", "name": "Snipe", "needs": [{"state": "freeze", "by": "other"}], "context": "", "change": []}
+{"kind": "skill", "name": "Sniper's Mark", "gives": ["mark", "charges"], "context": "", "change": []}
+{"kind": "skill", "name": "Soul Extraction", "needs": [{"state": "decay", "by": "other"}], "clear": true, "context": "It deals about ten times more damage while the target has Decay, but uses 25.9 Decay per second, so another skill must keep applying it.", "change": []}
+{"kind": "skill", "name": "Spear of Solaris", "needs": [{"state": "freeze", "by": "other"}, {"state": "shock", "by": "other"}, {"state": "ignite", "by": "other"}], "gives": ["ignited_ground", "ignite"], "context": "Your other skills must cause the ailments to build the 20 Glory first.", "change": []}
+{"kind": "skill", "name": "Spearfield", "gives": ["maim"], "context": "", "change": []}
+{"kind": "skill", "name": "Staggering Palm", "needs": [{"state": "primed", "by": "any"}], "gives": ["heavy_stun", "buff_attack"], "context": "Primed means 40% to 70% Heavy Stun buildup, higher for stronger enemies.", "change": []}
+{"kind": "skill", "name": "Storm Lance", "gives": ["shock", "shocked_ground", "x:detonatable"], "context": "The Shocked Ground needs a Frenzy Charge.", "change": []}
+{"kind": "skill", "name": "Storm Wave", "gives": ["shock"], "context": "", "change": []}
+{"kind": "skill", "name": "Stormcaller Arrow", "gives": ["shock"], "context": "", "change": []}
+{"kind": "skill", "name": "Sunder", "needs": [{"state": "fully_broken_armour", "by": "other"}], "gives": ["x:damage_taken"], "context": "", "change": []}
+{"kind": "skill", "name": "Tame Beast", "gives": ["hinder"], "clear": false, "context": "You must kill a Rare Beast within the 8 second wisps to capture it, and by default you can have one Companion; the Beast's Spirit cost and what it does afterwards are still missing.", "change": []}
+{"kind": "skill", "name": "Tempest Flurry", "gives": ["shock"], "context": "", "change": []}
+{"kind": "skill", "name": "Temporal Chains", "gives": ["curse", "slow"], "context": "", "change": []}
+{"kind": "skill", "name": "Thrashing Vines", "clear": true, "context": "One vine area at a time for 8 seconds; a different skill must make the vines Overgrown for 50% more damage and size.", "change": []}
+{"kind": "skill", "name": "Thunderous Leap", "gives": ["shock"], "context": "", "change": []}
+{"kind": "skill", "name": "Thunderstorm", "gives": ["drenched", "x:overgrown"], "context": "Hits on Drenched enemies have 50% more chance to Shock and 25% more Freeze buildup.", "change": []}
+{"kind": "skill", "name": "Tornado", "gives": ["shock", "chill", "ignite", "x:blood_loss"], "clear": true, "context": "One Tornado for 8 seconds; it only applies Shock, Chill or Ignite, with extra damage, if it overlaps Shocked, Chilled or Ignited Ground from something else.", "change": []}
+{"kind": "skill", "name": "Tornado Shot", "gives": ["hinder", "buff_attack", "x:blood_loss"], "context": "", "change": []}
+{"kind": "skill", "name": "Toxic Domain", "gives": ["buff_attack", "buff_defence", "x:overgrown"], "context": "Your Projectile Attacks attach a pustule that bursts after a delay, sooner and harder if the enemy is Poisoned.", "change": []}
+{"kind": "skill", "name": "Trail of Caltrops", "gives": ["maim"], "context": "", "change": []}
+{"kind": "skill", "name": "Twister", "gives": ["blind"], "context": "", "change": []}
+{"kind": "skill", "name": "Vaulting Impact", "needs": [{"state": "daze", "by": "other"}], "gives": ["x:damage_taken"], "context": "Broken Stance adds 20% of this hit's Physical damage to your later Hits on that enemy, but it cannot be Dazed again meanwhile.", "change": []}
+{"kind": "skill", "name": "Vine Arrow", "gives": ["slow", "chaos_dot"], "context": "", "change": []}
+{"kind": "skill", "name": "Viper Strike", "gives": ["poison", "buff_attack"], "context": "", "change": []}
+{"kind": "skill", "name": "Viper's Bite", "needs": [{"state": "poison", "by": "other"}], "gives": ["poison"], "context": "Necrotic Poison ignores the limit on how many Poisons a target can have, but it can never be Spread.", "change": []}
+{"kind": "skill", "name": "Voltaic Grenade", "gives": ["electrocute"], "context": "", "change": []}
+{"kind": "skill", "name": "Voltaic Mark", "needs": [{"state": "electrocute", "by": "other"}], "gives": ["mark", "electrocute", "buff_all"], "context": "Only skills that say they build Electrocution can do it; ordinary Lightning Hits do not.", "change": [{"field": "needs", "should_be": ["enemy_state:must"], "quote": "When the Marked target is Electrocuted, the Mark Activates, granting a Buff which gives extra Lightning damage"}]}
+{"kind": "skill", "name": "Vulnerability", "gives": ["curse"], "context": "", "change": []}
+{"kind": "skill", "name": "Wave of Frost", "needs": [{"state": "primed", "by": "any"}], "gives": ["chill", "freeze"], "context": "", "change": []}
+{"kind": "skill", "name": "Whirling Blades", "gives": ["impale"], "context": "", "change": []}
+{"kind": "skill", "name": "Whirling Slash", "gives": ["slow", "blind", "knockback", "x:whirlwind"], "context": "", "change": []}
+{"kind": "skill", "name": "Whirlwind Lance", "gives": ["slow", "blind", "knockback", "x:whirlwind"], "context": "", "change": []}
+{"kind": "skill", "name": "Whispers of the Damned", "gives": ["x:fate_link", "buff_attack"], "context": "The link does nothing until you deal Chaos damage to one of the linked enemies.", "change": []}
+{"kind": "skill", "name": "Wind Blast", "gives": ["daze", "knockback", "stun_buildup", "heavy_stun"], "context": "Dazed enemies take 50% more Stun buildup for 8 seconds.", "change": []}
+{"kind": "skill", "name": "Wing Blast", "needs": [{"state": "primed", "by": "other"}], "gives": ["heavy_stun", "knockback", "charges"], "context": "It builds no Stun itself; Primed means 40% to 70% Heavy Stun buildup, which another skill must supply.", "change": []}
+{"kind": "skill", "name": "Withering Presence", "gives": ["wither"], "context": "Each Withered stack makes the target take 5% increased damage over time, up to 10 stacks.", "change": []}

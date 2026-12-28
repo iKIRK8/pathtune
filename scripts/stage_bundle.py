@@ -64,7 +64,8 @@ def main() -> int:
     # 1. Stage engine/
     eng_src = ROOT / "engine"
     eng_dst = OUT / "engine"
-    copy_file(eng_src / "pathtune_worker.lua", eng_dst / "pathtune_worker.lua")
+    for name in ("pathtune_worker.lua", "support_planner.lua", "gem_classes.json", "gem_links.json"):
+        copy_file(eng_src / name, eng_dst / name)
 
     for sub in ("bin", "lib"):
         sdir = eng_src / sub
