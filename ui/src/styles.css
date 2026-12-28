@@ -3408,3 +3408,10 @@ body:has(#try-bar) .toast {
 .passive-order ol { margin: 0; padding-left: 24px; columns: 260px; font-size: 12.5px; }
 .heatmap-row-wrap .heatmap-row { flex: 1; min-width: 0; }
 .btn-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.dmg-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 4px 28px; }
+.dmg-row { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(60px, 1fr) minmax(52px, auto); align-items: center; gap: 10px; padding: 3px 0; font-size: 12.5px; }
+.dmg-row > :last-child { text-align: right; }
+.dmg-row .plan-bar { width: 100%; }
+#calcs-tables { margin-top: 12px; }
+#calcs-tables > summary { display: inline-block; margin-bottom: 12px; list-style: none; }
+@media (max-width: 480px) { .dmg-groups { grid-template-columns: 1fr; } }

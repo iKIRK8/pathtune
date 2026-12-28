@@ -250,6 +250,7 @@ return function(Upgrade, h)
 	local function effectOf(gm) return gm.grantedEffect or (gm.gemData and gm.gemData.grantedEffect) end
 	local function isSupport(gm) local ge = effectOf(gm) return ge ~= nil and ge.support == true end
 	local function nameOf(gm) return stripColorCodes(gm.nameSpec or (gm.gemData and gm.gemData.name) or "Gem") end
+	local function isStart(n) return n.type == "ClassStart" or n.type == "AscendClassStart" end
 	local function isLineage(gd) return (gd and gd.tags and gd.tags.lineage) == true end
 
 	local function facts(out, act)
@@ -1589,8 +1590,139 @@ return function(Upgrade, h)
 		return res
 	end
 
+	-- ---------- where the damage comes from ----------
+	-- Each thing the main skill's damage may lean on is taken away on its own and the build is calculated again.
+	-- `items` are items of another build: each one is put on this build, to see what it would do here.
+	local function sources(params)
+		local gi = build.mainSocketGroup
+		local tab, spec, input = build.skillsTab, build.spec, build.configTab.input
+		local grp = tab.socketGroupList[gi]
+		local out, act = calculate(gi)
+		if not act or not grp then return { rows = {}, items = {} } end
+		local base = h.dpsOf(out)
+		local f = facts(out, act)
+		local function part(key) return num(out[key] or (out.MainHand or {})[key]) end
+		local res = { skill = stripColorCodes(act.activeEffect.grantedEffect.name or "Skill"), dps = base, speed = f.speed,
+			hit = part("AverageDamage"), crit = part("CritChance"), manaCost = f.manaS, manaBack = f.manaReg + f.manaLeech, lifeCost = f.lifeS, lifeBack = f.lifeReg + f.lifeLeech,
+			holdSeconds = f.hold < NONSTOP and f.hold or nil, rows = {}, gems = {}, items = {}, types = {} }
+		for _, t in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
+			local v = part(t .. "HitAverage")
+			if v > 0 then res.types[#res.types + 1] = { type = t, value = v } end
+		end
+		-- What the player should know about every support, before any number
+		for i, g in ipairs(tab.socketGroupList) do
+			if g.enabled ~= false and not g.source then
+				for _, c in ipairs(currentGems(g)) do
+					if not c.off then
+						local t = Upgrade.tradeoffs(c.id, i == gi and act or nil) or {}
+						res.gems[#res.gems + 1] = { gemId = c.id, name = c.name, main = i == gi, lineage = c.lineage, play = t.play or "", cost = t.cost or "", needsTest = t.needsTest == true }
+					end
+				end
+			end
+		end
+		if base <= 0 then return res end
+		local function add(kind, key, name, without, extra)
+			if not without then return end
+			local row = extra or {}
+			row.kind, row.key, row.name = kind, tostring(key), stripColorCodes(tostring(name))
+			row.pct = (1 - h.dpsOf(without) / base) * 100
+			if math.abs(row.pct) >= 0.1 then res.rows[#res.rows + 1] = row end
+		end
+		-- Supports of the main skill
+		local gems = grp.gemList
+		for i, gm in ipairs(gems) do
+			if isSupport(gm) and gm.enabled ~= false and effectOf(gm) then
+				grp.gemList = {}
+				for j, o in ipairs(gems) do if j ~= i then table.insert(grp.gemList, o) end end
+				tab:ProcessSocketGroup(grp)
+				add("support", gm.gemId or (gm.gemData or {}).id, nameOf(gm), (calculate(gi)), { gemId = gm.gemId or (gm.gemData or {}).id })
+			end
+		end
+		grp.gemList = gems
+		tab:ProcessSocketGroup(grp)
+		-- Other skills: buffs, curses and marks
+		for i, g in ipairs(tab.socketGroupList) do
+			if i ~= gi and g.enabled ~= false and not g.source then
+				local main
+				for _, gm in ipairs(g.gemList) do if not main and gm.enabled ~= false and not isSupport(gm) and effectOf(gm) then main = nameOf(gm) end end
+				if main then
+					g.enabled = false
+					local ok, without = pcall(calculate, gi)
+					g.enabled = true
+					add("skill", main, main, ok and without or nil)
+				end
+			end
+		end
+		-- Settings that are on in Smart Config
+		for _, v in ipairs(h.configOptions) do
+			local now = v.var and input[v.var]
+			local on = (v.type == "check" and now == true) or (type(now) == "number" and now > 0 and tostring(v.type):find("^count") and v.var:find("^multiplier") and not v.defaultPlaceholderState)
+			if on or (v.var == "customMods" and type(now) == "string" and now:find("%S")) then
+				if v.type == "check" then input[v.var] = false elseif type(now) == "number" then input[v.var] = 0 else input[v.var] = "" end
+				local ok, without = pcall(function() build.configTab:BuildModList(); return (calculate(gi)) end)
+				input[v.var] = now
+				build.configTab:BuildModList()
+				local label = v.var == "customMods" and "Modifiers you typed in yourself" or stripColorCodes(v.label or v.var):gsub("[%?:]%s*$", "")
+				add("setting", v.var, type(now) == "number" and label .. ": " .. now or label, ok and without or nil)
+			end
+		end
+		-- Items, jewels and passives go through PoB's quick calculator, which starts from the build as it is now
+		local calcFunc = build.calcsTab:GetMiscCalculator()
+		local function try(change)
+			local ok, o = pcall(calcFunc, change)
+			return ok and o or nil
+		end
+		for _, eq in ipairs(Upgrade.equipped()) do
+			if eq.item then add("item", eq.slot, eq.item.name or eq.slot, try({ repSlotName = eq.slot, repItem = nil }), { slot = eq.slot, unique = eq.item.rarity == "UNIQUE" or eq.item.rarity == "RELIC" }) end
+		end
+		for name, ctrl in pairs(build.itemsTab.slots) do
+			local item = ctrl.nodeId and spec.allocNodes[ctrl.nodeId] and num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId]
+			if item then add("jewel", item.name or name, item.name or name, try({ repSlotName = name, repItem = nil })) end
+		end
+		local small, count = {}, 0
+		for id, n in pairs(spec.allocNodes) do
+			if type(id) == "number" and not isStart(n) then
+				if n.type == "Notable" or n.type == "Keystone" then
+					add("passive", id, n.dn or n.name, try({ removeNodes = { [n] = true } }), { nodeId = id })
+				elseif n.type == "Normal" then
+					small[n], count = true, count + 1
+				end
+			end
+		end
+		if count > 0 then add("small", "small", count .. " small passives together", try({ removeNodes = small })) end
+		for _, it in ipairs(params.items or {}) do
+			local slot = tostring(it.slotName)
+			local ok, item = pcall(function() return new("Item"):Item(tostring(it.raw)) end)
+			-- Beside a two-handed weapon there is no room for a second item
+			if ok and item and item.base and build.itemsTab.slots[slot] and not (slot:find("^Weapon 2") and h.checkOffhandOccupiedBy2H(slot)) then
+				local o = try({ repSlotName = slot, repItem = item })
+				if o then
+					local short, need = {}, num((item.requirements or {}).level)
+					if need > num(build.characterLevel) then short[1] = "level " .. need end
+					for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+						local after = num(o[e .. "Resist"])
+						if after < num(out[e .. "Resist"]) and after < num(o[e .. "ResistMax"]) then short[#short + 1] = e .. " Resistance" end
+					end
+					for _, a in ipairs({ { "Str", "Strength" }, { "Dex", "Dexterity" }, { "Int", "Intelligence" } }) do
+						local gap = num(o["Req" .. a[1]]) - num(o[a[1]])
+						if gap > 0 and gap > num(out["Req" .. a[1]]) - num(out[a[1]]) then short[#short + 1] = a[2] end
+					end
+					if num(o.SpiritUnreserved) < 0 and num(o.SpiritUnreserved) < num(out.SpiritUnreserved) then short[#short + 1] = "Spirit" end
+					res.items[#res.items + 1] = { slotName = slot, dps = (h.dpsOf(o) / base - 1) * 100, ehp = num(out.TotalEHP) > 0 and (num(o.TotalEHP) / num(out.TotalEHP) - 1) * 100 or 0,
+						short = table.concat(short, ", ") }
+				end
+			end
+		end
+		table.sort(res.rows, function(a, b)
+			if math.abs(a.pct - b.pct) > 0.001 then return a.pct > b.pct end
+			return a.kind .. a.key < b.kind .. b.key
+		end)
+		return res
+	end
+
 	function Upgrade.supportPlan(params)
 		if params.mode == "check" then return safely(check) end
+		if params.mode == "sources" then return safely(function() return sources(params) end) end
 		if params.mode == "average" then return safely(function() return average(params) end) end
 		if params.mode == "switch" then return safely(function() return compareSwitch(params) end) end
 		if params.mode == "speed" then return safely(function() return compareSpeed(params) end) end

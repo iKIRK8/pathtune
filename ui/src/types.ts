@@ -1103,6 +1103,36 @@ export interface StatBreakdown {
   };
 }
 
+export interface DamageSource {
+  kind: "support" | "item" | "jewel" | "passive" | "small" | "skill" | "setting";
+  key: string;
+  name: string;
+  /** Damage lost without it, in percent. Below 0 when the build deals more without it. */
+  pct: number;
+  gemId?: string;
+  nodeId?: number;
+  slot?: string;
+}
+
+/** What the main skill's damage leans on: each thing taken away on its own. */
+export interface DamageSources {
+  skill?: string;
+  dps: number;
+  speed: number;
+  hit: number;
+  crit: number;
+  manaCost: number;
+  manaBack: number;
+  lifeCost: number;
+  lifeBack: number;
+  holdSeconds?: number;
+  rows: DamageSource[];
+  types: Array<{ type: string; value: number }>;
+  gems: Array<{ gemId: string; name: string; main: boolean; lineage: boolean; play: string; cost: string; needsTest: boolean }>;
+  /** Items of the other build, tried on this one, and what this build is short of then */
+  items: Array<{ slotName: string; dps: number; ehp: number; short: string }>;
+}
+
 export interface CompareReport {
   mode?: "normalized" | "as_saved";
   skillsComparable?: boolean;

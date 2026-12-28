@@ -334,6 +334,25 @@ impl CompareManager {
         Ok(build_compare_report_with_mode(&mine, &ref_snap, chosen_mode, true, None))
     }
 
+    /// Why one build is ahead: what each build's damage leans on, and what their items would do on yours.
+    /// Works on the builds as the last comparison left them.
+    pub fn sources(&self, main_engine: &EngineSupervisor) -> Result<Value, EngineError> {
+        let guard = self.ref_engine.lock().unwrap();
+        let ref_eng = guard.as_ref().ok_or_else(|| EngineError::Lua("Load a reference build first to compare.".into()))?;
+        let items: Vec<Value> = {
+            let snap = self.last_ref_snapshot.lock().unwrap();
+            let snap = snap.as_ref().ok_or_else(|| EngineError::Lua("Load a reference build first to compare.".into()))?;
+            let gear = snap["gear"].as_array().cloned().unwrap_or_default();
+            gear.iter().filter(|g| g["raw"].as_str().is_some_and(|r| !r.is_empty())).map(|g| json!({ "slotName": g["slotName"], "raw": g["raw"] })).collect()
+        };
+        let (mine, theirs) = std::thread::scope(|s| {
+            let theirs = s.spawn(|| ref_eng.support_plan(json!({ "mode": "sources" })));
+            (main_engine.support_plan(json!({ "mode": "sources", "items": items })), theirs.join())
+        });
+        let theirs = theirs.map_err(|_| EngineError::Lua("The reference build could not be measured.".into()))?;
+        Ok(json!({ "mine": mine?, "reference": theirs? }))
+    }
+
     pub fn clear(&self) {
         *self.last_ref_snapshot.lock().unwrap() = None;
         *self.last_ref_source.lock().unwrap() = None;

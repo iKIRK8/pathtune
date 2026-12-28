@@ -2048,6 +2048,38 @@ Requires: Level 99, 280 (unmet) Str
     }
 
     #[test]
+    fn test_f13_damage_sources_and_why_one_build_is_ahead() {
+        let main = EngineSupervisor::discover(repo_root()).unwrap();
+        let before = main.load_golden("titan_warrior").unwrap();
+        let r = main.support_plan(json!({ "mode": "sources" })).unwrap();
+        assert!((r["dps"].as_f64().unwrap() - main_dps(&before)).abs() < 1.0, "{}", r["dps"]);
+        let rows = r["rows"].as_array().unwrap().clone();
+        eprintln!("{r}");
+        assert!(rows.iter().any(|x| x["kind"] == "item") && rows.iter().any(|x| x["kind"] == "support") && rows.iter().any(|x| x["kind"] == "passive"));
+        let now = main.get_snapshot().unwrap();
+        assert_eq!(before["vitals"], now["vitals"], "the build is put back");
+        assert_eq!(before["config"], now["config"]);
+        // Taking the best notable really costs what the list says
+        let p = rows.iter().find(|x| x["kind"] == "support" && x["pct"].as_f64().unwrap() > 1.0).unwrap();
+        let gi = before["skills"]["mainSocketGroup"].as_u64().unwrap();
+        let gems = before["skills"]["groups"][gi as usize - 1]["gems"].as_array().unwrap();
+        let at = gems.iter().position(|g| g["name"] == p["name"]).unwrap() + 1;
+        let without = main_dps(&main.skill_action(json!({ "op": "remove_gem", "groupIndex": gi, "gemIndex": at })).unwrap());
+        let said = r["dps"].as_f64().unwrap() * (1.0 - p["pct"].as_f64().unwrap() / 100.0);
+        assert!((without - said).abs() <= said * 0.001, "{}: said {said}, got {without}", p["name"]);
+
+        main.load_golden("titan_warrior").unwrap();
+        let cmp = crate::compare::CompareManager::new(repo_root());
+        assert!(cmp.sources(&main).is_err(), "nothing to compare yet");
+        cmp.load_reference(&main, "golden", "deadeye_la", None).unwrap();
+        let why = cmp.sources(&main).unwrap();
+        assert_eq!(why["mine"]["rows"], r["rows"], "your side is the same measurement");
+        assert!(!why["reference"]["rows"].as_array().unwrap().is_empty());
+        assert!(!why["mine"]["items"].as_array().unwrap().is_empty(), "their items were tried on your build");
+        assert!(why["mine"]["items"].as_array().unwrap().iter().all(|i| i["slotName"] != "Weapon 2"), "no off hand beside a two-handed weapon");
+    }
+
+    #[test]
     fn test_f13_gem_info() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();
         for g in read_json("engine/gem_classes.json") {

@@ -732,6 +732,15 @@ async fn compare_current(State(st): State<Arc<AppState>>, Query(q): Query<Compar
     Ok(Json(data))
 }
 
+async fn compare_sources(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let cmp = st.compare.clone();
+    let data = tokio::task::spawn_blocking(move || cmp.sources(&eng))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
 async fn compare_clear(State(st): State<Arc<AppState>>) -> ApiResult {
     st.compare.clear();
     Ok(Json(json!({ "ok": true })))
@@ -1151,6 +1160,7 @@ async fn main() {
         .route("/api/calcs/breakdown", post(get_stat_breakdown))
         .route("/api/compare/load", post(compare_load))
         .route("/api/compare/current", get(compare_current))
+        .route("/api/compare/sources", get(compare_sources))
         .route("/api/compare/clear", post(compare_clear))
         .route("/api/trade/suggest", post(trade_suggest_slot))
         .route("/api/trade/query", post(trade_generate_query))

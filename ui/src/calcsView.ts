@@ -1,7 +1,10 @@
 import { api } from "./api";
-import type { CalcsOverview, StatBreakdown } from "./types";
+import { renderDamageSources } from "./damageSources";
+import type { BuildSnapshot, CalcsOverview, DamageSources, StatBreakdown } from "./types";
 
 export interface CalcsViewCtx {
+  snapshot: BuildSnapshot;
+  rerender: () => void;
   overview: CalcsOverview | null;
   breakdown: StatBreakdown | null;
   loading: boolean;
@@ -9,6 +12,31 @@ export interface CalcsViewCtx {
   fmtInt: (n: number | undefined) => string;
   onSelectStat: (stat: string) => void;
   onRefresh: () => void;
+}
+
+/** The answer belongs to one snapshot, so any change to the build asks again */
+const damage = { of: null as BuildSnapshot | null, res: null as DamageSources | null, error: "" };
+let tablesOpen = false;
+
+function renderDamage(ctx: CalcsViewCtx): string {
+  const mine = damage.of === ctx.snapshot;
+  return `<section class="section-card" id="damage-sources">
+      <h2><span>Where Does My Damage Come From?</span></h2>
+      ${mine && damage.error ? `<p class="warn-strip">${ctx.esc(damage.error)}</p>` : mine && damage.res ? renderDamageSources(damage.res, ctx.esc, ctx.fmtInt) : `<p class="text-muted" role="status">Taking each part away to see what it does…</p>`}
+    </section>`;
+}
+
+async function loadDamage(ctx: CalcsViewCtx): Promise<void> {
+  const s = ctx.snapshot;
+  if (damage.of === s) return;
+  Object.assign(damage, { of: s, res: null, error: "" });
+  try {
+    const res = await api.damageSources();
+    if (damage.of === s) damage.res = res;
+  } catch (e) {
+    if (damage.of === s) damage.error = (e as Error).message;
+  }
+  if (damage.of === s) ctx.rerender();
 }
 
 function fmtStatVal(v: number, fmt: "num" | "pct" | "dec2"): string {
@@ -120,6 +148,14 @@ export function renderBreakdownContent(bd: StatBreakdown, esc: (v: unknown) => s
 }
 
 export function renderCalcsView(ctx: CalcsViewCtx): string {
+  return `${renderDamage(ctx)}
+    <details id="calcs-tables" ${tablesOpen ? "open" : ""}>
+      <summary class="btn btn-sm">Show All Numbers</summary>
+      ${renderTables(ctx)}
+    </details>`;
+}
+
+function renderTables(ctx: CalcsViewCtx): string {
   const { overview, breakdown, loading, esc, fmtInt } = ctx;
   if (loading && !overview) {
     return `<section class="card"><p class="muted">Running full PoB 2 CALCS breakdown…</p></section>`;
@@ -216,6 +252,8 @@ export function renderCalcsView(ctx: CalcsViewCtx): string {
 }
 
 export function bindCalcsView(ctx: CalcsViewCtx): void {
+  void loadDamage(ctx);
+  document.getElementById("calcs-tables")?.addEventListener("toggle", (e) => (tablesOpen = (e.currentTarget as HTMLDetailsElement).open));
   document.getElementById("btn-calcs-reload")?.addEventListener("click", () => ctx.onRefresh());
   document.querySelectorAll<HTMLElement>(".calcs-stat-row").forEach((el) => {
     const activate = () => {

@@ -483,6 +483,15 @@ async fn compare_current(st: State<'_, AppState>, mode: Option<String>) -> Resul
 }
 
 #[tauri::command]
+async fn compare_sources(st: State<'_, AppState>) -> Result<Value, String> {
+    let eng = st.engine.clone();
+    let cmp = st.compare.clone();
+    tauri::async_runtime::spawn_blocking(move || cmp.sources(&eng).map_err(err_str))
+        .await
+        .map_err(|e| format!("task join error: {}", e))?
+}
+
+#[tauri::command]
 async fn compare_clear(st: State<'_, AppState>) -> Result<Value, String> {
     st.compare.clear();
     Ok(serde_json::json!({ "ok": true }))
@@ -834,6 +843,7 @@ pub fn run() {
             get_stat_breakdown,
             compare_load,
             compare_current,
+            compare_sources,
             compare_clear,
             trade_suggest_slot,
             trade_generate_query,

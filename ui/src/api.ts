@@ -570,6 +570,21 @@ export const api = {
     return httpJson<import("./types").CompareReport>(`/api/compare/current${qs}`);
   },
 
+  /** Why one build is ahead, for the builds of the last comparison */
+  async compareSources(): Promise<{ mine: import("./types").DamageSources; reference: import("./types").DamageSources }> {
+    type R = { mine: import("./types").DamageSources; reference: import("./types").DamageSources };
+    const t = tauriInvoke<R>("compare_sources");
+    if (t) return t;
+    return httpJson<R>("/api/compare/sources");
+  },
+
+  async damageSources(): Promise<import("./types").DamageSources> {
+    const params = { mode: "sources" };
+    const t = tauriInvoke<import("./types").DamageSources>("support_plan", { params });
+    if (t) return t;
+    return httpJson<import("./types").DamageSources>("/api/build/support-plan", { method: "POST", body: JSON.stringify(params) });
+  },
+
   async compareClear(): Promise<void> {
     const t = tauriInvoke("compare_clear");
     if (t) {

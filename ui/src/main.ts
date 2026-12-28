@@ -1066,7 +1066,7 @@ function render(): void {
           <li><button type="button" class="nav-btn" data-tab="gear" ${state.tab === "gear" ? 'aria-current="page"' : ""}><span>Gear &amp; Craft</span>${resShortfalls > 0 ? `<span class="badge badge-caution">${resShortfalls}</span>` : ""}</button></li>
           <li><button type="button" class="nav-btn" data-tab="tree" ${state.tab === "tree" ? 'aria-current="page"' : ""}><span>Passive Tree</span><span class="badge badge-neutral tabular">${s.meta.pointsUsed}</span></button></li>
           <li><button type="button" class="nav-btn" data-tab="config" ${state.tab === "config" ? 'aria-current="page"' : ""}><span>Smart Config</span></button></li>
-          <li><button type="button" class="nav-btn" data-tab="calcs" ${state.tab === "calcs" ? 'aria-current="page"' : ""}><span>Calcs</span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="calcs" ${state.tab === "calcs" ? 'aria-current="page"' : ""}><span>Damage &amp; Calcs</span></button></li>
           <li><button type="button" class="nav-btn" data-tab="compare" ${state.tab === "compare" ? 'aria-current="page"' : ""}><span>Compare</span>${state.compareReport ? `<span class="badge badge-accent">1</span>` : ""}</button></li>
         </ul>
       </nav>
@@ -1445,8 +1445,10 @@ function getGearCtx(s: BuildSnapshot) {
   };
 }
 
-function getCalcsCtx() {
+function getCalcsCtx(s: BuildSnapshot) {
   return {
+    snapshot: s,
+    rerender: () => render(),
     overview: state.calcsOverview,
     breakdown: state.calcsBreakdown,
     loading: state.calcsLoading,
@@ -1627,7 +1629,7 @@ function renderTabBody(s: BuildSnapshot): string {
     case "config":
       return renderConfig(s);
     case "calcs":
-      return renderCalcsView(getCalcsCtx());
+      return renderCalcsView(getCalcsCtx(s));
     case "plan":
       return renderPlanView(getPlanCtx(s));
     case "compare":
@@ -4845,7 +4847,7 @@ function bindEvents(s: BuildSnapshot): void {
   bindGuidesDialogEvents(getGuidesCtx(s));
   if (state.tab === "skills") bindSkillsView(getSkillsCtx(s));
   if (state.tab === "gear") bindGearCrafterView(getGearCtx(s));
-  if (state.tab === "calcs") bindCalcsView(getCalcsCtx());
+  if (state.tab === "calcs") bindCalcsView(getCalcsCtx(s));
   if (state.tab === "compare") bindCompareView(getCompareCtx(s));
   if (state.tab === "plan") bindPlanView(getPlanCtx(s));
   if (state.tab === "skills" || state.tab === "tree") bindOptimizers(getPlanCtx(s));

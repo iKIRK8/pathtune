@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { playVerdict } from "./sound";
-import type { BuildSnapshot, CompareReport, GoldenBuildMeta, LibraryState } from "./types";
+import { renderWhyAhead } from "./damageSources";
+import type { BuildSnapshot, CompareReport, DamageSources, GoldenBuildMeta, LibraryState } from "./types";
 
 export interface CompareViewCtx {
   snapshot: BuildSnapshot;
@@ -28,6 +29,31 @@ const cmpState = {
   selectedLib: "",
   selectedLoadout: "",
 };
+
+/** Belongs to one report, so a new comparison asks again */
+const why = { of: null as CompareReport | null, res: null as { mine: DamageSources; reference: DamageSources } | null, error: "" };
+
+async function loadWhy(ctx: CompareViewCtx): Promise<void> {
+  const r = ctx.report;
+  if (!r || why.of === r || cmpState.loading) return;
+  Object.assign(why, { of: r, res: null, error: "" });
+  try {
+    const res = await api.compareSources();
+    if (why.of === r) why.res = res;
+  } catch (e) {
+    if (why.of === r) why.error = (e as Error).message;
+  }
+  if (why.of === r) ctx.rerender();
+}
+
+function renderWhy(ctx: CompareViewCtx, report: CompareReport): string {
+  const { esc, fmtSignedPct, deltaClass } = ctx;
+  const mine = why.of === report;
+  return `<article class="card" id="cmp-why" style="margin-bottom:14px;">
+      <h3>Why Is One Build Ahead?</h3>
+      ${mine && why.error ? `<p class="warn-strip">${esc(why.error)}</p>` : mine && why.res ? renderWhyAhead(why.res, report.skillsComparable !== false && why.res.mine.skill === why.res.reference.skill, esc, fmtSignedPct, deltaClass) : `<p class="text-muted" role="status">Taking both builds apart…</p>`}
+    </article>`;
+}
 
 function fmtVal(v: number, fmt: "num" | "pct" | "dec"): string {
   if (!Number.isFinite(v)) return "0";
@@ -137,6 +163,8 @@ export function renderCompareView(ctx: CompareViewCtx): string {
           </p>
         </article>
 
+        ${renderWhy(ctx, report)}
+
         <div class="compare-grid">
           <article class="card">
             <h3>Vitals Comparison</h3>
@@ -223,6 +251,7 @@ export function renderCompareView(ctx: CompareViewCtx): string {
 }
 
 export function bindCompareView(ctx: CompareViewCtx): void {
+  void loadWhy(ctx);
   document.getElementById("cmp-source")?.addEventListener("change", (e) => {
     cmpState.source = (e.target as HTMLSelectElement).value as any;
     ctx.rerender();
