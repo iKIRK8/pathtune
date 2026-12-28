@@ -257,10 +257,28 @@ def main():
             page.click("#btn-cmp-load")
         page.wait_for_selector("#cmp-summary-list li", timeout=20000)
         assert page.locator(".cmp-assumptions .assumptions-strip").count() == 2, "F04 Compare shows what both builds assume"
+        page.wait_for_selector("#cmp-why h4", timeout=60000)
         page.click("#btn-cmp-tree-diff")
         page.wait_for_selector(".tree-diff-banner", timeout=10000)
+        page.click("#btn-back-to-compare")
+        page.wait_for_selector("#cmp-why h4", timeout=10000)
+        page.click("#btn-cmp-tree-diff")
         page.click("#btn-clear-tree-diff")
         print("OK: Side-by-Side Build Compare (share code) & Tree Diff verified")
+
+        # 8b. 2.2: damage page, Average, tips that can be put away
+        page.click('[data-tab="calcs"]')
+        page.wait_for_selector("#damage-sources .dmg-row", timeout=30000)
+        page.click('[data-preset="average"]')
+        page.wait_for_selector('[data-preset="average"][aria-pressed="true"]', timeout=30000)
+        page.wait_for_selector("#average-details", timeout=10000)
+        page.click('[data-tab="overview"]')
+        if page.locator("[data-tip-hide]").count():
+            shown = page.locator("[data-tip-hide]").count()
+            page.locator("[data-tip-hide]").first.click()
+            page.click("#btn-show-tips")
+            assert page.locator("[data-tip-hide]").count() == shown, "a hidden tip comes back"
+        print("OK: Damage page, Average and hidden tips verified")
 
         # 9. Responsive Sticky Split-Screen (960x900 half-screen snap) & Narrow Mobile (390x844)
         page.set_viewport_size({"width": 960, "height": 900})
@@ -883,7 +901,7 @@ def main():
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v2.1.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v2.2.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

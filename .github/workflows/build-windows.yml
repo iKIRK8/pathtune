@@ -132,12 +132,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.1.0-beta)
+      - name: Publish GitHub Release (v2.2.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.1.0-beta"
+          $tag = "v2.2.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -147,21 +147,22 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Optimize Supports)**"
+              "**PathTune $tag - Windows Installer (Your Build, Explained)**"
               ""
-              "What's new in ``v2.1.0-beta``:"
-              "- **Optimize Supports** - Picks supports for all your damage skills at once, or for one skill. You see the full plan first. One click uses it, and one Undo takes it back."
-              "- **You choose what to spend** - Switch Mana, Life, Rage and Glory on or off. PathTune shows what your build has of each, and how long your Mana lasts with nothing to hit."
-              "- **Trade-offs are not hidden** - Supports that make you stop, wait or move first are left out unless you say yes. You see what they cost and what they would add."
-              "- **Every gem was reviewed** - PathTune knows what each of 862 gems needs, gives and costs. A few still need a test in the real game, and those are marked."
-              "- **Locks and sockets** - Keep the supports you like, and set how many support sockets each skill gem has."
-              "- **Better item verdicts** - An item that is better in one way and worse in another now says so."
-              "- **Clearer numbers** - Fixed the text for locked resistances and Mana, and Spend My Points now says that free points are a guess from your level."
+              "What's new in ``v2.2.0-beta``:"
+              "- **Where does my damage come from?** - The new Damage & Calcs page shows what each support, item, passive, buff and setting is worth to your main skill. The full tables are one click away."
+              "- **Compare says why** - See what only one build has, how much it is worth, how each build plays, and what their items would do on yours. There is a button back to Compare after you look at the tree."
+              "- **Average setting** - Counts only the bonuses your main skill keeps up by itself, and shows the reason for each one."
+              "- **Smarter weapon search** - Damage is judged on the whole weapon together with your build, and added skill levels count too. Energy shield is left out when your build hardly uses it."
+              "- **Optimize Supports, your way** - Tick which skills to work on, and tick each trade-off you are fine with, such as moving first but not a smaller area."
+              "- **Tips you can put away** - Hide one tip or a whole kind, such as gem levels, and bring them back any time. Survive & Upgrade can show only the kinds of upgrade you want."
+              "- **Passive tree** - Search shows a list of results. New heatmaps for speed, critical hits, area, Rage, Glory, mana, life and movement. Leveling stages list which passives to take first."
+              "- **Small things** - The gem list filters while you type, gems explain themselves when you point at them, and leagues are a dropdown."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.1.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.2.0_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.1.0`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.2.0`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }
