@@ -714,6 +714,20 @@ export const api = {
     });
   },
 
+  /** One step of the guided new build, or the leveling stages. */
+  async wizard(params: Record<string, unknown>): Promise<import("./types").WizardSnapshot> {
+    const t = tauriInvoke<import("./types").WizardSnapshot>("wizard", { params });
+    if (t) return t;
+    return httpJson<import("./types").WizardSnapshot>("/api/build/wizard", { method: "POST", body: JSON.stringify(params) });
+  },
+
+  async wizardSkills(kind: string): Promise<{ skills: import("./types").WizardSkill[]; level: number }> {
+    const params = { op: "skills", kind };
+    const t = tauriInvoke<{ skills: import("./types").WizardSkill[]; level: number }>("wizard", { params });
+    if (t) return t;
+    return httpJson<{ skills: import("./types").WizardSkill[]; level: number }>("/api/build/wizard", { method: "POST", body: JSON.stringify(params) });
+  },
+
   async supportSwaps(lineage: boolean): Promise<import("./types").SupportSwaps> {
     const t = tauriInvoke<import("./types").SupportSwaps>("support_swaps", { params: { lineage } });
     if (t) return t;

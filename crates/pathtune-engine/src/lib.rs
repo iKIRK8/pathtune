@@ -1914,6 +1914,180 @@ Requires: Level 99, 280 (unmet) Str
         assert!((main_dps(&r["snapshot"]) - main_dps(&start)).abs() < 0.5);
     }
 
+    fn wizard_step(sup: &EngineSupervisor, params: Value) -> Value {
+        let op = params["op"].clone();
+        sup.wizard(params).unwrap_or_else(|e| panic!("wizard {op}: {e}"))
+    }
+
+    /// Checked from PoB 2's own numbers, not from the wizard's list of missing things.
+    fn assert_legal(snap: &Value, level: u64, who: &str) {
+        assert_eq!(snap["meta"]["level"].as_u64(), Some(level), "{who}: level");
+        for a in ["Str", "Dex", "Int"] {
+            let (need, have) = (snap["vitals"][format!("Req{a}")].as_f64().unwrap_or(0.0), snap["vitals"][a].as_f64().unwrap_or(0.0));
+            assert!(need <= have, "{who}: needs {need} {a}, has {have}");
+        }
+        let quest = [(16, 4), (33, 8), (46, 12), (54, 16), (61, 20), (65, 24)].iter().rev().find(|q| level >= q.0).map_or(0, |q| q.1);
+        let used = snap["meta"]["pointsUsed"].as_u64().unwrap();
+        assert!(used <= level - 1 + quest, "{who}: {used} points at level {level}");
+        assert!(main_dps(snap) > 0.0, "{who}: no damage");
+    }
+
+    /// Goes through the whole wizard for each class at the same time, each in its own engine.
+    fn check_wizard(runs: &'static [(u32, u32, &str, u64, &str, bool)]) {
+        let threads: Vec<_> = runs
+            .iter()
+            .map(|&(class_id, asc, kind, level, goal, stages)| {
+                std::thread::spawn(move || {
+                    let who = format!("class {class_id} {kind} {level} {goal}");
+                    let sup = EngineSupervisor::discover(repo_root()).unwrap();
+                    wizard_step(&sup, json!({ "op": "start", "classId": class_id, "ascendClassId": asc, "level": level, "name": "Wizard Test" }));
+                    let list = wizard_step(&sup, json!({ "op": "skills", "kind": kind }));
+                    let skill = list["skills"].as_array().unwrap().iter().find(|s| s["fits"] == true && s["setup"] == false).expect("a skill that fits");
+                    let snap = wizard_step(&sup, json!({ "op": "skill", "gemId": skill["gemId"] }));
+                    let mut dps = main_dps(&snap);
+                    let snap = wizard_step(&sup, json!({ "op": "supports" }));
+                    let supports = snap["wizard"]["supports"].as_array().unwrap();
+                    assert!(!supports.is_empty() && supports.len() <= 5, "{who}: supports");
+                    for s in supports {
+                        let (before, after) = (s["before"].as_f64().unwrap(), s["after"].as_f64().unwrap());
+                        assert!((before - dps).abs() <= dps * 0.001 + 0.01, "{who}: {} starts at {before}, build has {dps}", s["name"]);
+                        assert!(after > before);
+                        dps = after;
+                    }
+                    assert!((main_dps(&snap) - dps).abs() <= dps * 0.001 + 0.01, "{who}: promised {dps}, got {}", main_dps(&snap));
+                    wizard_step(&sup, json!({ "op": "tree", "goal": goal }));
+                    let snap = wizard_step(&sup, json!({ "op": "gear", "goal": goal }));
+                    let targets = snap["wizard"]["targets"].as_array().unwrap();
+                    assert!(targets.len() >= 9, "{who}: {} gear targets", targets.len());
+                    assert!(targets.iter().all(|t| t["stats"].as_array().is_some_and(|s| !s.is_empty())), "{who}: {targets:?}");
+                    if stages {
+                        let made = wizard_step(&sup, json!({ "op": "stages", "goal": goal }));
+                        let made = made["wizard"]["stages"].as_array().unwrap().clone();
+                        assert!(!made.is_empty());
+                        for st in &made {
+                            assert_eq!(st["unmet"], json!([]), "{who} {}", st["name"]);
+                            let on = sup.set_loadout(json!({ "name": st["name"] })).unwrap();
+                            assert_legal(&on, st["level"].as_u64().unwrap(), &format!("{who} {}", st["name"]));
+                            let promised = st["dps"].as_f64().unwrap();
+                            assert!((main_dps(&on) - promised).abs() <= promised * 0.001 + 0.01, "{who} {}: promised {promised}, got {}", st["name"], main_dps(&on));
+                        }
+                        sup.set_loadout(json!({ "name": "Final" })).unwrap();
+                    }
+                    let done = wizard_step(&sup, json!({ "op": "finish" }));
+                    assert_eq!(done["wizard"]["unmet"], json!([]), "{who}");
+                    assert_legal(&done, level, &who);
+                    for e in ["fire", "cold", "lightning"] {
+                        assert!(done["wizard"]["resists"][e].as_f64().unwrap() >= 60.0, "{who}: {e} {}", done["wizard"]["resists"]);
+                    }
+                    if stages {
+                        check_planner(&sup, &done, level, &who);
+                    }
+                })
+            })
+            .collect();
+        for t in threads {
+            if let Err(e) = t.join() {
+                std::panic::resume_unwind(e);
+            }
+        }
+    }
+
+    /// One planner file: every level range is valid, no skill or slot is asked for twice at one level, and it opens again as the final tree.
+    fn check_planner(sup: &EngineSupervisor, done: &Value, level: u64, who: &str) {
+        let text = sup.export_poe2_planner().unwrap()["json"].as_str().unwrap().to_string();
+        let plan: Value = serde_json::from_str(&text).unwrap();
+        let range = |v: &Value| (v["level_interval"][0].as_u64().unwrap(), v["level_interval"][1].as_u64().unwrap());
+        for key in ["passives", "skills", "inventory_slots"] {
+            for v in plan[key].as_array().unwrap() {
+                let (from, to) = range(v);
+                assert!(1 <= from && from <= to && to <= 100, "{who}: {key} {v}");
+            }
+        }
+        let skills = plan["skills"].as_array().unwrap();
+        let slots = plan["inventory_slots"].as_array().unwrap();
+        for at in [2, 10, 20, 35, 50, level, 100] {
+            let on = |v: &&Value| range(v).0 <= at && at <= range(v).1;
+            let gems = skills.iter().filter(on).count();
+            assert!(gems >= 1, "{who}: no skill at level {at}");
+            let mut places: Vec<_> = slots.iter().filter(on).map(|s| format!("{} {}", s["inventory_id"], s["slot_x"])).collect();
+            let n = places.len();
+            places.sort();
+            places.dedup();
+            assert_eq!(places.len(), n, "{who}: a slot twice at level {at}");
+            // Ordinary passives that ask to be taken by this level fit the points of the level
+            let quest = [(16, 4), (33, 8), (46, 12), (54, 16), (61, 20), (65, 24)].iter().rev().find(|q| at >= q.0).map_or(0, |q| q.1);
+            let taken = plan["passives"].as_array().unwrap().iter().filter(on).filter(|p| p["additional_text"].as_str().unwrap_or("").contains("take at level")).count() as u64;
+            assert!(taken <= at - 1 + quest, "{who}: {taken} passives at level {at}");
+        }
+        let again = sup.load_character_json(&text, "Planner Again").unwrap();
+        assert_eq!(alloc_ids(&again), alloc_ids(done), "{who}: the planner file opens as the final tree");
+    }
+
+    #[test]
+    fn test_f09_f10_wizard_and_stages_caster() {
+        check_wizard(&[(7, 1, "spells", 65, "balanced", true), (1, 1, "minions", 70, "survive", true)]);
+    }
+
+    #[test]
+    fn test_f09_f10_wizard_and_stages_weapons() {
+        check_wizard(&[(3, 1, "melee", 90, "damage", true), (9, 3, "ranged", 40, "damage", true)]);
+    }
+
+    #[test]
+    fn test_f09_wizard_other_classes() {
+        check_wizard(&[(2, 1, "ranged", 65, "damage", false), (4, 1, "melee", 30, "balanced", false), (6, 1, "melee", 65, "survive", false)]);
+    }
+
+    #[test]
+    fn test_f09_wizard_last_classes() {
+        check_wizard(&[(8, 1, "ranged", 75, "survive", false), (10, 2, "melee", 65, "balanced", false), (11, 1, "spells", 20, "damage", false)]);
+    }
+
+    #[test]
+    fn test_f09_a_step_that_fails_keeps_the_build() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        sup.load_golden("stormweaver_spark").unwrap();
+        let hash0 = hash(&sup);
+        for bad in [
+            json!({ "op": "start", "classId": 0, "level": 65 }),
+            json!({ "op": "start", "classId": 99, "level": 65 }),
+            json!({ "op": "skill", "gemId": "no such gem" }),
+            json!({ "op": "stages", "levels": [100] }),
+            json!({ "op": "nonsense" }),
+        ] {
+            assert!(sup.wizard(bad.clone()).is_err(), "{bad}");
+            assert_eq!(hash(&sup), hash0, "{bad}");
+        }
+        assert!(sup.new_blank_build(0, "Unknown Class").is_ok(), "an unknown class must not break the engine");
+        assert!(sup.export_xml().is_ok());
+    }
+
+    #[test]
+    fn test_f10_stages_for_an_existing_build() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let start = sup.load_golden("titan_warrior").unwrap();
+        let hash0 = hash(&sup);
+        let snap = wizard_step(&sup, json!({ "op": "stages", "goal": "balanced", "levels": [15, 45] }));
+        assert_eq!(snap["wizard"]["stages"].as_array().unwrap().len(), 2);
+        assert_eq!(alloc_ids(&snap), alloc_ids(&start), "the open stage keeps its tree");
+        assert!((main_dps(&snap) - main_dps(&start)).abs() <= main_dps(&start) * 0.0001, "and its damage");
+        for st in snap["wizard"]["stages"].as_array().unwrap() {
+            let on = sup.set_loadout(json!({ "name": st["name"] })).unwrap();
+            assert_legal(&on, st["level"].as_u64().unwrap(), st["name"].as_str().unwrap());
+            assert!((main_dps(&on) - st["dps"].as_f64().unwrap()).abs() < 1.0, "{}", st["name"]);
+        }
+        sup.undo_steps(2).unwrap();
+        // Making them again replaces them
+        let again = wizard_step(&sup, json!({ "op": "stages", "goal": "balanced", "levels": [30] }));
+        let names: Vec<_> = again["sets"]["loadouts"].as_array().unwrap().iter().filter(|l| l["level"].is_number()).map(|l| l["name"].as_str().unwrap().to_string()).collect();
+        assert_eq!(names.len(), 2, "one stage and the final build: {names:?}");
+        for st in again["wizard"]["stages"].as_array().unwrap() {
+            assert_eq!(st["unmet"], json!([]));
+        }
+        sup.undo_steps(2).unwrap();
+        assert_eq!(hash(&sup), hash0);
+    }
+
     fn safe_cut(xml: &str) -> String {
         builds::safe_head(xml, xml.len() / 2).to_string()
     }

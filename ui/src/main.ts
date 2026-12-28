@@ -5,6 +5,7 @@ import { bindCompareView, renderCompareView } from "./compareView";
 import { bindGearCrafterView, openSlotCompare, prepareCrafterSlot, renderGearCrafterView } from "./gearCrafter";
 import { bindGuidesDialogEvents, renderGuidesDialog } from "./guidesModal";
 import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog } from "./notesParty";
+import { openWizard, stageTable } from "./wizard";
 import { bindOptimizers, renderSupportSwaps, renderTreePlanner } from "./optimizers";
 import { bindPlanView, renderPlanView } from "./planView";
 import { bindSkillsView, renderSkillsView } from "./skillsView";
@@ -19,6 +20,7 @@ import {
 } from "./sound";
 import { TreeCanvasController } from "./treeCanvas";
 import type {
+  WizardInfo,
   AskResponse,
   BuildSnapshot,
   CachedResponse,
@@ -119,6 +121,8 @@ const state: {
   libErr: string;
   showLibSettings: boolean;
   libActionMode: "none" | "save" | "new" | "folder";
+  stagesBusy: boolean;
+  stagesMade: WizardInfo | null;
   libPendingDelete: string | null;
   libPendingRename: string | null;
   stageErr: string;
@@ -197,6 +201,8 @@ const state: {
   libErr: "",
   showLibSettings: false,
   libActionMode: "none",
+  stagesBusy: false,
+  stagesMade: null,
   libPendingDelete: null,
   libPendingRename: null,
   stageErr: "",
@@ -290,6 +296,44 @@ async function openGuidesModal(): Promise<void> {
   }
   render();
   openDialog("dlg-guides");
+}
+
+/** Guided New Build (F09). The open build is only replaced after the unsaved-changes question. */
+function startWizard(): void {
+  document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((d) => d.close());
+  confirmDiscardIfDirty(async () => {
+    await ensureTreeStatic();
+    openWizard({
+      classes: state.treeStatic?.classes || [],
+      esc,
+      fmtInt,
+      fmtSignedPct,
+      onBuild: async (snap, isNew) => {
+        if (isNew) {
+          await resetBuildViewState(snap, null, true);
+        } else {
+          state.snapshot = snap;
+          state.calcsOverview = null;
+          state.plannerJsonText = "";
+          markDirty();
+          await refreshHealth();
+        }
+        render();
+      },
+      onSaved: async (relPath, xmlHash) => {
+        state.activeSavedPath = relPath;
+        await refreshHealth();
+        state.savedXmlHash = xmlHash || state.health?.xmlHash || null;
+        state.isDirty = false;
+        await refreshLibrary();
+        render();
+      },
+      onClose: () => {
+        void refreshCoachNonBlocking();
+        render();
+      },
+    });
+  });
 }
 
 /** Opening a build takes a few seconds, so say what is happening (short waits show nothing). */
@@ -931,7 +975,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.7.0-beta">v1.7.0</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.0.0-beta">v2.0.0</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -1531,7 +1575,8 @@ function renderOverview(s: BuildSnapshot): string {
             <h2><span>Ready for Your Path of Exile 2 Character</span></h2>
             <p class="text-muted" style="margin:0;font-size:13px">Connect your official Path of Exile 2 account to pull your live passive tree, equipped gear, jewels, and skills in one click — or paste a pobb.in / maxroll / PoB 2 share code.</p>
             <div class="btn-row" style="margin-top:4px;flex-wrap:wrap">
-              <button type="button" id="btn-welcome-connect" class="btn btn-primary">Connect PoE 2 Account</button>
+              <button type="button" id="btn-welcome-wizard" class="btn btn-primary">Start a New Build Step by Step</button>
+              <button type="button" id="btn-welcome-connect" class="btn">Connect PoE 2 Account</button>
               <button type="button" id="btn-welcome-import" class="btn">Import Build Link / Code</button>
               <button type="button" id="btn-welcome-guides" class="btn">Browse Meta Guides</button>
               ${state.library?.builds.length ? `<button type="button" id="btn-welcome-library" class="btn">Open My Builds (${state.library.builds.length})</button>` : ""}
@@ -2363,7 +2408,7 @@ function renderDialogs(s: BuildSnapshot): string {
                           </div>`
                        : ""
                    }`
-                : `<p class="text-muted" style="margin:0 0 6px;font-size:12px">Generated directly by Path of Building 2 for PoE 2's in-game Build Planner:</p>
+                : `<p class="text-muted" style="margin:0 0 6px;font-size:12px">Generated directly by Path of Building 2 for PoE 2's in-game Build Planner.${(s.sets?.loadouts || []).some((l) => l.level) ? " Covers all your leveling stages in one file." : ""}</p>
                    <textarea id="ie-planner-json" class="textarea-control" readonly>${esc(state.plannerJsonText)}</textarea>
                    <div style="display:flex;gap:8px;margin-top:8px">
                      <button type="button" id="btn-gen-planner" class="btn btn-primary">Generate .build JSON</button>
@@ -2423,6 +2468,7 @@ function renderDialogs(s: BuildSnapshot): string {
         </select>
         <button type="button" id="btn-lib-save-mode" class="btn btn-sm btn-primary" aria-pressed="${state.libActionMode === "save"}">Save Current</button>
         <button type="button" id="btn-lib-new-blank" class="btn btn-sm" aria-pressed="${state.libActionMode === "new"}">+ New Blank</button>
+        <button type="button" id="btn-lib-wizard" class="btn btn-sm">Step-by-Step Build</button>
         <button type="button" id="btn-lib-new-folder" class="btn btn-sm" aria-pressed="${state.libActionMode === "folder"}">+ Folder</button>
         <button type="button" id="btn-lib-browse-guides" class="btn btn-sm">Browse Meta Guides</button>
         <button type="button" id="btn-lib-toggle-settings" class="btn btn-sm">${state.showLibSettings ? "Hide Storage" : "Storage"}</button>
@@ -2526,6 +2572,18 @@ function renderDialogs(s: BuildSnapshot): string {
         <input id="stage-new-name" class="ask-input" style="flex:1 1 180px" placeholder="Stage name (e.g. Endgame)" required />
         <button type="submit" id="btn-stage-new" class="btn btn-primary btn-sm">+ Blank Stage</button>
         <button type="button" id="btn-stage-copy" class="btn btn-sm">Copy Current</button>
+      </form>
+      <form id="stage-make-form" class="section-card" style="padding:10px 12px;margin-bottom:10px">
+        <strong>Make Leveling Stages</strong>
+        <p class="text-muted" style="margin:4px 0 8px;font-size:12px">Makes earlier versions of this build with only the points, gems and gear each level allows. Your current stage stays as the final one. Making them again replaces the ones PathTune made before.</p>
+        <div class="btn-row" style="flex-wrap:wrap">
+          ${[5, 15, 30, 45, 60, 75]
+            .filter((l) => l < s.meta.level)
+            .map((l) => `<label class="wizard-check"><input type="checkbox" name="level" value="${l}" ${l < 75 ? "checked" : ""} /> Level ${l}</label>`)
+            .join("")}
+          <button type="submit" id="btn-stage-make" class="btn btn-sm btn-primary" ${state.stagesBusy || s.meta.level <= 5 ? "disabled" : ""}>${state.stagesBusy ? "Making Stages…" : "Make Leveling Stages"}</button>
+        </div>
+        ${state.stagesMade ? stageTable(state.stagesMade, esc, fmtInt) : ""}
       </form>
       <div style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto">
         ${(s.sets?.loadouts || [])
@@ -2875,7 +2933,7 @@ function bindEvents(s: BuildSnapshot): void {
     } else if (mode === "share" && !state.exportCodeText) {
       const res = await api.exportCode();
       state.exportCodeText = res.code;
-    } else if (mode === "planner" && !state.plannerJsonText) {
+    } else if (mode === "planner") {
       const res = await api.exportPoe2Planner();
       state.plannerJsonText = res.json;
     }
@@ -2924,6 +2982,9 @@ function bindEvents(s: BuildSnapshot): void {
   document.getElementById("btn-header-import")?.addEventListener("click", () => void openImportDialogInMode("import"));
   document.getElementById("btn-header-connect")?.addEventListener("click", () => void openImportDialogInMode("oauth"));
   document.getElementById("btn-welcome-connect")?.addEventListener("click", () => void openImportDialogInMode("oauth"));
+  for (const id of ["btn-welcome-wizard", "btn-lib-wizard", "btn-guides-wizard"]) {
+    document.getElementById(id)?.addEventListener("click", startWizard);
+  }
   document.getElementById("btn-welcome-import")?.addEventListener("click", () => void openImportDialogInMode("import"));
   document.getElementById("btn-welcome-guides")?.addEventListener("click", () => void openGuidesModal());
   document.getElementById("btn-lib-browse-guides")?.addEventListener("click", () => {
@@ -4336,8 +4397,38 @@ function bindEvents(s: BuildSnapshot): void {
   // Stages / Loadouts Manager
   document.getElementById("btn-manage-stages")?.addEventListener("click", () => {
     state.stageErr = "";
+    if (state.stagesMade) {
+      state.stagesMade = null;
+      render();
+    }
     state.stageRenameTarget = null;
     openDialog("dlg-stages");
+  });
+  document.getElementById("stage-make-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const levels = new FormData(e.target as HTMLFormElement).getAll("level").map(Number);
+    if (!levels.length) return showToast("Choose at least one level");
+    state.stagesBusy = true;
+    state.stagesMade = null;
+    state.stageErr = "";
+    render();
+    openDialog("dlg-stages");
+    try {
+      const snap = await api.wizard({ op: "stages", goal: "balanced", levels });
+      state.snapshot = snap;
+      state.stagesMade = snap.wizard;
+      state.calcsOverview = null;
+      state.plannerJsonText = "";
+      markDirty();
+      await refreshHealth();
+      showToast(`Made ${snap.wizard.stages?.length || 0} leveling stages`);
+    } catch (err) {
+      state.stageErr = (err as Error).message;
+    } finally {
+      state.stagesBusy = false;
+      render();
+      openDialog("dlg-stages");
+    }
   });
   document.getElementById("stage-new-form")?.addEventListener("submit", async (e) => {
     e.preventDefault();

@@ -123,6 +123,7 @@ export function renderGuidesDialog(ctx: GuidesModalCtx): string {
                       ? "Incomplete sample builds were removed so new players aren't misled. Curated guides only appear after passing full tree, ascendancy, gear, and skill checks. Paste any creator's pobb.in or maxroll.gg link above to pin and compare it live."
                       : "Try switching to All Classes or unchecking Current Patch Only."
                 }</p>
+                ${gmState.filterMode !== "pinned" && allCurated.length === 0 ? `<button type="button" id="btn-guides-wizard" class="btn btn-primary" style="margin-top:12px">Start a New Build Step by Step</button>` : ""}
               </div>`
             : list
                 .map(

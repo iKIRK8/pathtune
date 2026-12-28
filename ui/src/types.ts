@@ -491,7 +491,42 @@ export interface LoadoutEntry {
   skillSetId: number;
   configSetId: number;
   active: boolean;
+  /** Set for leveling stages: the level the stage is made for. */
+  level?: number;
 }
+
+export interface WizardSkill {
+  gemId: string;
+  name: string;
+  kind: string;
+  level: number;
+  dps: number;
+  weapon: string;
+  tags: string;
+  detail: string;
+  attribute: string;
+  fits: boolean;
+  setup: boolean;
+}
+
+export interface WizardInfo {
+  unmet: string[];
+  measure: UpgradeMeasure;
+  resists: { fire: number; cold: number; lightning: number; chaos: number };
+  pointsUsed: number;
+  pointsLeft: number;
+  ascUsed: number;
+  manaShort: boolean;
+  skill?: { name: string; level: number; maxLevel?: number };
+  notes?: string[];
+  checked?: number;
+  supports?: Array<{ gemId: string; name: string; gain: number; before: number; after: number }>;
+  notables?: Array<{ nodeId: number; name: string; ascendancy?: boolean }>;
+  targets?: Array<{ slotName: string; baseName: string; stats: Array<{ hash: string; line: string }>; rune?: string; note: string }>;
+  stages?: Array<{ name: string; level: number; dps: number; ehp: number; points: number; skill: string; instead?: string; unmet: string[] }>;
+}
+
+export type WizardSnapshot = BuildSnapshot & { wizard: WizardInfo };
 
 export interface SetsState {
   loadouts: LoadoutEntry[];

@@ -1,0 +1,483 @@
+import { api } from "./api";
+import type { BuildSnapshot, WizardInfo, WizardSkill } from "./types";
+
+/** Guided New Build (F09): eight steps from nothing to a build that is legal for its level. */
+export interface WizardCtx {
+  classes: Array<{ id: number; name: string; ascendancies: Array<{ id: number; name: string }> }>;
+  esc: (v: unknown) => string;
+  fmtInt: (n: number | undefined) => string;
+  fmtSignedPct: (n: number) => string;
+  /** Called after each step that changes the open build. `fresh` is true for a new build. */
+  onBuild: (snap: BuildSnapshot, fresh: boolean) => Promise<void>;
+  onSaved: (relPath: string, xmlHash?: string) => Promise<void>;
+  onClose: () => void;
+}
+
+type Kind = "melee" | "ranged" | "spells" | "minions";
+type Goal = "survive" | "balanced" | "damage";
+
+const STEPS = ["Play Style", "Class", "Main Skill", "Supports", "Passive Tree", "Gear Targets", "Leveling Stages", "Export"];
+
+const KINDS: Array<{ id: Kind; name: string; text: string }> = [
+  { id: "melee", name: "Melee", text: "Fight up close with a weapon." },
+  { id: "ranged", name: "Ranged", text: "Attack from a distance with a bow, crossbow or spear." },
+  { id: "spells", name: "Spells", text: "Cast magic with a wand or staff." },
+  { id: "minions", name: "Minions", text: "Summon creatures that fight for you." },
+];
+
+const GOALS: Array<{ id: Goal; name: string; text: string }> = [
+  { id: "survive", name: "Safe", text: "Puts most points into staying alive." },
+  { id: "balanced", name: "Balanced", text: "Half damage, half staying alive." },
+  { id: "damage", name: "Damage", text: "Kills faster, dies easier." },
+];
+
+const CLASSES: Record<string, { kinds: Kind[]; text: string }> = {
+  Warrior: { kinds: ["melee"], text: "Strong and slow. Hits hard with maces and wears heavy armour." },
+  Duelist: { kinds: ["melee", "ranged"], text: "Strength and Dexterity. Fast weapon attacks with armour and evasion." },
+  Mercenary: { kinds: ["ranged"], text: "Strength and Dexterity. The crossbow class, with many kinds of ammunition." },
+  Ranger: { kinds: ["ranged"], text: "Dexterity. The bow class: fast, mobile and hard to hit." },
+  Huntress: { kinds: ["ranged", "melee"], text: "Dexterity. The spear class, both in close combat and thrown." },
+  Monk: { kinds: ["melee"], text: "Dexterity and Intelligence. Very fast close combat with cold and lightning." },
+  Shadow: { kinds: ["melee", "spells", "ranged"], text: "Dexterity and Intelligence. Quick kills, poison and critical hits." },
+  Sorceress: { kinds: ["spells"], text: "Intelligence. The pure caster: fire, cold and lightning spells." },
+  Witch: { kinds: ["minions", "spells"], text: "Intelligence. Minions, curses, chaos and bone magic." },
+  Druid: { kinds: ["spells", "melee"], text: "Strength and Intelligence. Nature spells and animal shapes." },
+};
+
+const ASCENDANCIES: Record<string, string> = {
+  "Abyssal Lich": "A Lich who draws power from the Abyss.",
+  "Acolyte of Chayula": "Turns to chaos damage, chaos resistance and dream powers.",
+  Amazon: "Hits precisely, exploits weaknesses and gets more from charges.",
+  Assassin: "Stealth, strong poison and more damage against tough enemies.",
+  "Blood Mage": "Casts with life instead of mana and steals life back with spells.",
+  Chronomancer: "Bends time: stops enemies, resets cooldowns and repeats spells.",
+  Deadeye: "Fires extra projectiles and moves and shoots faster.",
+  "Disciple of Varashta": "Commands three djinn and gets more from energy shield.",
+  "Gemling Legionnaire": "Gets more out of every skill gem and support gem.",
+  Infernalist: "Fire, a loyal hellhound and a demon form.",
+  Infiltrator: "Steals tricks from famous places: traps, detonations and more skill uses.",
+  Invoker: "Cold and lightning strikes that cut through resistances.",
+  Knight: "Banners, blocking and a squire at your side.",
+  Lich: "Strong curses, and an energy shield that keeps your life from changing.",
+  "Martial Artist": "Fights with combos and stone fists, and puts runes on the body.",
+  "Master at Arms": "Masters several weapon sets and learns from different warbands.",
+  Oracle: "Sees other paths: reaches passives others cannot, and makes enemies unlucky.",
+  Pathfinder: "Moves without being slowed, and gets more from poison and flasks.",
+  Ritualist: "Wears an extra ring and charm, and gets more from jewellery.",
+  Shaman: "Turns rage into spell damage and adapts to the elements.",
+  "Smith of Kitava": "Builds everything around one mighty body armour.",
+  "Spirit Walker": "Fights beside animal spirits and tamed beasts.",
+  Stormweaver: "Shocks and chills harder, and takes damage from mana before life.",
+  Tactician: "Banners, totems and allies, with enemies pinned in place.",
+  Titan: "Bigger slams with aftershocks, more life and more armour.",
+  Warbringer: "Warcries, totems and broken enemy armour.",
+  Witchhunter: "Breaks enemy concentration, makes enemies explode and finishes them early.",
+};
+
+const fresh = () => ({
+  step: 0,
+  busy: "",
+  error: "",
+  kind: "" as Kind | "",
+  classId: 0,
+  ascId: 0,
+  level: 65,
+  skills: [] as WizardSkill[],
+  allSkills: false,
+  gemId: "",
+  goal: "balanced" as Goal,
+  /** Result of each finished step. Doing a step again clears the ones after it. */
+  done: {} as Record<number, WizardInfo>,
+  levels: [5, 15, 30, 45, 60],
+  name: "",
+  saved: "",
+  /** The name the open build has now. */
+  named: "",
+  told: "",
+});
+
+let v = fresh();
+let ctx: WizardCtx;
+let run = 0;
+
+const dlg = () => document.getElementById("dlg-wizard") as HTMLDialogElement | null;
+
+export function openWizard(c: WizardCtx): void {
+  ctx = c;
+  v = fresh();
+  let d = dlg();
+  if (!d) {
+    // Lives outside the page that main.ts redraws, so a redraw never closes it
+    d = document.createElement("dialog");
+    d.id = "dlg-wizard";
+    d.className = "wide-dialog";
+    d.setAttribute("aria-labelledby", "dlg-wizard-title");
+    d.addEventListener("cancel", (e) => {
+      if (v.busy) e.preventDefault();
+    });
+    d.addEventListener("close", () => {
+      run++;
+      ctx.onClose();
+    });
+    document.body.append(d);
+  }
+  draw();
+  if (!d.open) d.showModal();
+}
+
+/** Classes that suit the play style come first. */
+function classes() {
+  const suits = (name: string) => (v.kind ? (CLASSES[name]?.kinds.indexOf(v.kind) ?? -1) : 0);
+  const rank = (name: string) => (suits(name) < 0 ? 99 : suits(name));
+  return [...ctx.classes].sort((a, b) => rank(a.name) - rank(b.name) || a.name.localeCompare(b.name)).map((c) => ({ ...c, suits: suits(c.name) >= 0 }));
+}
+
+const chosenClass = () => ctx.classes.find((c) => c.id === v.classId);
+
+function card(attr: string, value: string | number, on: boolean, name: string, text: string, badge = ""): string {
+  const { esc } = ctx;
+  return `
+    <button type="button" class="wizard-card" ${attr}="${esc(value)}" aria-pressed="${on}" ${v.busy ? "disabled" : ""}>
+      <strong>${esc(name)}</strong>${badge ? `<span class="badge">${esc(badge)}</span>` : ""}
+      <span class="text-muted">${esc(text)}</span>
+    </button>`;
+}
+
+function numbers(info: WizardInfo): string {
+  const r = info.resists;
+  return `
+    <div class="plan-numbers tabular">
+      <span>DPS <strong>${ctx.fmtInt(info.measure.dps)}</strong></span>
+      <span>eHP <strong>${ctx.fmtInt(info.measure.ehp)}</strong></span>
+      <span>Weakest hit <strong>${ctx.fmtInt(info.measure.hit)}</strong> ${ctx.esc(info.measure.hitType)}</span>
+      <span>Resistances: fire ${r.fire}%, cold ${r.cold}%, lightning ${r.lightning}%, chaos ${r.chaos}%</span>
+    </div>`;
+}
+
+const notes = (info: WizardInfo) =>
+  info.notes?.length ? `<ul class="wizard-notes">${info.notes.map((n) => `<li>${ctx.esc(n)}</li>`).join("")}</ul>` : "";
+
+function body(): string {
+  const { esc, fmtSignedPct, fmtInt } = ctx;
+  const info = v.done[v.step];
+  switch (v.step) {
+    case 0:
+      return `<p>How do you like to play?</p>
+        <div class="wizard-grid">${KINDS.map((k) => card("data-wz-kind", k.id, v.kind === k.id, k.name, k.text)).join("")}</div>`;
+    case 1: {
+      const cls = chosenClass();
+      return `<p>Choose a class. The ones that suit your play style come first.</p>
+        <div class="wizard-grid">${classes()
+          .map((c) => card("data-wz-class", c.id, v.classId === c.id, c.name, CLASSES[c.name]?.text || "", v.kind && c.suits ? "Suits you" : ""))
+          .join("")}</div>
+        ${
+          cls
+            ? `<p>Choose an ascendancy for your ${esc(cls.name)}. It is a special tree you unlock later.</p>
+               <div class="wizard-grid">${cls.ascendancies
+                 .filter((a) => a.id > 0)
+                 .map((a) => card("data-wz-asc", a.id, v.ascId === a.id, a.name, ASCENDANCIES[a.name] || ""))
+                 .join("")}</div>`
+            : ""
+        }
+        <label class="wizard-field">Plan the build for level
+          <input id="wz-level" class="field-input" type="number" min="10" max="100" value="${v.level}" />
+        </label>
+        <p class="text-muted">65 is about the end of the story. You can raise it later.</p>`;
+    }
+    case 2: {
+      const good = v.skills.filter((s) => s.fits && !s.setup);
+      const list = v.allSkills || !good.length ? v.skills : good.slice(0, 8);
+      return `<p>Choose the skill you will use most.</p>
+        <p class="text-muted">Sorted by damage in Path of Building with a plain weapon and no other gear. That is only a first hint: read how the skill plays.</p>
+        <div class="wizard-grid" id="wz-skills">${list
+          .map((s) => card("data-wz-skill", s.gemId, v.gemId === s.gemId, s.name, s.detail, s.setup ? "Needs a setup" : !s.fits ? `Needs ${s.attribute}` : ""))
+          .join("")}</div>
+        ${v.skills.length > list.length ? `<button type="button" id="wz-all-skills" class="btn btn-sm" ${v.busy ? "disabled" : ""}>Show All ${v.skills.length}</button>` : ""}`;
+    }
+    case 3:
+      return !info
+        ? `<p>Support gems make your main skill stronger. PathTune tests every support that fits and drops by level ${v.level}, and keeps the best five.</p>
+           <p class="text-muted">Rare Lineage supports are left out.</p>`
+        : `<p>Tested ${info.checked} supports. Fill them in this order, because sockets come one by one:</p>
+           <ol class="wizard-list">${(info.supports || []).map((x) => `<li><strong>${esc(x.name)}</strong> <span class="text-pos">${fmtSignedPct(x.gain)} damage</span></li>`).join("") || "<li>No support raises the damage PoB 2 counts.</li>"}</ol>
+           ${info.unmet.length ? `<p class="text-muted">Your gems need more attributes. The passive tree and gear steps take care of that.</p>` : ""}`;
+    case 4:
+      return `<p>What should your passive points do?</p>
+        <div class="wizard-grid">${GOALS.map((g) => card("data-wz-goal", g.id, !!info && v.goal === g.id, g.name, g.text)).join("")}</div>
+        ${
+          info
+            ? `${numbers(info)}${notes(info)}
+               <p>${info.pointsUsed} points used${info.pointsLeft ? `, ${info.pointsLeft} left` : ""}. ${info.ascUsed} of 8 ascendancy points used.</p>
+               ${info.ascUsed < 8 && v.ascId ? `<p class="text-muted">PoB 2 measures no gain for the other ascendancy passives. Choose those by how you like to play.</p>` : ""}
+               <p class="text-muted">Main passives: ${esc((info.notables || []).map((n) => n.name).join(", "))}</p>`
+            : ""
+        }`;
+    case 5:
+      return !info
+        ? `<p>PathTune picks a goal for each gear slot: an item you can wear at level ${v.level}, the stats to look for, and a rune.</p>
+           <p class="text-muted">These are examples to search for, not items you own. Each stat is a middle roll.</p>`
+        : `${numbers(info)}${notes(info)}
+           <div class="wizard-table-wrap"><table class="wizard-table"><thead><tr><th>Slot</th><th>Look for</th><th>Rune</th></tr></thead><tbody>
+           ${(info.targets || [])
+             .map((t) => `<tr><td><strong>${esc(t.slotName)}</strong><div class="text-muted">${esc(t.baseName)}</div></td><td>${t.stats.map((s) => esc(s.line)).join("<br>")}</td><td>${esc(t.rune || "None")}</td></tr>`)
+             .join("")}
+           </tbody></table></div>
+           <p class="text-muted">These examples are now in the build, so its numbers show what you are aiming for. Swap in your real items as you find them.</p>`;
+    case 6: {
+      const list = [5, 15, 30, 45, 60, 75].filter((l) => l < v.level);
+      return !v.gemId
+        ? `<p>Leveling stages need a main skill. Go back to choose one, or go on without stages.</p>`
+        : !info
+          ? `<p>Stages show what the build looks like on the way: only the points, gems and gear you can have at each level.</p>
+             <div class="btn-row" style="flex-wrap:wrap">${list.map((l) => `<label class="wizard-check"><input type="checkbox" data-wz-level="${l}" ${v.levels.includes(l) ? "checked" : ""} ${v.busy ? "disabled" : ""} /> Level ${l}</label>`).join("")}</div>`
+          : `${stageTable(info, esc, fmtInt)}
+             <p class="text-muted">Early stages use 2 or 3 supports, because more sockets need Jeweller's Orbs. Ascendancy points are not counted before the final stage.</p>`;
+    }
+    default: {
+      const skipped = [2, 3, 4, 5, 6].filter((s) => (s === 2 ? !v.gemId : !v.done[s])).map((s) => STEPS[s]);
+      return `${
+        !v.gemId
+          ? `<p class="warn-strip" id="wz-no-skill">This build has no main skill yet, so its damage means nothing. Go back to Main Skill to choose one.</p>`
+          : info
+          ? info.unmet.length
+            ? `<div class="warn-strip" role="alert"><strong>Still needed</strong><ul>${info.unmet.map((u) => `<li>${esc(u)}</li>`).join("")}</ul></div>`
+            : `<p class="text-pos" id="wz-legal"><strong>Ready. Nothing in this build needs more than level ${v.level} gives.</strong></p>`
+          : ""
+      }
+      ${info ? numbers(info) + notes(info) : ""}
+      ${skipped.length ? `<p class="text-muted">You skipped: ${skipped.join(", ")}. Go back to do them now.</p>` : ""}
+      ${info?.manaShort ? `<p class="text-muted">The main skill costs more mana than you regain. Use a mana flask, or look for mana regeneration.</p>` : ""}
+      <label class="wizard-field">Name <input id="wz-name" class="field-input" type="text" maxlength="80" value="${esc(v.name)}" /></label>
+      <div class="btn-row" style="flex-wrap:wrap">
+        <button type="button" id="wz-save" class="btn btn-primary" ${v.busy ? "disabled" : ""}>Save to My Builds</button>
+        <button type="button" id="wz-planner" class="btn" ${v.busy ? "disabled" : ""}>Download for the In-Game Planner</button>
+        <button type="button" id="wz-code" class="btn" ${v.busy ? "disabled" : ""}>Copy Share Code</button>
+      </div>
+      ${v.told ? `<p class="text-pos" role="status">${esc(v.told)}</p>` : ""}
+      <p class="text-muted">Put the planner file in Documents, My Games, Path of Exile 2, BuildPlanner. The game then shows it in its Build Planner.</p>`;
+    }
+  }
+}
+
+export function stageTable(info: WizardInfo, esc: (v: unknown) => string, fmtInt: (n: number | undefined) => string): string {
+  return `<div class="wizard-table-wrap"><table class="wizard-table" id="wz-stages"><thead><tr><th>Stage</th><th>Main skill</th><th>Points</th><th>DPS</th><th>eHP</th></tr></thead><tbody>
+    ${(info.stages || [])
+      .map((s) => `<tr><td><strong>${esc(s.name)}</strong></td><td>${esc(s.skill)}${s.instead ? ` <span class="text-muted">until yours unlocks</span>` : ""}</td><td>${s.points}</td><td>${fmtInt(s.dps)}</td><td>${fmtInt(s.ehp)}</td></tr>`)
+      .join("")}
+    </tbody></table></div>`;
+}
+
+/** The main button does the step's work first and becomes Next once there is a result. */
+function mainButton(): { label: string; act: () => void; off?: boolean } {
+  const next = () => void go(v.step + 1);
+  switch (v.step) {
+    case 0:
+      return { label: "Next", act: next, off: !v.kind };
+    case 1:
+      return { label: "Next", act: () => void startBuild(), off: !v.classId };
+    case 2:
+      return { label: "Next", act: next, off: !v.gemId };
+    case 3:
+      return v.done[3] ? { label: "Next", act: next } : { label: "Find the Best Supports", act: () => void work("Testing supports…", 3, { op: "supports" }) };
+    case 4:
+      return { label: "Next", act: next, off: !v.done[4] };
+    case 5:
+      return v.done[5] ? { label: "Next", act: next } : { label: "Set Gear Targets", act: () => void work("Testing gear for every slot…", 5, { op: "gear", goal: v.goal }) };
+    case 6:
+      return v.done[6] || !v.gemId
+        ? { label: "Next", act: next }
+        : { label: "Make Leveling Stages", off: !v.levels.some((l) => l < v.level), act: () => void work("Making the stages. This takes about 15 seconds…", 6, { op: "stages", goal: v.goal, levels: v.levels.filter((l) => l < v.level) }) };
+    default:
+      return { label: "Finish", act: () => dlg()?.close() };
+  }
+}
+
+function draw(): void {
+  const d = dlg();
+  if (!d) return;
+  const { esc } = ctx;
+  const main = mainButton();
+  const scroll = d.querySelector(".wizard-body")?.scrollTop || 0;
+  const drawnStep = d.dataset.step;
+  d.dataset.step = String(v.step);
+  d.innerHTML = `
+    <div class="dialog-head">
+      <h1 id="dlg-wizard-title">Start a New Build</h1>
+      <button type="button" id="wz-close" class="btn btn-sm" ${v.busy ? "disabled" : ""}>Close</button>
+    </div>
+    <p class="wizard-progress" id="wz-step" tabindex="-1"><strong>Step ${v.step + 1} of ${STEPS.length}: ${STEPS[v.step]}</strong></p>
+    <progress max="${STEPS.length}" value="${v.step + 1}" aria-label="Steps done"></progress>
+    ${v.busy ? `<p role="status" class="wizard-progress">${esc(v.busy)}</p>` : v.error ? `<p class="warn-strip" role="alert">${esc(v.error)}</p>` : ""}
+    <div class="wizard-body">${body()}</div>
+    <div class="wizard-foot">
+      <button type="button" id="wz-back" class="btn" ${v.busy || v.step === 0 ? "disabled" : ""}>Back</button>
+      ${v.step < STEPS.length - 1 ? `<button type="button" id="wz-skip" class="btn" ${v.busy ? "disabled" : ""}>Skip</button>` : ""}
+      <button type="button" id="wz-next" class="btn btn-primary" ${v.busy || main.off ? "disabled" : ""}>${main.label}</button>
+    </div>`;
+  const wrap = d.querySelector<HTMLElement>(".wizard-body")!;
+  wrap.scrollTop = drawnStep === String(v.step) ? scroll : 0;
+  if (drawnStep !== String(v.step)) d.querySelector<HTMLElement>("#wz-step")?.focus();
+
+  const on = (id: string, fn: () => void) => d.querySelector(`#${id}`)?.addEventListener("click", fn);
+  const each = (attr: string, fn: (value: string) => void) =>
+    d.querySelectorAll<HTMLElement>(`[${attr}]`).forEach((el) => el.addEventListener("click", () => fn(el.getAttribute(attr)!)));
+  on("wz-close", () => d.close());
+  on("wz-next", main.act);
+  on("wz-back", () => void go(v.step === 4 && !v.gemId ? 2 : v.step - 1));
+  on("wz-skip", () => void skip());
+  each("data-wz-kind", (k) => {
+    if (v.kind !== k) v.classId = v.ascId = 0;
+    v.kind = k as Kind;
+    draw();
+  });
+  each("data-wz-class", (id) => {
+    if (v.classId !== Number(id)) v.ascId = 0;
+    v.classId = Number(id);
+    draw();
+  });
+  each("data-wz-asc", (id) => {
+    v.ascId = Number(id);
+    draw();
+  });
+  each("data-wz-skill", (id) => {
+    v.gemId = id;
+    void work("Setting up the skill…", 2, { op: "skill", gemId: id });
+  });
+  each("data-wz-goal", (g) => {
+    v.goal = g as Goal;
+    void work("Planning your passive tree. This takes about 10 seconds…", 4, { op: "tree", goal: g });
+  });
+  on("wz-all-skills", () => {
+    v.allSkills = true;
+    draw();
+  });
+  d.querySelector<HTMLInputElement>("#wz-level")?.addEventListener("change", (e) => {
+    const n = Math.round(Number((e.target as HTMLInputElement).value));
+    v.level = Math.max(10, Math.min(100, n || 65));
+    draw();
+  });
+  d.querySelectorAll<HTMLInputElement>("[data-wz-level]").forEach((el) =>
+    el.addEventListener("change", () => {
+      const l = Number(el.dataset.wzLevel);
+      v.levels = el.checked ? [...v.levels, l].sort((a, b) => a - b) : v.levels.filter((x) => x !== l);
+      draw();
+    })
+  );
+  d.querySelector<HTMLInputElement>("#wz-name")?.addEventListener("input", (e) => {
+    v.name = (e.target as HTMLInputElement).value;
+  });
+  on("wz-save", () => void save());
+  on("wz-planner", () =>
+    void busyRun("Writing the planner file…", async () => {
+      await rename();
+      const { json } = await api.exportPoe2Planner();
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+      a.download = `${fileName()}.build`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      v.told = "Planner file downloaded. Look in your Downloads folder.";
+    })
+  );
+  on("wz-code", () =>
+    void busyRun("Making the share code…", async () => {
+      await rename();
+      await navigator.clipboard.writeText((await api.exportCode()).code);
+      v.told = "Share code copied.";
+    })
+  );
+}
+
+const fileName = () => (v.name.trim() || "New Build").replace(/[^\p{L}\p{N} _-]+/gu, "").trim() || "New Build";
+
+/** Runs one job with the buttons off, and shows its error in the window. A closed or restarted wizard ignores late answers. */
+async function busyRun(text: string, job: (live: () => boolean) => Promise<void>): Promise<void> {
+  const mine = ++run;
+  v.busy = text;
+  v.error = "";
+  v.told = "";
+  draw();
+  try {
+    await job(() => mine === run);
+  } catch (e) {
+    if (mine === run) v.error = (e as Error).message;
+  }
+  if (mine !== run) return;
+  v.busy = "";
+  draw();
+}
+
+async function work(text: string, step: number, params: Record<string, unknown>): Promise<void> {
+  // The later steps were made for the old choice
+  for (let s = step; s < STEPS.length; s++) delete v.done[s];
+  if (params.op === "start") v.named = "";
+  await busyRun(text, async (live) => {
+    const snap = await api.wizard(params);
+    if (live()) v.done[step] = snap.wizard;
+    await ctx.onBuild(snap, params.op === "start");
+  });
+}
+
+async function startBuild(): Promise<void> {
+  const cls = chosenClass();
+  if (!cls) return;
+  v.gemId = "";
+  v.skills = [];
+  v.allSkills = false;
+  v.name = `New ${cls.ascendancies.find((a) => a.id === v.ascId && a.id > 0)?.name || cls.name}`;
+  await work("Making a new build…", 1, { op: "start", classId: v.classId, ascendClassId: v.ascId, level: v.level, name: v.name });
+  if (v.done[1]) await go(2);
+}
+
+async function go(step: number): Promise<void> {
+  v.step = Math.max(0, Math.min(STEPS.length - 1, step));
+  v.error = "";
+  draw();
+  if (v.step === 2 && !v.skills.length) {
+    await busyRun("Measuring skills…", async (live) => {
+      const { skills } = await api.wizardSkills(v.kind);
+      if (live()) v.skills = skills;
+    });
+  }
+  if (v.step === 7) {
+    const cls = chosenClass();
+    const who = cls?.ascendancies.find((a) => a.id === v.ascId && a.id > 0)?.name || cls?.name || "Build";
+    const skill = v.skills.find((s) => s.gemId === v.gemId)?.name;
+    if (v.name === `New ${who}` && skill) v.name = `${who} ${skill}`;
+    await work("Checking every requirement…", 7, { op: "finish" });
+  }
+}
+
+/** Skip leaves the step undone. A build still needs a class, so skipping that one takes the best match. */
+async function skip(): Promise<void> {
+  if (v.step === 0) v.kind = "";
+  if (v.step === 1) {
+    v.classId ||= classes()[0].id;
+    return startBuild();
+  }
+  if (v.step === 2 && !v.gemId) return go(4);
+  return go(v.step + 1);
+}
+
+async function rename(): Promise<void> {
+  const name = v.name.trim() || "New Build";
+  if (name === v.named) return;
+  await ctx.onBuild(await api.setCharacter({ name }), false);
+  v.named = name;
+}
+
+async function save(): Promise<void> {
+  await busyRun("Saving…", async (live) => {
+    await rename();
+    const taken = new Set((await api.libraryList()).builds.map((b) => b.relPath.toLowerCase()));
+    // Never write over a build that is already there
+    let name = fileName();
+    for (let i = 2; taken.has(`${name}.xml`.toLowerCase()) && v.saved !== name; i++) name = `${fileName()} (${i})`;
+    const res = await api.librarySave(`${name}.xml`, v.name.trim() || name);
+    if (live()) {
+      v.saved = name;
+      v.told = `Saved as ${name}.`;
+    }
+    await ctx.onSaved(res.saved.relPath, res.saved.xmlHash);
+  });
+}

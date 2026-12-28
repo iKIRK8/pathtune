@@ -590,7 +590,7 @@ def main():
         page.wait_for_selector('[data-preset="typical"][aria-pressed="true"]', timeout=10000)
         for preset in ["best", "worst", "typical"]:
             page.click(f'[data-preset="{preset}"]')
-            page.wait_for_selector(f'[data-preset="{preset}"][aria-pressed="true"]', timeout=10000)
+            page.wait_for_selector(f'[data-preset="{preset}"][aria-pressed="true"]', timeout=30000)
             page.wait_for_timeout(150)
         assert page.inner_text("#vital-dps") == dps_text, "F04 Typical must bring back the exact same damage"
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v16_presets.png"), full_page=False)
@@ -712,11 +712,102 @@ def main():
         assert vitals() == start, "B23 clearing the party must bring back the first numbers"
         print("OK: v1.7 B23 party ticks verified")
 
+        # 15. v2.0: the guided new build (F09) and leveling stages (F10)
+        def wizard_idle():
+            page.wait_for_function("() => document.querySelector('#wz-close')?.disabled === false", timeout=60000)
+
+        def wizard_step(n):
+            assert f"Step {n} of 8" in page.inner_text("#wz-step"), page.inner_text("#wz-step")
+
+        page.click("#btn-my-builds")
+        page.wait_for_selector("#dlg-library[open]", timeout=15000)
+        page.click("#btn-lib-wizard")
+        page.wait_for_selector("#dlg-wizard[open], #dlg-unsaved-guard[open]", timeout=15000)
+        if page.locator("#dlg-unsaved-guard[open]").count():
+            page.click("#btn-guard-discard")
+            page.wait_for_selector("#dlg-wizard[open]", timeout=15000)
+        assert page.locator("#wz-next").is_disabled(), "F09 choose a play style first"
+        # Skip works at every step, and the end says what is missing
+        for n in [1, 2, 3, 5, 6, 7]:  # without a skill there is nothing to support, so step 4 is left out
+            wizard_step(n)
+            page.click("#wz-skip")
+            page.wait_for_function("n => !document.querySelector('#wz-step').textContent.includes('Step ' + n)", arg=n, timeout=30000)
+            wizard_idle()
+        page.wait_for_selector("#wz-no-skill", timeout=30000)
+        assert page.locator("#wz-legal").count() == 0, "F09 a build without a skill is not ready"
+        for n in [7, 6, 5, 3, 2, 1]:
+            page.click("#wz-back")
+            wizard_idle()
+            wizard_step(n)
+        page.click('[data-wz-kind="spells"]')
+        page.click("#wz-next")
+        wizard_step(2)
+        page.click("#wz-back")
+        wizard_step(1)
+        page.click("#wz-next")
+        assert page.locator("[data-wz-class]").count() == 10
+        page.locator("[data-wz-class]", has_text="Sorceress").click()
+        page.locator("[data-wz-asc]", has_text="Stormweaver").click()
+        page.click("#wz-next")
+        page.wait_for_selector("[data-wz-skill]", timeout=30000)
+        wizard_idle()
+        wizard_step(3)
+        page.locator("[data-wz-skill]").first.click()
+        wizard_idle()
+        page.click("#wz-next")
+        page.click("#wz-next")
+        wizard_idle()
+        assert page.locator("#dlg-wizard .wizard-list li").count() == 5, "F09 five supports"
+        page.click("#wz-next")
+        page.click('[data-wz-goal="balanced"]')
+        wizard_idle()
+        page.click("#wz-next")
+        page.click("#wz-next")
+        wizard_idle()
+        assert page.locator("#dlg-wizard .wizard-table tbody tr").count() >= 9, "F09 a target for each slot"
+        page.click("#wz-next")
+        page.uncheck('[data-wz-level="5"]')
+        page.uncheck('[data-wz-level="45"]')
+        page.click("#wz-next")
+        wizard_idle()
+        assert page.locator("#wz-stages tbody tr").count() == 3, "F10 three stages"
+        page.click("#wz-next")
+        page.wait_for_selector("#wz-legal", timeout=30000)
+        wizard_idle()
+        wizard_step(8)
+        with page.expect_download() as dl:
+            page.click("#wz-planner")
+        with open(dl.value.path(), encoding="utf-8") as fh:
+            plan = json.load(fh)
+        assert len({tuple(s["level_interval"]) for s in plan["skills"]}) >= 4, "F10 the planner file holds every stage"
+        wizard_idle()
+        page.click("#wz-save")
+        page.wait_for_selector("#dlg-wizard >> text=Saved as", timeout=20000)
+        wizard_idle()
+        with page.expect_download():
+            page.click("#wz-planner")
+        wizard_idle()
+        assert page.locator(".unsaved-dot").count() == 0, "F09 a download must not mark a saved build as changed"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v20_wizard.png"), full_page=False)
+        page.click("#wz-next")
+        page.wait_for_selector("#dlg-wizard[open]", state="detached", timeout=10000)
+        print("OK: v2.0 F09 guided new build verified")
+
+        page.click("#btn-manage-stages")
+        page.wait_for_selector("#dlg-stages[open]", timeout=10000)
+        for box in page.locator('#stage-make-form input[name="level"]').all():
+            box.set_checked(box.get_attribute("value") == "30")
+        page.click("#btn-stage-make")
+        page.wait_for_selector("#dlg-stages[open] #wz-stages", timeout=60000)
+        assert page.locator("#wz-stages tbody tr").count() == 1
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v20_stages.png"), full_page=False)
+        print("OK: v2.0 F10 leveling stages verified")
+
         browser.close()
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v1.7.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v2.0.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

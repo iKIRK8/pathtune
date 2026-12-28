@@ -1219,6 +1219,15 @@ impl EngineSupervisor {
         Ok(snap)
     }
 
+    /// One step of the guided new build, or the leveling stages. `start` opens a blank build; `skills` only measures.
+    pub fn wizard(&self, params: Value) -> Result<Value, EngineError> {
+        match params["op"].as_str().unwrap_or("") {
+            "skills" => self.cached_worker_call("wizard", params),
+            "start" => Ok(self.call_worker_load("wizard", params)?.0),
+            _ => Ok(self.call_worker("wizard", params, true)?.0),
+        }
+    }
+
     pub fn budget_plan(&self, params: Value) -> Result<Value, EngineError> {
         self.cached_worker_call("budget_plan", params)
     }

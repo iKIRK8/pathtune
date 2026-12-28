@@ -1285,6 +1285,12 @@ local function getLoadoutNames()
 	return names
 end
 
+-- The level a leveling stage was made for (nil for other stages)
+local function stageLevelOf(configSetId)
+	local set = configSetId and build.configTab.configSets[configSetId]
+	return set and tonumber(set.input.pathtuneStageLevel) or nil
+end
+
 local function extractSets()
 	local rawNames = getLoadoutNames()
 	local loadouts = {}
@@ -1299,6 +1305,7 @@ local function extractSets()
 			skillSetId = num(lo.skillSetId),
 			configSetId = num(lo.configSetId),
 			active = (idx == activeIdx),
+			level = stageLevelOf(lo.configSetId),
 		}
 	end
 	local treeSpecs = {}
@@ -2397,7 +2404,8 @@ local function resolveSafeGemLevel(gemData)
 	if not (ge and type(ge.levels) == "table" and #ge.levels > 0) then
 		return 1
 	end
-	local maxLvl = #ge.levels
+	-- Levels above the natural maximum only come from gear
+	local maxLvl = math.min(#ge.levels, num(gemData.naturalMaxLevel) > 0 and gemData.naturalMaxLevel or #ge.levels)
 	local charLvl = math.max(1, num(build and build.characterLevel or 1))
 	local out = build and build.calcsTab and build.calcsTab.mainOutput or {}
 	local curStr, curDex, curInt = num(out.Str), num(out.Dex), num(out.Int)
@@ -3190,13 +3198,9 @@ Upgrade.HIT_TYPES = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
 function Upgrade.unspentPoints()
 	local used, _, _, _, w1, w2, w3 = build.spec:CountAllocNodes()
 	local level = num(build.characterLevel)
-	local quest = 0
-	for _, act in ipairs(build.acts or {}) do
-		if level >= act.level then quest = act.questPoints end
-	end
 	local extra = num(build.calcsTab.mainOutput and build.calcsTab.mainOutput.ExtraPoints)
 	local shared = num(w1) + num(w2) + num(w3) - math.max(num(w1), num(w2), num(w3))
-	return math.max(0, level - 1 + quest + extra + shared - num(used))
+	return math.max(0, Upgrade.W.pointsAt(level) + extra + shared - num(used))
 end
 
 function Upgrade.measure(out)
@@ -3484,7 +3488,8 @@ function Upgrade.anoints(goal, calcFunc, baseOut, limit)
 end
 
 -- "Your current item plus these two stats". The stats are ones that can really roll on that base at this level.
-function Upgrade.gear(goal, calcFunc, baseOut, limit)
+-- One-line modifiers the character's level can find. Without `all`, only those PathTune can also search for on the trade site.
+function Upgrade.modPool(all)
 	local level = num(build.characterLevel)
 	local wanted = {}
 	for _, spec in ipairs(TRADE_STAT_SPECS) do wanted[spec.hash] = true end
@@ -3493,12 +3498,27 @@ function Upgrade.gear(goal, calcFunc, baseOut, limit)
 		if type(m) == "table" and m[1] and not m[2] and m.source == nil and (m.type == "Prefix" or m.type == "Suffix")
 			and num(m.level) <= level and type(m.tradeHashes) == "table" then
 			local h = next(m.tradeHashes)
-			if h and next(m.tradeHashes, h) == nil and wanted[tonumber(h)] then
+			if h and next(m.tradeHashes, h) == nil and (all or wanted[tonumber(h)]) then
 				pool[#pool + 1] = { id = tostring(id), hash = tonumber(h), mod = m }
 			end
 		end
 	end
 	table.sort(pool, function(a, b) return a.id < b.id end)
+	return pool
+end
+
+-- The best tier of each of them that this base can have
+function Upgrade.bestRolls(pool, base)
+	local tags, best = CraftHelpers.buildBaseTagSet(base), {}
+	for _, p in ipairs(pool) do
+		local cur = best[p.hash]
+		if (not cur or num(p.mod.level) > num(cur.level)) and CraftHelpers.canModSpawnOnTags(p.mod, tags) then best[p.hash] = p.mod end
+	end
+	return best
+end
+
+function Upgrade.gear(goal, calcFunc, baseOut, limit)
+	local pool = Upgrade.modPool()
 	local protected = {}
 	for _, w in ipairs(computeWeakestSlots()) do
 		for _, warn in ipairs(w.sustainWarnings or {}) do
@@ -3516,12 +3536,7 @@ function Upgrade.gear(goal, calcFunc, baseOut, limit)
 			if okItem and start and start.base then
 				local have = {}
 				for _, ml in ipairs(start.explicitModLines or {}) do have[CraftHelpers.normalizeModTemplate(stripColorCodes(tostring(ml.line or "")))] = true end
-				local tags = CraftHelpers.buildBaseTagSet(start.base)
-				local bestRoll = {}
-				for _, p in ipairs(pool) do
-					local cur = bestRoll[p.hash]
-					if (not cur or num(p.mod.level) > num(cur.level)) and CraftHelpers.canModSpawnOnTags(p.mod, tags) then bestRoll[p.hash] = p.mod end
-				end
+				local bestRoll = Upgrade.bestRolls(pool, start.base)
 				local function withLines(lines)
 					local c = Upgrade.clone(start)
 					for _, l in ipairs(lines) do table.insert(c.explicitModLines, { line = l }) end
@@ -4261,6 +4276,8 @@ function Upgrade.changeName(cmd, params)
 		if op == "toggle" then return (n and n.alloc and "refunded " or "allocated ") .. name end
 		if op == "set_attribute" then return "set an attribute passive to " .. tostring(params.attribute) end
 		return "changed " .. name
+	elseif cmd == "wizard" then
+		return ({ skill = "chose a main skill", supports = "chose supports", tree = "planned the passive tree", gear = "set gear targets", stages = "made leveling stages" })[op] or "checked requirements"
 	elseif cmd == "set_character" then
 		if params.classId ~= nil then return "changed class" end
 		if params.ascendClassId ~= nil then return "changed ascendancy" end
@@ -4278,6 +4295,1046 @@ function Upgrade.changeName(cmd, params)
 	end
 end
 
+-- ---------------------------------------------------------------------------
+-- Guided New Build (F09) and Leveling Stages (F10)
+-- ---------------------------------------------------------------------------
+Upgrade.W = {
+	MARK = "pathtuneStageLevel", -- saved with a stage's settings: the level the stage is made for
+	MAIN = "pathtuneStageSkill", -- the place of the stage's main skill in its skill list, which PoB 2 keeps only once per build
+	ORDER = "pathtunePassiveOrder", -- saved with the final stage: passives in the order to take them
+	SUPPORT_LEVEL = { 1, 16, 33, 45, 55 }, -- level from which uncut support gems of each tier drop (poe2db)
+	ATTRS = { { "Str", "Strength", "reqStr", "str" }, { "Dex", "Dexterity", "reqDex", "dex" }, { "Int", "Intelligence", "reqInt", "int" } },
+}
+
+function Upgrade.W.act(level)
+	local index = 1
+	for i, act in ipairs(build.acts or {}) do
+		if level >= act.level then index = i end
+	end
+	return index
+end
+
+-- Passive points at a level, with the quest points PoB 2 expects by then
+function Upgrade.W.pointsAt(level)
+	local act = (build.acts or {})[Upgrade.W.act(level)]
+	return level - 1 + num(act and act.questPoints)
+end
+
+function Upgrade.W.setLevel(level)
+	build.characterLevel = level
+	build.characterLevelAutoMode = false
+	build.configTab.input.resistancePenalty = -10 * (Upgrade.W.act(level) - 1)
+	build.configTab:BuildModList()
+end
+
+function Upgrade.W.calc()
+	build.calcsTab:BuildOutput()
+	return build.calcsTab.mainOutput
+end
+
+function Upgrade.W.ownGems(grp)
+	if grp.source then return {} end
+	local list = {}
+	for i, gm in ipairs(grp.gemList or {}) do
+		if gm.gemData and gm.gemData.grantedEffect and not gm.fromItem and not gm.fromNode and not gm.fromTree then
+			list[#list + 1] = { index = i, gem = gm, data = gm.gemData, support = gm.gemData.grantedEffect.support == true }
+		end
+	end
+	return list
+end
+
+-- Highest gem level the character level allows, and the highest its attributes allow too. A gem cannot be cut below its tier.
+function Upgrade.W.gemLevel(gd)
+	local out, levels = build.calcsTab.mainOutput or {}, gd.grantedEffect.levels
+	local byLevel, legal
+	for lvl = math.max(1, num(gd.Tier)), math.min(#levels, num(gd.naturalMaxLevel) > 0 and gd.naturalMaxLevel or 20) do
+		local req = levels[lvl] and num(levels[lvl].levelRequirement) or math.huge
+		if req <= num(build.characterLevel) then
+			byLevel = lvl
+			local ok = true
+			for _, a in ipairs(Upgrade.W.ATTRS) do
+				if calcLib.getGemStatRequirement(req, num(gd[a[3]]), false) > num(out[a[1]]) then ok = false end
+			end
+			if ok then legal = lvl end
+		end
+	end
+	return byLevel, legal
+end
+
+-- Everything the character cannot use yet, in plain words. Empty means the build is legal for its level.
+function Upgrade.W.unmet()
+	local out, level, list = build.calcsTab.mainOutput or {}, num(build.characterLevel), {}
+	for _, a in ipairs(Upgrade.W.ATTRS) do
+		local short = num(out["Req" .. a[1]]) - num(out[a[1]])
+		if short > 0 then list[#list + 1] = string.format("Needs %d more %s.", math.ceil(short), a[2]) end
+	end
+	if num(out.SpiritUnreserved) < 0 then list[#list + 1] = string.format("Needs %d more Spirit.", -num(out.SpiritUnreserved)) end
+	local used, asc, _, _, w1, w2, w3 = build.spec:CountAllocNodes()
+	local shared = num(w1) + num(w2) + num(w3) - math.max(num(w1), num(w2), num(w3))
+	local over = num(used) - shared - num(out.ExtraPoints) - Upgrade.W.pointsAt(level)
+	if over > 0 then list[#list + 1] = string.format("Uses %d more passive points than level %d gives.", over, level) end
+	if num(asc) > 8 then list[#list + 1] = "Uses more than 8 ascendancy points." end
+	for _, grp in ipairs(build.skillsTab.socketGroupList) do
+		local supports = 0
+		for _, g in ipairs(Upgrade.W.ownGems(grp)) do
+			local name = stripColorCodes(g.data.name)
+			if g.support then
+				supports = supports + 1
+				local tier = Upgrade.W.SUPPORT_LEVEL[num(g.data.Tier)]
+				if tier and tier > level then list[#list + 1] = string.format("%s drops from level %d.", name, tier) end
+			else
+				local ld = g.data.grantedEffect.levels[num(g.gem.level)]
+				if ld and num(ld.levelRequirement) > level then
+					list[#list + 1] = string.format("%s level %d needs character level %d.", name, num(g.gem.level), num(ld.levelRequirement))
+				elseif num(g.gem.level) < num(g.data.Tier) then
+					list[#list + 1] = string.format("%s cannot be lower than gem level %d.", name, num(g.data.Tier))
+				end
+			end
+		end
+		if supports > 5 then list[#list + 1] = "A skill holds at most 5 supports." end
+	end
+	for _, eq in ipairs(Upgrade.equipped()) do
+		local req = eq.item and num(eq.item.requirements.level) or 0
+		if req > level then list[#list + 1] = string.format("The %s needs level %d.", eq.slot, req) end
+	end
+	return list
+end
+
+-- Which of the four play styles a skill belongs to
+function Upgrade.W.kindOf(gd)
+	local t = gd.tags or {}
+	if t.minion then return "minions" end
+	if t.attack then return t.melee and "melee" or "ranged" end
+	return t.spell and "spells" or nil
+end
+
+function Upgrade.W.weaponTypes(gd)
+	local kind, list = Upgrade.W.kindOf(gd), {}
+	for t, ok in pairs(type(gd.grantedEffect.weaponTypes) == "table" and gd.grantedEffect.weaponTypes or {}) do
+		if ok and SLOT_TO_BASE_TYPES[t] then list[#list + 1] = t end
+	end
+	table.sort(list)
+	if #list > 0 then return list end
+	if kind == "minions" then return { "Sceptre" } end
+	return kind == "spells" and { "Wand", "Staff" } or {}
+end
+
+-- The strongest bases of a type the character can wear now, highest level first. Runeforged and Runemastered
+-- bases are left out: they are made with a special craft and do not simply drop.
+function Upgrade.W.bases(types, limit)
+	local out, list, seen = build.calcsTab.mainOutput or {}, {}, {}
+	for _, b in pairs(data.itemBases) do
+		if types[b.type] and not b.hidden and (b.name or "") ~= "" and not b.name:find("^Rune%a+ed ") and not seen[b.name] and num(b.req and b.req.level) <= num(build.characterLevel) then
+			local ok = true
+			for _, a in ipairs(Upgrade.W.ATTRS) do
+				if num(b.req and b.req[a[4]]) > num(out[a[1]]) then ok = false end
+			end
+			if ok then
+				seen[b.name] = true
+				list[#list + 1] = { name = b.name, base = b, level = num(b.req and b.req.level) }
+			end
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.level ~= b.level then return a.level > b.level end
+		return a.name < b.name
+	end)
+	while #list > limit do table.remove(list) end
+	return list
+end
+
+function Upgrade.W.itemText(base, title, lines)
+	local implicits = {}
+	for line in tostring(base.implicit or ""):gmatch("[^\n]+") do implicits[#implicits + 1] = interpolateModRanges(line, 50) end
+	local text = { title and "Rarity: RARE" or "Rarity: NORMAL" }
+	if title then text[#text + 1] = title end
+	text[#text + 1] = base.name
+	if title and num(base.socketLimit) > 0 then text[#text + 1] = "Sockets: S" end
+	text[#text + 1] = "Implicits: " .. #implicits
+	for _, l in ipairs(implicits) do text[#text + 1] = l end
+	for _, l in ipairs(lines or {}) do text[#text + 1] = l end
+	return table.concat(text, "\n")
+end
+
+function Upgrade.W.setNote(slot, note)
+	build.itemsTab.slots[slot].note = note
+	build.itemsTab.activeItemSet[slot].note = note
+end
+
+function Upgrade.W.unequip(slot)
+	local ctrl = build.itemsTab.slots[slot]
+	local id = num(ctrl.selItemId)
+	ctrl:SetSelItemId(0)
+	build.itemsTab.activeItemSet[slot].selItemId = 0
+	Upgrade.W.setNote(slot, nil)
+	if id == 0 then return end
+	for _, set in pairs(build.itemsTab.itemSets) do
+		for _, s in pairs(set) do
+			if type(s) == "table" and s.selItemId == id then return end
+		end
+	end
+	if build.itemsTab.items[id] then build.itemsTab:DeleteItem(build.itemsTab.items[id], true) end
+end
+
+function Upgrade.W.equip(slot, raw)
+	Upgrade.W.unequip(slot)
+	local item = new("Item"):Item(raw)
+	if not item.base then error("Unknown item base.") end
+	build.itemsTab:AddItem(item, true)
+	build.itemsTab.slots[slot]:SetSelItemId(item.id)
+	build.itemsTab.activeItemSet[slot].selItemId = item.id
+	build.itemsTab:PopulateSlots()
+	return item
+end
+
+-- A plain weapon that fits the skill: the one that measures best
+function Upgrade.W.bestWeapon(gd)
+	local calcFunc = build.calcsTab:GetMiscCalculator()
+	local best
+	for _, t in ipairs(Upgrade.W.weaponTypes(gd)) do
+		for _, b in ipairs(Upgrade.W.bases(SLOT_TO_BASE_TYPES[t], 3)) do
+			local raw = Upgrade.W.itemText(b.base)
+			local ok, out = pcall(function() return calcFunc({ repSlotName = "Weapon 1", repItem = new("Item"):Item(raw) }) end)
+			local dps = ok and out and dpsOf(out) or 0
+			if not best or dps > best.dps * 1.0001 then best = { dps = dps, raw = raw, name = b.name, out = ok and out or {} } end
+		end
+	end
+	return best
+end
+
+function Upgrade.W.setSkill(gd, level)
+	local tab = build.skillsTab
+	for i = #tab.socketGroupList, 1, -1 do
+		if not tab.socketGroupList[i].source then table.remove(tab.socketGroupList, i) end
+	end
+	local byLevel, legal = Upgrade.W.gemLevel(gd)
+	local grp = {
+		label = "", enabled = true, includeInFullDPS = false, groupCount = 1, mainActiveSkill = 1, mainActiveSkillCalcs = 1,
+		gemList = { newGemInstance(gd, level or legal or byLevel, 0) },
+	}
+	table.insert(tab.socketGroupList, 1, grp)
+	tab:ProcessSocketGroup(grp)
+	Upgrade.W.focus(grp)
+	return grp
+end
+
+-- Items can add skill groups of their own, so the main skill is found again after every change
+function Upgrade.W.focus(grp)
+	for i, g in ipairs(build.skillsTab.socketGroupList) do
+		if g == grp then
+			build.mainSocketGroup = i
+			build.calcsTab.input.skill_number = i
+		end
+	end
+	return Upgrade.W.calc()
+end
+
+-- Damaging skills of one play style, measured with a plain weapon. legalOnly also asks for the attributes the character has now.
+function Upgrade.W.rankSkills(kind, legalOnly)
+	local found, seen = {}, {}
+	for id, gd in pairs(data.gems) do
+		local ge = gd.grantedEffect
+		local k = ge and not ge.support and num(gd.Tier) > 0 and not gd.hidden and Upgrade.W.kindOf(gd)
+		if k and (not kind or k == kind) then
+			local prev = seen[gd.name]
+			if not prev or tostring(id) < tostring(prev.id) then seen[gd.name] = { id = id, data = gd, kind = k } end
+		end
+	end
+	for _, c in pairs(seen) do found[#found + 1] = c end
+	table.sort(found, function(a, b) return tostring(a.id) < tostring(b.id) end)
+	local tab, savedGroups, savedMain = build.skillsTab, build.skillsTab.socketGroupList, build.mainSocketGroup
+	local cls, list = build.spec.curClass, {}
+	local ok, err = pcall(function()
+		for _, c in ipairs(found) do
+			local gd = c.data
+			local byLevel, legal = Upgrade.W.gemLevel(gd)
+			local level = legalOnly and legal or not legalOnly and byLevel
+			if level then
+				tab.socketGroupList = {}
+				Upgrade.W.setSkill(gd, level)
+				local w = Upgrade.W.bestWeapon(gd)
+				local spirit = w and num(w.out.SpiritUnreserved) or 0
+				if w and w.dps > 0 and spirit >= 0 then
+					local main = Upgrade.W.ATTRS[1]
+					for _, a in ipairs(Upgrade.W.ATTRS) do if num(gd[a[3]]) > num(gd[main[3]]) then main = a end end
+					list[#list + 1] = {
+						gemId = tostring(c.id), name = stripColorCodes(gd.name), kind = c.kind, level = level, dps = w.dps, weapon = w.name,
+						tags = gd.tagString or "", detail = stripColorCodes(gd.grantedEffect.description or ""),
+						attribute = main[2], fits = num(cls["base_" .. main[4]]) >= 11,
+						-- These measure high but do little until another skill sets them up
+						setup = (gd.tagString or ""):find("Payoff") ~= nil or (gd.tagString or ""):find("Detonator") ~= nil or (gd.tagString or ""):find("Conditional") ~= nil,
+					}
+				end
+			end
+		end
+	end)
+	tab.socketGroupList = savedGroups
+	build.mainSocketGroup = savedMain
+	build.calcsTab.input.skill_number = savedMain
+	Upgrade.W.calc()
+	if not ok then error(err, 0) end
+	table.sort(list, function(a, b)
+		if a.fits ~= b.fits then return a.fits end
+		if a.setup ~= b.setup then return b.setup end
+		if a.dps ~= b.dps then return a.dps > b.dps end
+		return a.gemId < b.gemId
+	end)
+	return list
+end
+
+-- Adds the support that measures best until the skill holds `limit` of them
+function Upgrade.W.pickSupports(grp, limit, legalOnly)
+	local picked, checked = {}, 0
+	while true do
+		local out0 = Upgrade.W.focus(grp)
+		local active = findActiveSkillForGroup(grp)
+		local have = {}
+		for _, g in ipairs(Upgrade.W.ownGems(grp)) do if g.support then have[#have + 1] = g.data.grantedEffect end end
+		if not active or #have >= limit then break end
+		local base, best, tested = Upgrade.measure(out0), nil, 0
+		for id, gd in pairs(data.gems) do
+			local ge = gd.grantedEffect
+			local tier = num(gd.Tier)
+			if ge and ge.support and tier > 0 and not gd.hidden and not (gd.tags and gd.tags.lineage) and (Upgrade.W.SUPPORT_LEVEL[tier] or 999) <= num(build.characterLevel) then
+				local ok, fits = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, active)
+				local clash = not (ok and fits)
+				for _, h in ipairs(have) do clash = clash or Upgrade.sameFamily(ge, h) end
+				if not clash then
+					tested = tested + 1
+					local out = Upgrade.tryGems(grp, { [#grp.gemList + 1] = newGemInstance(gd, 1, 0) })
+					if out and num(out.SpiritUnreserved) >= math.min(0, num(out0.SpiritUnreserved)) then
+						local short = false
+						for _, a in ipairs(Upgrade.W.ATTRS) do
+							local req = num(out["Req" .. a[1]])
+							if legalOnly and req > num(out[a[1]]) and req > num(out0["Req" .. a[1]]) then short = true end
+						end
+						local gain = pctDiff(dpsOf(out), base.dps)
+						if not short and gain > 0.5 and (not best or gain > best.gain or (gain == best.gain and tostring(id) < best.gemId)) then
+							best = { gemId = tostring(id), data = gd, gain = gain, before = base.dps, after = dpsOf(out) }
+						end
+					end
+				end
+			end
+		end
+		checked = math.max(checked, tested)
+		if not best then break end
+		grp.gemList[#grp.gemList + 1] = newGemInstance(best.data, 1, 0)
+		build.skillsTab:ProcessSocketGroup(grp)
+		picked[#picked + 1] = { gemId = best.gemId, name = stripColorCodes(best.data.name), gain = best.gain, before = best.before, after = best.after }
+	end
+	return picked, checked
+end
+
+function Upgrade.W.mainGroup()
+	return build.skillsTab.socketGroupList[math.floor(num(build.mainSocketGroup))]
+end
+
+function Upgrade.W.mainGem()
+	local grp = Upgrade.W.mainGroup()
+	for _, g in ipairs(grp and Upgrade.W.ownGems(grp) or {}) do
+		if not g.support then return g, grp end
+	end
+end
+
+-- Raises or lowers skill gems to the highest level the character can use. maxLevels keeps a stage at or below the final build.
+function Upgrade.W.refit(maxLevels)
+	Upgrade.W.calc()
+	for _, grp in ipairs(build.skillsTab.socketGroupList) do
+		for _, g in ipairs(Upgrade.W.ownGems(grp)) do
+			if not g.support then
+				local byLevel, legal = Upgrade.W.gemLevel(g.data)
+				local want = legal or math.max(1, num(g.data.Tier))
+				if maxLevels and maxLevels[g.data.name] then want = math.min(want, maxLevels[g.data.name]) end
+				if g.gem.level ~= want then
+					g.gem.level = want
+					build.skillsTab:ProcessSocketGroup(grp)
+				end
+			end
+		end
+	end
+	return Upgrade.W.calc()
+end
+
+-- The first attribute an item needs more of than the character has
+function Upgrade.W.tooHeavy(item, out)
+	local req = item.requirements
+	for i, key in ipairs({ "str", "dex", "int" }) do
+		local a = Upgrade.W.ATTRS[i]
+		if num(req[key .. "Mod"] or req[key]) > num(out[a[1]]) then return a[2] end
+	end
+end
+
+-- Makes the build legal: free points go to missing attributes first, then the last support that asks too much is left out.
+function Upgrade.W.makeLegal(mayTakePoints, maxLevels)
+	local notes, taken = {}, 0
+	for _ = 1, 60 do
+		local out = Upgrade.W.refit(maxLevels)
+		local short
+		for _, a in ipairs(Upgrade.W.ATTRS) do
+			if num(out["Req" .. a[1]]) > num(out[a[1]]) then short = a break end
+		end
+		if not short then
+			-- Skills that stay on use Spirit, and Spirit comes from quests and gear: the last one goes first
+			if num(out.SpiritUnreserved) >= 0 then break end
+			local main, dropped = Upgrade.W.mainGroup(), nil
+			for gi = #build.skillsTab.socketGroupList, 1, -1 do
+				local grp = build.skillsTab.socketGroupList[gi]
+				for _, g in ipairs(grp ~= main and not dropped and Upgrade.W.ownGems(grp) or {}) do
+					if not dropped and grp.enabled and not g.support and g.data.grantedEffect.skillTypes[SkillType.HasReservation] then
+						dropped = stripColorCodes(g.data.name)
+						table.remove(build.skillsTab.socketGroupList, gi)
+					end
+				end
+			end
+			if not dropped then break end
+			Upgrade.W.focus(main)
+			notes[#notes + 1] = string.format("Left out %s: it needs more Spirit.", dropped)
+			goto continue
+		end
+		local node
+		if mayTakePoints then
+			local free = Upgrade.unspentPoints()
+			for _, n in pairs(build.spec.nodes) do
+				if n.isAttribute and not n.alloc and n.path and #n.path <= free and not (n.ascendancyName and n.ascendancyName ~= "") then
+					if not node or #n.path < #node.path or (#n.path == #node.path and n.id < node.id) then node = n end
+				end
+			end
+		end
+		if node then
+			taken = taken + #node.path
+			allocPassive(node)
+		else
+			local dropped
+			for gi = #build.skillsTab.socketGroupList, 1, -1 do
+				local grp = build.skillsTab.socketGroupList[gi]
+				local gems = Upgrade.W.ownGems(grp)
+				for i = #gems, 1, -1 do
+					if not dropped and gems[i].support and num(gems[i].data[short[3]]) > 0 then
+						dropped = stripColorCodes(gems[i].data.name)
+						table.remove(grp.gemList, gems[i].index)
+						build.skillsTab:ProcessSocketGroup(grp)
+					end
+				end
+			end
+			-- With no support to leave out, it is an item that asks for too much
+			if not dropped then
+				for _, slotName in ipairs(Upgrade.W.GEAR) do
+					local ctrl = build.itemsTab.slots[slotName]
+					local item = num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId]
+					if not dropped and item and Upgrade.W.tooHeavy(item, out) == short[2] then
+						dropped = item.name
+						Upgrade.W.unequip(slotName)
+					end
+				end
+			end
+			if not dropped then break end
+			notes[#notes + 1] = string.format("Left out %s: it needs more %s.", dropped, short[2])
+		end
+		::continue::
+	end
+	if taken > 0 then table.insert(notes, 1, string.format("Put %d passive points on attributes, which your gems need.", taken)) end
+	return notes
+end
+
+-- A new build needs some damage whatever the goal, so the safe plan counts a part of it too
+function Upgrade.W.score(goal, base, new)
+	local score = Upgrade.score(goal, base, new)
+	return goal == "survive" and score * 0.6 + math.max(0, pctDiff(new.dps, base.dps)) * 0.25 or score
+end
+
+-- Spends the points of the character's level, always on the notable that gains most per point right now
+function Upgrade.W.growTree(goal, maxLevels)
+	local spec, names = build.spec, {}
+	local grp = Upgrade.W.mainGroup()
+	local function best(limit, asc)
+		local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+		baseOut = baseOut or build.calcsTab.mainOutput
+		local base, pick = Upgrade.measure(baseOut), nil
+		for _, n in ipairs(reachableNotables(limit)) do
+			if n.type == "Notable" and ((n.ascendancyName or "") ~= "") == asc then
+				local add = {}
+				for _, pn in ipairs(n.path) do add[pn] = true end
+				local ok, out = pcall(calcFunc, { addNodes = add })
+				if ok and out and not Upgrade.breaks(baseOut, out) then
+					local gain = Upgrade.W.score(goal, base, Upgrade.measure(out)) / #n.path
+					if gain > 0.02 and (not pick or gain > pick.gain) then pick = { node = n, gain = gain } end
+				end
+			end
+		end
+		return pick
+	end
+	for _, asc in ipairs({ true, false }) do
+		while true do
+			if grp then Upgrade.W.focus(grp) end
+			Upgrade.W.refit(maxLevels)
+			local _, ascUsed = spec:CountAllocNodes()
+			local left = asc and 8 - num(ascUsed) or Upgrade.unspentPoints()
+			local pick = left > 0 and (best(math.min(left, 7), asc) or (left > 7 and best(math.min(left, 14), asc)))
+			if not pick then break end
+			allocPassive(pick.node)
+			names[#names + 1] = { nodeId = pick.node.id, name = stripColorCodes(pick.node.dn or ""), ascendancy = asc or nil }
+		end
+	end
+	return names
+end
+
+Upgrade.W.GEAR = { "Weapon 1", "Weapon 2", "Body Armour", "Helmet", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
+
+function Upgrade.W.slotTypes(slot)
+	if slot == "Weapon 1" then
+		local ctrl = build.itemsTab.slots[slot]
+		local cur = num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId]
+		if cur and cur.base then return { [cur.base.type] = true } end
+		local g = Upgrade.W.mainGem()
+		local types = g and Upgrade.W.weaponTypes(g.data) or {}
+		return types[1] and SLOT_TO_BASE_TYPES[types[1]] or nil
+	elseif slot == "Weapon 2" then
+		if checkOffhandOccupiedBy2H(slot) then return nil end
+		local ctrl = build.itemsTab.slots["Weapon 1"]
+		local main = num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId]
+		local t = main and main.base and main.base.type
+		if t == "Bow" then return SLOT_TO_BASE_TYPES["Quiver"] end
+		if not t then return nil end
+		return (t == "Wand" or t == "Sceptre") and SLOT_TO_BASE_TYPES["Focus"] or SLOT_TO_BASE_TYPES["Shield"]
+	end
+	return SLOT_TO_BASE_TYPES[slot]
+end
+
+-- One example item for each slot: a base the character can wear and four modifiers from PoB 2's own list at a middle roll
+function Upgrade.W.gearTargets(goal, onlyEmpty)
+	local pool, targets = Upgrade.modPool(true), {}
+	for _, slot in ipairs(Upgrade.W.GEAR) do
+		local ctrl = build.itemsTab.slots[slot]
+		local types = Upgrade.W.slotTypes(slot)
+		local cur = num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId]
+		if types and not (onlyEmpty and cur and cur.rarity ~= "NORMAL") then
+			local grp = Upgrade.W.mainGroup()
+			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+			baseOut = baseOut or build.calcsTab.mainOutput
+			local title = "Target " .. slot
+			local function try(raw)
+				local ok, out = pcall(function() return calcFunc({ repSlotName = slot, repItem = new("Item"):Item(raw) }) end)
+				return ok and out or nil
+			end
+			local base, bestScore
+			local measured = Upgrade.measure(baseOut)
+			for _, b in ipairs(Upgrade.W.bases(types, 12)) do
+				local out = try(Upgrade.W.itemText(b.base, title))
+				local score = out and Upgrade.score(slot == "Weapon 1" and "damage" or "survive", measured, Upgrade.measure(out))
+				if score and (not base or score > bestScore + 0.0001) then base, bestScore = b, score end
+			end
+			if base then
+				local rolls = Upgrade.bestRolls(pool, base.base)
+				local lines, wanted, groups, kinds = {}, {}, {}, { Prefix = 0, Suffix = 0 }
+				local function take(hash, m)
+					lines[#lines + 1] = interpolateModRanges(m[1], 50)
+					wanted[#wanted + 1] = { hash = tostring(hash), line = lines[#lines] }
+					groups[m.group or hash] = true
+					kinds[m.type] = kinds[m.type] + 1
+					rolls[hash] = nil
+				end
+				-- Boots without movement speed are not worth wearing, and PoB 2's damage and defence numbers do not show that
+				if slot == "Boots" and rolls[2250533757] then take(2250533757, rolls[2250533757]) end
+				-- An attribute the main skill still needs for its next gem levels comes before more damage
+				local g = Upgrade.W.mainGem()
+				local byLevel = g and Upgrade.W.gemLevel(g.data)
+				if byLevel then
+					local req = num(g.data.grantedEffect.levels[byLevel].levelRequirement)
+					for i, a in ipairs(Upgrade.W.ATTRS) do
+						local hash = ({ 4080418644, 3261801346, 328541901 })[i]
+						if #lines < 4 and rolls[hash] and calcLib.getGemStatRequirement(req, num(g.data[a[3]]), false) > num(baseOut[a[1]]) then take(hash, rolls[hash]) end
+					end
+				end
+				-- Then the elemental resistances, lowest first, until they reach 75%
+				if not slot:find("^Weapon") then
+					local worn = try(Upgrade.W.itemText(base.base, title, lines)) or baseOut
+					local res = {}
+					for i, e in ipairs({ "Fire", "Cold", "Lightning" }) do
+						res[i] = { hash = ({ 3372524247, 4220027924, 1671376347 })[i], total = num(worn[e .. "ResistTotal"] or worn[e .. "Resist"]) }
+					end
+					table.sort(res, function(a, b)
+						if a.total ~= b.total then return a.total < b.total end
+						return a.hash < b.hash
+					end)
+					for i = 1, 2 do
+						if #lines < 4 and res[i].total < 75 and rolls[res[i].hash] and kinds.Suffix < 3 then take(res[i].hash, rolls[res[i].hash]) end
+					end
+				end
+				-- Room the goal has no use for goes to staying alive
+				local aims = { slot == "Weapon 1" and "damage" or goal, "survive" }
+				while #lines < 4 do
+					local out0 = try(Upgrade.W.itemText(base.base, title, lines))
+					local m0, pick = Upgrade.measure(out0), nil
+					for hash, m in pairs(rolls) do
+						if not groups[m.group or hash] and kinds[m.type] < 3 then
+							local with = {}
+							for i, l in ipairs(lines) do with[i] = l end
+							with[#with + 1] = interpolateModRanges(m[1], 50)
+							local out = try(Upgrade.W.itemText(base.base, title, with))
+							local score = out and Upgrade.W.score(aims[1], m0, Upgrade.measure(out)) or 0
+							if score > 0.05 and (not pick or score > pick.score or (score == pick.score and hash < pick.hash)) then pick = { hash = hash, mod = m, score = score } end
+						end
+					end
+					if pick then take(pick.hash, pick.mod) else table.remove(aims, 1) end
+					if #aims == 0 then break end
+				end
+				Upgrade.W.equip(slot, Upgrade.W.itemText(base.base, title, lines))
+				if grp then Upgrade.W.focus(grp) end
+				Upgrade.W.refit()
+				targets[#targets + 1] = { slotName = slot, baseName = base.name, stats = wanted }
+			end
+		end
+	end
+	-- Runes for the one socket every example item has
+	local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+	for _, s in ipairs(Upgrade.runes(goal, calcFunc, baseOut or build.calcsTab.mainOutput)) do
+		for _, t in ipairs(targets) do
+			if t.slotName == s.slotName and s.emptySocket then
+				Upgrade.W.equip(s.slotName, s.apply.rawText)
+				t.rune = s.title:match("^Put a (.-) in your")
+			end
+		end
+	end
+	for _, t in ipairs(targets) do
+		local text = { t.baseName .. " or better" }
+		for i, w in ipairs(t.stats) do text[#text + 1] = i .. ". " .. w.line end
+		if t.rune then text[#text + 1] = "Rune: " .. t.rune end
+		t.note = table.concat(text, "\n")
+		Upgrade.W.setNote(t.slotName, t.note)
+	end
+	local grp = Upgrade.W.mainGroup()
+	if grp then Upgrade.W.focus(grp) end
+	return targets
+end
+
+-- Keeps only these passives. Attribute choices stay as they were.
+function Upgrade.W.keepNodes(keep)
+	local spec = build.spec
+	for id, n in pairs(spec.allocNodes) do
+		if not keep[id] and not isStartNode(n) then
+			n.alloc = false
+			n.allocMode = 0
+			spec.allocNodes[id] = nil
+		end
+	end
+	spec:BuildAllDependsAndPaths()
+end
+
+-- The order to take the final tree's passives: always the notable that gains most per point next. Weapon set and
+-- ascendancy passives, and anything only a jewel connects, are left for the final stage.
+function Upgrade.W.passiveOrder(goal)
+	local spec = build.spec
+	local state, jewels = spec:CreateUndoState(), copyTable(spec.jewels, true)
+	local final, order = {}, {}
+	for id, n in pairs(spec.allocNodes) do
+		if not isStartNode(n) and num(n.allocMode) == 0 and (n.ascendancyName or "") == "" and n.isFreeAllocate == nil and not n.isQuestReward then final[id] = n end
+	end
+	local ok, err = pcall(function()
+		Upgrade.W.keepNodes({})
+		while true do
+			-- Shortest ways from the tree so far to every passive that is still missing
+			local from, queue, dist, head = {}, {}, {}, 1
+			for id, n in pairs(spec.allocNodes) do
+				if (n.ascendancyName or "") == "" then queue[#queue + 1] = n; dist[id] = 0 end
+			end
+			table.sort(queue, function(a, b) return a.id < b.id end)
+			while queue[head] do
+				local n = queue[head]
+				head = head + 1
+				for _, o in ipairs(n.linked) do
+					if final[o.id] and not dist[o.id] then
+						dist[o.id], from[o.id] = dist[n.id] + 1, n
+						queue[#queue + 1] = o
+					end
+				end
+			end
+			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+			local base, pick = Upgrade.measure(baseOut or build.calcsTab.mainOutput), nil
+			for id, d in pairs(dist) do
+				if d > 0 then
+					local n = spec.nodes[id]
+					local add, at = {}, n
+					while dist[at.id] > 0 do add[at] = true; at = from[at.id] end
+					local good = n.type ~= "Normal"
+					local okRun, out = pcall(calcFunc, { addNodes = add })
+					local gain = (okRun and out and Upgrade.W.score(goal, base, Upgrade.measure(out)) or 0) / d
+					-- Notables first; the small passives that are left come last
+					if not pick or (good and not pick.good) or (good == pick.good and (gain > pick.gain or (gain == pick.gain and id < pick.id))) then
+						pick = { id = id, gain = gain, good = good }
+					end
+				end
+			end
+			if not pick then break end
+			local path, at = {}, spec.nodes[pick.id]
+			while dist[at.id] > 0 do table.insert(path, 1, at); at = from[at.id] end
+			for _, n in ipairs(path) do
+				n.alloc, n.allocMode = true, 0
+				spec.allocNodes[n.id] = n
+				order[#order + 1] = n.id
+			end
+			spec:BuildAllDependsAndPaths()
+			build.calcsTab:BuildOutput()
+		end
+	end)
+	spec:RestoreUndoState(state)
+	spec.jewels = jewels
+	spec:BuildAllDependsAndPaths()
+	Upgrade.W.calc()
+	if not ok then error(err, 0) end
+	return order
+end
+
+function Upgrade.W.activeLoadoutName()
+	for _, raw in ipairs(getLoadoutNames()) do
+		local ok, lo = pcall(function() return build:GetLoadoutByName(raw) end)
+		if ok and lo and lo.specId == build.treeTab.activeSpec and lo.skillSetId == build.skillsTab.activeSkillSetId
+			and lo.itemSetId == build.itemsTab.activeItemSetId and lo.configSetId == build.configTab.activeConfigSetId then
+			return raw
+		end
+	end
+	error("Give this stage its own tree, skills, gear and settings first, then make leveling stages.", 0)
+end
+
+-- Stages PathTune made, lowest level first. The last one is the final build.
+function Upgrade.W.markedStages()
+	local list = {}
+	for _, raw in ipairs(getLoadoutNames()) do
+		local ok, lo = pcall(function() return build:GetLoadoutByName(raw) end)
+		local set = ok and lo and lo.configSetId and lo.specId and lo.skillSetId and lo.itemSetId and build.configTab.configSets[lo.configSetId]
+		local level = set and num(set.input[Upgrade.W.MARK]) or 0
+		if level > 0 then list[#list + 1] = { raw = raw, level = level, lo = lo, final = set.input[Upgrade.W.ORDER] ~= nil, order = set.input[Upgrade.W.ORDER] } end
+	end
+	table.sort(list, function(a, b)
+		if a.level ~= b.level then return a.level < b.level end
+		return not a.final and b.final
+	end)
+	return list
+end
+
+function Upgrade.W.makeStages(params)
+	local goal = tostring(params.goal or "balanced")
+	local finalLevel = math.floor(num(build.characterLevel))
+	if not Upgrade.W.mainGem() then error("Choose a main skill first.", 0) end
+	local levels, seen = {}, {}
+	for _, l in ipairs(type(params.levels) == "table" and params.levels or { 5, 15, 30, 45, 60 }) do
+		l = math.floor(num(l))
+		if l >= 2 and l < finalLevel and not seen[l] then seen[l] = true; levels[#levels + 1] = l end
+	end
+	table.sort(levels)
+	if #levels == 0 then error("Leveling stages must be below the build's level, " .. finalLevel .. ".", 0) end
+	if #levels > 8 then error("Choose at most 8 stages.", 0) end
+	local source = Upgrade.W.activeLoadoutName()
+	if source == "Default" then
+		build:RenameLoadout(source, "Final")
+		build:SyncLoadouts(true)
+		source = Upgrade.W.activeLoadoutName()
+	end
+	for _, st in ipairs(Upgrade.W.markedStages()) do
+		if st.raw == source and not st.final then error("This is a leveling stage. Switch to the final stage first.", 0) end
+	end
+	for _, st in ipairs(Upgrade.W.markedStages()) do
+		if st.raw ~= source and not st.final then build:DeleteLoadout(st.raw, source) end
+	end
+	local taken = {}
+	for _, raw in ipairs(getLoadoutNames()) do taken[stripColorCodes(raw)] = true end
+	for _, l in ipairs(levels) do
+		if taken["Level " .. l] then error("You already have a stage called \"Level " .. l .. "\". Rename it first.", 0) end
+	end
+
+	local order = Upgrade.W.passiveOrder(goal)
+	local finalMain, autoLevel = build.mainSocketGroup, build.characterLevelAutoMode
+	build.configTab.input[Upgrade.W.MAIN] = finalMain
+	build.configTab.input[Upgrade.W.MARK] = finalLevel
+	build.configTab.input[Upgrade.W.ORDER] = table.concat(order, ",")
+	local mainData = Upgrade.W.mainGem().data
+	local kind = Upgrade.W.kindOf(mainData)
+	local wields = Upgrade.W.weaponTypes(mainData)
+	local maxLevels, stages = {}, {}
+	for _, grp in ipairs(build.skillsTab.socketGroupList) do
+		for _, g in ipairs(Upgrade.W.ownGems(grp)) do
+			if not g.support then maxLevels[g.data.name] = math.max(num(maxLevels[g.data.name]), num(g.gem.level)) end
+		end
+	end
+	for _, level in ipairs(levels) do
+		build:SetActiveLoadout(build:GetLoadoutByName(source))
+		build:CopyLoadout(source, "Level " .. level)
+		build.mainSocketGroup = finalMain
+		local input = build.configTab.input
+		input[Upgrade.W.MARK], input[Upgrade.W.ORDER] = level, nil
+		Upgrade.W.setLevel(level)
+		local keep = {}
+		for i = 1, math.min(#order, Upgrade.W.pointsAt(level)) do keep[order[i]] = true end
+		Upgrade.W.keepNodes(keep)
+		for slotName, ctrl in pairs(build.itemsTab.slots) do
+			local item = not ctrl.nodeId and num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId]
+			if item and num(item.requirements.level) > level then Upgrade.W.unequip(slotName) end
+		end
+		local worn = Upgrade.W.calc() or build.calcsTab.mainOutput
+		for _, slotName in ipairs(Upgrade.W.GEAR) do
+			local ctrl = build.itemsTab.slots[slotName]
+			local item = num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId]
+			if item and Upgrade.W.tooHeavy(item, worn) then Upgrade.W.unequip(slotName) end
+		end
+		Upgrade.W.calc()
+		-- Skills that cannot be cut yet wait for a later stage
+		local tab, main = build.skillsTab, Upgrade.W.mainGroup()
+		-- shortcut: skills start with 2 support sockets and Jeweller's Orbs add more. PoB 2 has no drop levels for the orbs,
+		-- so stages stay at 2, then 3. Use real levels if the data ever has them.
+		local sockets = level < Upgrade.W.SUPPORT_LEVEL[3] and 2 or 3
+		for i = #tab.socketGroupList, 1, -1 do
+			local grp = tab.socketGroupList[i]
+			local usable, own = true, Upgrade.W.ownGems(grp)
+			for n = #own, 1, -1 do
+				local g = own[n]
+				if g.support then
+					if (Upgrade.W.SUPPORT_LEVEL[num(g.data.Tier)] or finalLevel) > level then table.remove(grp.gemList, g.index) end
+				elseif not Upgrade.W.gemLevel(g.data) or (grp == main and not select(2, Upgrade.W.gemLevel(g.data))) then
+					usable = false
+				end
+			end
+			own = Upgrade.W.ownGems(grp)
+			local count = 0
+			for _, g in ipairs(own) do if g.support then count = count + 1 end end
+			for n = #own, 1, -1 do
+				if own[n].support and count > sockets then table.remove(grp.gemList, own[n].index); count = count - 1 end
+			end
+			if grp == main then
+				main = usable and grp or nil
+				if not usable then table.remove(tab.socketGroupList, i) end
+			elseif #own > 0 and not usable then
+				table.remove(tab.socketGroupList, i)
+			else
+				tab:ProcessSocketGroup(grp)
+			end
+		end
+		local instead
+		if main then
+			Upgrade.W.focus(main)
+		else
+			local list = Upgrade.W.rankSkills(kind, true)
+			if not list[1] then list = Upgrade.W.rankSkills(nil, true) end
+			if not list[1] then error("PathTune found no skill for level " .. level .. ".", 0) end
+			-- A skill for the same weapon as the final build is the better way there
+			for i, x in ipairs(list) do
+				local same = false
+				for _, t in ipairs(Upgrade.W.weaponTypes(data.gems[x.gemId])) do same = same or isValueInArray(wields, t) ~= nil end
+				if same and x.fits and not x.setup then table.insert(list, 1, table.remove(list, i)) break end
+			end
+			instead = list[1].name
+			local others = {}
+			for _, grp in ipairs(tab.socketGroupList) do if not grp.source then others[#others + 1] = grp end end
+			main = Upgrade.W.setSkill(data.gems[list[1].gemId])
+			for _, grp in ipairs(others) do table.insert(tab.socketGroupList, grp) end
+			Upgrade.W.focus(main)
+		end
+		-- A weapon the skill cannot use is no weapon
+		local gd = Upgrade.W.mainGem().data
+		local ctrl = build.itemsTab.slots["Weapon 1"]
+		local held = num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId]
+		if held and dpsOf(build.calcsTab.mainOutput) <= 0 then Upgrade.W.unequip("Weapon 1"); held = nil end
+		if not held then
+			Upgrade.W.focus(main)
+			local w = Upgrade.W.bestWeapon(gd)
+			if w then
+				-- The plain weapon only chooses the type: gearTargets puts an example weapon in its place
+				Upgrade.W.equip("Weapon 1", w.raw)
+				Upgrade.W.focus(main)
+				Upgrade.W.refit(maxLevels)
+			end
+		end
+		Upgrade.W.gearTargets(goal, true)
+		Upgrade.W.focus(main)
+		Upgrade.W.makeLegal(false, maxLevels)
+		Upgrade.W.pickSupports(main, sockets, true)
+		Upgrade.W.makeLegal(false, maxLevels)
+		local out = Upgrade.W.focus(main)
+		build.configTab.input[Upgrade.W.MAIN] = build.mainSocketGroup
+		stages[#stages + 1] = {
+			name = "Level " .. level, level = level, dps = dpsOf(out), ehp = num(out.TotalEHP), points = (build.spec:CountAllocNodes()),
+			skill = stripColorCodes(Upgrade.W.mainGem().data.name), instead = instead, unmet = Upgrade.W.unmet(),
+		}
+	end
+	build:SetActiveLoadout(build:GetLoadoutByName(source))
+	build.characterLevel, build.characterLevelAutoMode = finalLevel, autoLevel
+	build.mainSocketGroup, build.calcsTab.input.skill_number = finalMain, finalMain
+	return stages
+end
+
+-- One planner file for all stages: every passive, skill and slot carries the levels it is for.
+function Upgrade.W.plannerTable()
+	local stages = Upgrade.W.markedStages()
+	local last = stages[#stages]
+	if #stages < 2 or not last.final then return nil end
+	local function tableOf(st)
+		local t = BuildExportPoE2.BuildTable(build, {}, { specIndex = st.lo.specId, skillSetId = st.lo.skillSetId, itemSetId = st.lo.itemSetId })
+		-- Skills that come with an item need no gem
+		local own = {}
+		for _, grp in ipairs(build.skillsTab.skillSets[st.lo.skillSetId].socketGroupList) do
+			for _, g in ipairs(Upgrade.W.ownGems(grp)) do own[tostring(g.data.gameId)] = true end
+		end
+		for i = #(t.skills or {}), 1, -1 do if not own[t.skills[i].id] then table.remove(t.skills, i) end end
+		return t
+	end
+	local root = tableOf(last)
+	root.description = string.format("Made with PathTune for level 1 to %d. Skills and gear change with your level. Passives show the level to take them.", last.level)
+
+	local spec = build.treeTab.specList[last.lo.specId]
+	local level, point = {}, 0
+	for id in tostring(last.order):gmatch("%d+") do
+		local n = spec.allocNodes[tonumber(id)]
+		if n and n.stringId then
+			point = point + 1
+			local l = 1
+			while Upgrade.W.pointsAt(l) < point and l < last.level do l = l + 1 end
+			level[n.stringId] = { l = l, point = point }
+		end
+	end
+	local free, asc = {}, {}
+	for _, n in pairs(spec.allocNodes) do
+		if n.stringId and isStartNode(n) then free[n.stringId] = true
+		elseif n.stringId and (n.ascendancyName or "") ~= "" then asc[n.stringId] = true end
+	end
+	for _, p in ipairs(root.passives) do
+		local at = level[p.id]
+		p.level_interval = { at and at.l or (asc[p.id] or free[p.id]) and 1 or last.level, 100 }
+		local text = at and string.format("Point %d: take at level %d", at.point, at.l) or asc[p.id] and "Take after a Trial of Ascendancy" or not free[p.id] and "Take last" or nil
+		p.additional_text = (p.additional_text and text) and p.additional_text .. "\n" .. text or p.additional_text or text
+	end
+	table.sort(root.passives, function(a, b)
+		local x, y = level[a.id] and level[a.id].point or 9999, level[b.id] and level[b.id].point or 9999
+		if x ~= y then return x < y end
+		return a.id < b.id
+	end)
+
+	root.skills, root.inventory_slots = {}, {}
+	local from, open = 1, {}
+	for i, st in ipairs(stages) do
+		local to = i == #stages and 100 or stages[i + 1].level - 1
+		if i == 1 then from = 1 else from = st.level end
+		local t = i == #stages and tableOf(last) or tableOf(st)
+		local now = {}
+		for _, key in ipairs({ "skills", "inventory_slots" }) do
+			for _, entry in ipairs(t[key] or {}) do
+				local same = key .. dkjson.encode(entry, { keyorder = { "id", "inventory_id", "slot_x", "additional_text", "support_skills" } })
+				local kept = open[same]
+				if kept then
+					kept.level_interval[2] = to
+					for _, s in ipairs(kept.support_skills or {}) do s.level_interval[2] = to end
+				else
+					kept = entry
+					kept.level_interval = { from, to }
+					if key == "inventory_slots" then kept.slot_y = num(kept.slot_y) end
+					for n, s in ipairs(kept.support_skills or {}) do
+						if type(s) == "string" then s = { id = s } end
+						s.level_interval = { from, to }
+						s.additional_text = string.format("No. %d%s", n, ({ [3] = ": needs a Lesser Jeweller's Orb", [4] = ": needs a Greater Jeweller's Orb", [5] = ": needs a Perfect Jeweller's Orb" })[n] or "")
+						kept.support_skills[n] = s
+					end
+					table.insert(root[key], kept)
+				end
+				now[same] = kept
+			end
+		end
+		open = now
+	end
+	return root
+end
+
+function Upgrade.W.resistInfo()
+	local out, r = build.calcsTab.mainOutput or {}, {}
+	for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do r[e:lower()] = num(out[e .. "Resist"]) end
+	return r
+end
+
+-- The steps of the guided build. Each one starts from what the earlier steps left, so a step can be done again.
+function Upgrade.W.run(op, params)
+	local W, info = Upgrade.W, {}
+	local spec = build.spec
+	local goal = tostring(params.goal or "balanced")
+	if goal ~= "survive" and goal ~= "damage" and goal ~= "balanced" then error("Unknown goal: " .. goal, 0) end
+	local function clearGear()
+		for slot, ctrl in pairs(build.itemsTab.slots) do
+			if not ctrl.nodeId and num(ctrl.selItemId) > 0 then W.unequip(slot) end
+		end
+	end
+	local function clearTree()
+		spec:ResetNodes()
+		spec:BuildAllDependsAndPaths()
+	end
+	local function weapon()
+		local g, grp = W.mainGem()
+		if not g then return end
+		W.focus(grp)
+		local w = W.bestWeapon(g.data)
+		if w then W.equip("Weapon 1", w.raw) end
+		W.focus(grp)
+	end
+	-- Stages were made from the build as it was before this step
+	if op == "skill" or op == "supports" or op == "tree" or op == "gear" then
+		for _, st in ipairs(W.markedStages()) do
+			if st.lo.specId == build.treeTab.activeSpec and not st.final then error("This is a leveling stage. Switch to the final stage first.", 0) end
+		end
+		local source = W.activeLoadoutName()
+		for _, st in ipairs(W.markedStages()) do
+			if not st.final then build:DeleteLoadout(st.raw, source) end
+		end
+		build.configTab.input[W.MARK], build.configTab.input[W.ORDER], build.configTab.input[W.MAIN] = nil, nil, nil
+		spec = build.spec
+	end
+	if op == "start" then
+		local cls = spec.tree.classes[num(params.classId)]
+		spec:SelectClass(num(params.classId))
+		if num(params.ascendClassId) > 0 and cls.classes[num(params.ascendClassId)] then spec:SelectAscendClass(num(params.ascendClassId)) end
+		W.setLevel(math.max(1, math.min(100, math.floor(tonumber(params.level) or 65))))
+	elseif op == "skill" then
+		local gd = data.gems[tostring(params.gemId)]
+		if not gd or gd.grantedEffect.support then error("Skill gem not found.", 0) end
+		clearGear()
+		clearTree()
+		W.calc()
+		if not W.gemLevel(gd) then error(stripColorCodes(gd.name) .. " cannot be used at level " .. num(build.characterLevel) .. " yet.", 0) end
+		W.setSkill(gd)
+		weapon()
+	elseif op == "supports" then
+		local g, grp = W.mainGem()
+		if not g then error("Choose a main skill first.", 0) end
+		for i = #grp.gemList, 1, -1 do
+			if grp.gemList[i].gemData and grp.gemList[i].gemData.grantedEffect.support then table.remove(grp.gemList, i) end
+		end
+		build.skillsTab:ProcessSocketGroup(grp)
+		info.supports, info.checked = W.pickSupports(grp, 5, false)
+	elseif op == "tree" then
+		clearGear()
+		clearTree()
+		weapon()
+		info.notes = W.makeLegal(true)
+		info.notables = W.growTree(goal)
+		for _, n in ipairs(W.makeLegal(true)) do table.insert(info.notes, n) end
+		weapon()
+	elseif op == "gear" then
+		clearGear()
+		weapon()
+		info.targets = W.gearTargets(goal, false)
+		info.notes = W.makeLegal(true)
+	elseif op == "finish" then
+		info.notes = W.makeLegal(true)
+	elseif op == "stages" then
+		info.stages = W.makeStages(params)
+	else
+		error("Unknown step: " .. tostring(op), 0)
+	end
+	local g, grp = W.mainGem()
+	if grp then W.focus(grp) else W.calc() end
+	build.treeTab.modFlag, build.skillsTab.modFlag, build.itemsTab.modFlag, build.configTab.modFlag = true, true, true, true
+	local out = build.calcsTab.mainOutput
+	local used, asc = build.spec:CountAllocNodes()
+	info.unmet, info.measure, info.resists = W.unmet(), Upgrade.measure(out), W.resistInfo()
+	info.pointsUsed, info.pointsLeft, info.ascUsed = used, Upgrade.unspentPoints(), asc
+	info.skill = g and { name = stripColorCodes(g.data.name), level = num(g.gem.level), maxLevel = (W.gemLevel(g.data)) } or nil
+	info.manaShort = g and num(out.ManaPerSecondCost) > num(out.ManaRegenRecovery) + num(out.ManaLeechGainRate) + 0.01 or false
+	return info
+end
+
 survivalSummary = Upgrade.survival
 
 -- Command dispatcher
@@ -4285,7 +5342,7 @@ dispatch = function(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "1.7.0",
+			version = "2.0.0",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -4304,11 +5361,32 @@ dispatch = function(cmd, params)
 		end
 		__mainObject__.main:SetMode("BUILD", false, bname)
 		runCallback("OnFrame")
-		if build.spec and build.spec.SelectClass and cid ~= num(build.spec.curClassId) then
+		if build.spec and build.spec.SelectClass and build.spec.tree.classes[cid] and cid ~= num(build.spec.curClassId) then
 			pcall(function() build.spec:SelectClass(cid) end)
 		end
 		runRecalc()
 		return extractSnapshot()
+	elseif cmd == "wizard" then
+		local op = tostring(params.op or "")
+		if op == "skills" then
+			local kind = tostring(params.kind or "")
+			return { skills = Upgrade.W.rankSkills(kind ~= "" and kind or nil, false), level = num(build.characterLevel) }
+		end
+		if op == "start" and not build.spec.tree.classes[num(params.classId)] then error("Choose a class first.", 0) end
+		if op == "start" then dispatch("new_blank_build", { classId = params.classId, name = params.name }) end
+		local before = build:SaveDB("code")
+		local buildName = build.buildName
+		local ok, info = pcall(Upgrade.W.run, op, params)
+		if not ok then
+			-- Half a step is not a step: put the build back
+			loadBuildFromXML(before, buildName)
+			runRecalc()
+			error(info, 0)
+		end
+		runRecalc()
+		local snap = extractSnapshot()
+		snap.wizard = info
+		return snap
 	elseif cmd == "set_character" then
 		if params.name ~= nil and tostring(params.name) ~= "" then
 			build.buildName = tostring(params.name)
@@ -4317,6 +5395,7 @@ dispatch = function(cmd, params)
 			local lvl = math.max(1, math.min(100, math.floor(tonumber(params.level) or 1)))
 			build.characterLevel = lvl
 			build.characterLevelAutoMode = false
+			if build.configTab.input[Upgrade.W.MARK] then build.configTab.input[Upgrade.W.MARK] = lvl end
 		end
 		if params.classId ~= nil then
 			local cid = math.floor(tonumber(params.classId) or 0)
@@ -4335,6 +5414,7 @@ dispatch = function(cmd, params)
 		runRecalc()
 		return extractSnapshot()
 	elseif cmd == "set_loadout" then
+		if build.configTab.input[Upgrade.W.MARK] then build.configTab.input[Upgrade.W.MAIN] = build.mainSocketGroup end
 		local rawNames = getLoadoutNames()
 		if params.name and tostring(params.name) ~= "" then
 			local target = tostring(params.name)
@@ -4373,6 +5453,13 @@ dispatch = function(cmd, params)
 				end
 			end
 			pcall(function() build:SyncLoadouts(true) end)
+		end
+		local stageLevel = num(build.configTab.input[Upgrade.W.MARK])
+		if stageLevel > 0 then
+			build.characterLevel = stageLevel
+			build.characterLevelAutoMode = false
+			local main = num(build.configTab.input[Upgrade.W.MAIN])
+			if build.skillsTab.socketGroupList[main] then build.mainSocketGroup, build.calcsTab.input.skill_number = main, main end
 		end
 		runRecalc()
 		return extractSnapshot()
@@ -7189,7 +8276,7 @@ dispatch = function(cmd, params)
 		if not xml or xml == "" then error("SaveDB returned empty XML") end
 		return { xml = xml }
 	elseif cmd == "export_poe2_planner" then
-		local tbl = BuildExportPoE2.BuildTable(build, {}, {
+		local tbl = Upgrade.W.plannerTable() or BuildExportPoE2.BuildTable(build, {}, {
 			specIndex = build.treeTab.activeSpec,
 			skillSetId = build.skillsTab.activeSkillSetId,
 			itemSetId = build.itemsTab.activeItemSetId,
