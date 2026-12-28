@@ -4,20 +4,18 @@
 
 > **Zero Re-Implemented Math:** PathTune never approximates PoE 2 mechanics in JavaScript or Rust. Every calculation runs directly inside the vendored, unmodified PoB 2 engine (`vendor/PathOfBuilding-PoE2`, commit `cce19dd`).
 
-## Highlights (`v0.1.1-alpha`)
+## What it does
 
-- **Calm Soft Paper Light Workbench (+ Dark Neutral Toggle):** Low-glare paper/stone default theme (`#e1e4e9` / `#ebedf1`) with an instant Dark Neutral toggle, Tufte hairline ledger, and Miller 4-chunk vital metrics.
-- **3-Second Item Check (`Ctrl+V`):** Paste any copied PoE 2 item (`Item Class:` / `Rarity:`) for instant non-mutating DPS/eHP/resistance/Spirit deltas powered by PoB 2's own `GetMiscCalculator()`, backed by a 512-entry LRU cache (`<1ms` warm previews).
-- **Weakest Gear Slot Ranking:** Simulates removing each equipped item via PoB 2 to highlight the lowest-impact upgrade targets.
-- **Passive Tree & Smart Config:** Interactive canvas built from real PoB 2 node coordinates and `varControls` relevance/active-source badges (e.g., *"Already active from: Constant Gale"*), plus live Custom Modifiers.
-- **Easy Build Importing & PoE 2 Interoperability:** Auto-detects `pobb.in`, `poe.ninja/poe2/pob`, `pob.codes`, `poe2db.tw/pob`, and `pastebin.com` links, classic PoB 2 share codes, raw XML, and GGG character JSON (`loadBuildFromJSON`), plus read-only GGG OAuth 2.1 PKCE link generation and PoE 2 in-game `.build` planner JSON export.
-- **Self-Healing Worker Supervisor:** Rust supervises the persistent LuaJIT worker process and automatically respawns and reloads your active build if the worker ever crashes.
+- **Optimize Supports (2.1):** picks supports for every skill at once, or for one skill. You choose what the build may spend (Mana, Life, Rage, Glory) and which trade-offs you accept. Supports that would break your flow are listed apart, with what they cost you.
+- **Spend My Points:** connected passive tree plans for damage, survival or both, with refunds if you allow them.
+- **Item check:** paste a Path of Exile 2 item and see damage, survival, resistances, Spirit and Mana before you equip it.
+- **Gear, skills, tree and notes:** a full build editor on top of Path of Building 2, with compare, undo and a local build library.
+- **Import and export:** share codes, common build links, raw XML, `.build` files and a read-only account import.
+- **Honest numbers:** all damage and defence numbers come from Path of Building 2. If the game text does not say how something works, PathTune says so.
 
-## Production Roadmap (`v0.2.0` → `v1.0`)
+PathTune reads how support gems work from the game's own text. A few of them still need a test in the real game, and the app marks those.
 
-- **[docs/POB2_FEATURE_PARITY_MATRIX.md](docs/POB2_FEATURE_PARITY_MATRIX.md)** — Complete 11-domain Path of Building 2 vs. PathTune feature checklist and 3-layer progressive-disclosure UX rules.
-- **[docs/NEON_PRODUCTION_HANDOFF.md](docs/NEON_PRODUCTION_HANDOFF.md)** — Full production engineering handoff specification for **Gemini Neon** (full ~4,000-node in-game Passive Tree replica, *My Builds* `.xml` library with optional classic PoB 2 folder import, Multi-Stage Loadouts, DPS-ranked Gem & Unique pickers, Visual Rare Crafter, Build Compare, full `Calcs` breakdowns, and Weighted Trade Finder).
-- **[AGENTS.md](AGENTS.md)** — Workspace invariants and verification gates for AI coding agents.
+The full feature list is in [docs/POB2_FEATURE_PARITY_MATRIX.md](docs/POB2_FEATURE_PARITY_MATRIX.md). Rules for contributors are in [AGENTS.md](AGENTS.md).
 
 ## Architecture
 
@@ -33,6 +31,9 @@
 ## Testing & Verification
 
 ```bash
+# 0. Small checks that need no build
+node tests/verify_item_verdict.ts
+
 # 1. Rust unit tests (share codes, 5 Golden Builds, SIGKILL crash recovery, <1ms LRU cache)
 cargo test -p pathtune-engine -- --test-threads=1
 

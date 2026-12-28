@@ -22,6 +22,8 @@ const view = {
   replaceUnseen: false,
   /** 0 = the main skill */
   group: 0,
+  /** The main skill the choice above was made under */
+  mainSkill: "",
   tree: null as TreePlans | null,
   treeOpen: false,
   goal: "balanced" as BudgetPlan["goal"],
@@ -35,7 +37,10 @@ function syncSnapshot(s: BuildSnapshot): void {
   if (view.snapshot === s) return;
   view.snapshot = s;
   view.swaps = null;
-  if (!skillChoices(s).some((g) => g.index === view.group)) view.group = 0;
+  const main = s.skills.mainSocketGroup;
+  const mainSkill = `${main}:${s.skills.groups.find((g) => g.index === main)?.gems.find((m) => !m.isSupport && m.enabled)?.name}`;
+  if (view.mainSkill !== mainSkill || !skillChoices(s).some((g) => g.index === view.group)) view.group = 0;
+  view.mainSkill = mainSkill;
   view.tree = null;
   view.points = "";
   view.error = "";

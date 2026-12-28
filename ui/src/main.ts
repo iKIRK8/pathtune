@@ -934,9 +934,9 @@ function render(): void {
     (isElemUncapped(s, "cold") ? 1 : 0) +
     (isElemUncapped(s, "lightning") ? 1 : 0);
   const lockedElemLabels = [
-    fRes.locked ? `F ${Math.round(v.FireResist)}%` : fRes.ignored ? "F Ignored" : "",
-    cRes.locked ? `C ${Math.round(v.ColdResist)}%` : cRes.ignored ? "C Ignored" : "",
-    lRes.locked ? `L ${Math.round(v.LightningResist)}%` : lRes.ignored ? "L Ignored" : "",
+    fRes.locked ? `F locked at ${Math.round(v.FireResist)}%` : fRes.ignored ? "F ignored" : "",
+    cRes.locked ? `C locked at ${Math.round(v.ColdResist)}%` : cRes.ignored ? "C ignored" : "",
+    lRes.locked ? `L locked at ${Math.round(v.LightningResist)}%` : lRes.ignored ? "L ignored" : "",
   ].filter(Boolean);
   const renderResItem = (tag: string, val: number, r: ResistElemState, key: ElemKey) => {
     const title = r.locked
@@ -1185,7 +1185,7 @@ function render(): void {
               resShortfalls > 0
                 ? `<span class="text-neg">${resShortfalls} elemental below cap</span>`
                 : lockedElemLabels.length > 0
-                  ? `<span class="text-pos">Elemental capped</span> <span class="text-muted">(${esc(lockedElemLabels.join(", "))} locked)</span>`
+                  ? `${lockedElemLabels.length < 3 ? `<span class="text-pos">Others capped</span>, ` : ""}<span class="text-caution">${esc(lockedElemLabels.join(", "))}</span>`
                   : `<span class="text-pos">Elemental capped</span>`
             }</span>
           </button>

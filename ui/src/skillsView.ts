@@ -139,6 +139,9 @@ function renderInlineGemPicker(ctx: SkillsViewCtx): string {
   `;
 }
 
+const manaBack = (regen: number, leech: number) =>
+  leech > 0.05 ? `${(regen + leech).toFixed(1)}/s back: ${regen.toFixed(1)} regen + ${leech.toFixed(1)} leech while hitting` : `${regen.toFixed(1)}/s regen`;
+
 export function renderSkillsView(ctx: SkillsViewCtx): string {
   const { snapshot: s, esc, fmtInt } = ctx;
   const fullDps = s.skills.fullDPS ?? 0;
@@ -151,7 +154,7 @@ export function renderSkillsView(ctx: SkillsViewCtx): string {
         <h2>Skills &amp; Spirit Manager</h2>
         <p class="muted">
           Spirit Free: <strong class="tabular">${fmtInt(s.vitals.SpiritUnreserved)}</strong> / ${fmtInt(s.vitals.Spirit)}
-          &middot; Mana Cost: <strong class="tabular">${fmtInt(s.vitals.ManaCost || 0)}</strong> (${(s.vitals.ManaPerSecondCost || 0).toFixed(1)}/s vs ${(s.vitals.ManaRegenRecovery || 0).toFixed(1)}/s regen)
+          &middot; Mana Cost: <strong class="tabular">${fmtInt(s.vitals.ManaCost || 0)}</strong> (${(s.vitals.ManaPerSecondCost || 0).toFixed(1)}/s spent, ${manaBack(s.vitals.ManaRegenRecovery || 0, s.vitals.ManaLeechGainRate || 0)})
           ${fullCount > 0 ? ` &middot; Combo Full DPS (${fullCount} skills): <strong class="tabular text-pos">${fmtInt(fullDps)}</strong>` : ""}
         </p>
       </div>

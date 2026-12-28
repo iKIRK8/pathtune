@@ -1,5 +1,6 @@
 import { api } from "./api";
 import { playItemEquip, playVerdict } from "./sound";
+import { itemVerdict } from "./verdict";
 import type {
   BenchItem,
   BuildSnapshot,
@@ -610,56 +611,11 @@ function renderVerdictPanel(ctx: GearViewCtx, sel: GearSlot | undefined): string
     }
   }
 
-  const hasCriticalReqWarning = reqWarnings.length > 0;
   const uncapsResist = capNotes.some((n) => n.kind === "warn");
   const unrecognizedLines = p.unrecognizedLines || [];
 
   const equippedLabel = sel && !sel.empty ? sel.name : "Empty Slot";
-  const dpsUp = d.dpsPct > 0.35;
-  const dpsDown = d.dpsPct < -0.35;
-  const ehpUp = d.ehpPct > 0.35;
-  const ehpDown = d.ehpPct < -0.35;
-
-  let verdictTone: "upgrade" | "tradeoff" | "downgrade" | "neutral" = "neutral";
-  let verdictTitle = `Sidegrade vs. ${equippedLabel}`;
-  let verdictSummary = `Negligible change to overall DPS (${fmtSignedPct(d.dpsPct)}) and Survivability (${fmtSignedPct(d.ehpPct)}).`;
-
-  if (hasCriticalReqWarning || uncapsResist) {
-    const gainsAny = dpsUp || ehpUp;
-    verdictTone = gainsAny ? "tradeoff" : "downgrade";
-    const reasonLabel = hasCriticalReqWarning ? "Breaks Spirit / Requirements" : "Uncaps Resistance";
-    verdictTitle = gainsAny
-      ? `Upgrade Stats, But ${reasonLabel} (vs. ${equippedLabel})`
-      : `${reasonLabel} (vs. ${equippedLabel})`;
-    const parts: string[] = [];
-    if (Math.abs(d.dpsPct) >= 0.1) parts.push(`${fmtSignedPct(d.dpsPct)} Attack (${fmtSigned(Math.round(d.dpsDiff))} DPS)`);
-    if (Math.abs(d.ehpPct) >= 0.1) parts.push(`${fmtSignedPct(d.ehpPct)} Defence (${fmtSigned(Math.round(d.ehpDiff))} eHP)`);
-    verdictSummary = `${parts.length > 0 ? parts.join(", ") + " — " : ""}Resolve the red warning below before equipping or buying.`;
-  } else if ((dpsUp && !ehpDown) || (ehpUp && !dpsDown)) {
-    verdictTone = "upgrade";
-    verdictTitle = `Upgrade vs. ${equippedLabel} — Worth Buying / Equipping`;
-    const parts: string[] = [];
-    if (Math.abs(d.dpsPct) >= 0.1) parts.push(`${fmtSignedPct(d.dpsPct)} Attack (${fmtSigned(Math.round(d.dpsDiff))} DPS)`);
-    if (Math.abs(d.ehpPct) >= 0.1) parts.push(`${fmtSignedPct(d.ehpPct)} Defence (${fmtSigned(Math.round(d.ehpDiff))} eHP)`);
-    if (Math.abs(d.lifeDiff) >= 1) parts.push(`${fmtSigned(Math.round(d.lifeDiff))} Life`);
-    verdictSummary = parts.length > 0 ? `Gains ${parts.join(", ")} with no major stat loss.` : verdictSummary;
-  } else if ((dpsUp && ehpDown) || (ehpUp && dpsDown)) {
-    verdictTone = "tradeoff";
-    verdictTitle = `Trade-Off vs. ${equippedLabel}`;
-    if (dpsUp && ehpDown) {
-      verdictSummary = `Gains ${fmtSignedPct(d.dpsPct)} Attack (${fmtSigned(Math.round(d.dpsDiff))} DPS), but loses ${fmtSignedPct(d.ehpPct)} Defence (${fmtSigned(Math.round(d.ehpDiff))} eHP).`;
-    } else {
-      verdictSummary = `Gains ${fmtSignedPct(d.ehpPct)} Defence (${fmtSigned(Math.round(d.ehpDiff))} eHP), but loses ${fmtSignedPct(d.dpsPct)} Attack (${fmtSigned(Math.round(d.dpsDiff))} DPS).`;
-    }
-  } else if (dpsDown || ehpDown || d.lifeDiff < -5) {
-    verdictTone = "downgrade";
-    verdictTitle = `Downgrade vs. ${equippedLabel} — Keep Current / Sell Candidate`;
-    const losses: string[] = [];
-    if (dpsDown) losses.push(`${fmtSignedPct(d.dpsPct)} Attack (${fmtSigned(Math.round(d.dpsDiff))} DPS)`);
-    if (ehpDown) losses.push(`${fmtSignedPct(d.ehpPct)} Defence (${fmtSigned(Math.round(d.ehpDiff))} eHP)`);
-    if (d.lifeDiff < -5) losses.push(`${fmtSigned(Math.round(d.lifeDiff))} Life`);
-    verdictSummary = `Loses ${losses.join(", ")} compared to what you are wearing.`;
-  }
+  const { tone: verdictTone, title: verdictTitle, summary: verdictSummary } = itemVerdict({ ...d, reqWarnings, uncapsResist, equipped: equippedLabel });
 
   const resBadge = (key: "fire" | "cold" | "lightning" | "chaos", afterV: number, maxV: number): string => {
     const st = rs?.[key];

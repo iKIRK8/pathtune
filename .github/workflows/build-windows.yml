@@ -79,6 +79,10 @@ jobs:
           npm run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Check the item verdict
+        shell: pwsh
+        run: node --experimental-strip-types tests/verify_item_verdict.ts
+
       - name: Stage lean headless PoB 2 resources
         shell: pwsh
         run: |
