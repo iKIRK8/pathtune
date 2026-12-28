@@ -511,8 +511,11 @@ return function(Upgrade, h)
 			if #r.unsure > 0 then return CANT, string.format("Needs %g Rage a use. Some things in the build may give Rage, but the text sets a condition: %s", row.n, r.unsure[1]) end
 			return NOFIT, string.format("Needs %g Rage a use, and nothing in this build gives Rage.", row.n)
 		end
-		if T.now.held then return CANT, string.format("Spends %g Rage a use, and you hold this skill. The text does not say if that counts once or again and again.", row.n) end
 		if r.perSec <= 0 then return CLOSE, string.format("Needs %g Rage a use. %s", row.n, r.others[1] or "") end
+		-- Seen in the game: a skill you hold pays once, when it starts
+		if T.now.held then
+			return r.steady >= row.n and READY or CLOSE, string.format("Spends %g Rage when you start, and no more while you hold the skill. DPS counts the bonus for the whole time you hold it.", row.n)
+		end
 		if T.gi == ctx.main then
 			local share = math.min(1, r.perSec / (row.n * math.max(0.01, T.now.speed)))
 			return share >= 0.9 and READY or share >= 0.5 and CLOSE or NOFIT, string.format("Spends %g Rage a use. Your Rage pays for about %.0f%% of uses.", row.n, share * 100)

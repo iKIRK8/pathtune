@@ -1,1 +1,5 @@
-{}
+{
+ "Hit and Run": "2026-12-28: Cyclone cannot start again until you move 10 metres. While you hold it, it keeps going.",
+ "Zerphi's Infamy": "2026-12-28: Cyclone does not fill its own Glory while spinning. Lifetap on Cyclone keeps filling the Glory of Eviscerate and other skills.",
+ "Rageforged I": "2026-12-28: on Cyclone it takes 10 Rage when the spin starts and no more until you stop and start again. Not checked: if the damage bonus lasts for the whole spin."
+}

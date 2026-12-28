@@ -1967,8 +1967,15 @@ Requires: Level 99, 280 (unmet) Str
         let r = check();
         assert_ne!(of(&r, 1, "Rageforged I")["verdict"], "Not a fit", "never said about a gem in use");
         assert_eq!(r["resources"]["rage"]["covered"], true, "Rage II on Engage gives it: {}", r["resources"]);
+        assert_eq!(of(&r, 1, "Rageforged I")["verdict"], "Close", "only another skill gives Rage: {}", r["supports"]);
         sup.skill_action(json!({ "op": "remove_gem", "groupIndex": 2, "gemIndex": 2 })).unwrap();
         assert_eq!(check()["resources"]["rage"]["covered"], false);
+        let sword = "Rarity: RARE\nRage Sword\nGreatsword\nImplicits: 0\nAdds 50 to 90 Physical Damage\n+200 to Strength\n+200 to Dexterity\n+200 to Intelligence\nGain 3 Rage on Melee Hit";
+        sup.equip_item(sword, Some("Weapon 1")).unwrap();
+        // Tested in the game: a held skill pays the Rage once, when it starts
+        let held = of(&check(), 1, "Rageforged I");
+        assert_eq!(held["verdict"], "Ready", "{held}");
+        assert!(held["why"].as_str().unwrap().contains("when you start"), "{held}");
 
         add_gem(&sup, 1, "Zerphi's Infamy");
         assert_eq!(of(&check(), 1, "Zerphi's Infamy")["verdict"], "Can't tell", "Cyclone's own spin gives it no Glory");
@@ -2192,7 +2199,7 @@ Requires: Level 99, 280 (unmet) Str
         assert!(get("Execute II")["play"] == "free" && get("Execute II")["when"] == "moment");
         assert_eq!(get("Heavy Swing")["play"], "free");
         assert!(!get("Concentrated Area")["loses"].as_array().unwrap().is_empty());
-        for (n, t) in [("Hit and Run", true), ("Zerphi's Infamy", true), ("Rageforged I", true), ("Heavy Swing", false)] { assert_eq!(get(n)["needs_test"], t, "{n}"); }
+        for (n, t) in [("Hourglass", true), ("Rageforged II", true), ("Hit and Run", false), ("Zerphi's Infamy", false), ("Rageforged I", false), ("Heavy Swing", false)] { assert_eq!(get(n)["needs_test"], t, "{n}"); }
 
         let sup = EngineSupervisor::discover(repo_root()).unwrap();
         duelist(&sup);
@@ -2201,7 +2208,7 @@ Requires: Level 99, 280 (unmet) Str
         let r = plan(&sup, base.clone());
         let left = r["leftOut"].as_array().unwrap().iter().find(|g| g["name"] == "Hit and Run").unwrap_or_else(|| panic!("{}", r["leftOut"])).clone();
         assert!(left["cost"].as_str().unwrap().contains("10 metres"), "{left}");
-        assert_eq!(left["needsTest"], true);
+        assert_eq!(left["needsTest"], false, "tested in the game");
         let mut yes = base.clone();
         yes["accept"] = json!([{ "groupIndex": 1, "gemId": hit }]);
         let r = plan(&sup, yes);
@@ -2209,7 +2216,9 @@ Requires: Level 99, 280 (unmet) Str
         assert!(!names(&skill(&r, 1)["in"]).contains(&"Hourglass".to_string()));
         let mut no = base.clone();
         no["refuse"] = json!([{ "groupIndex": 1, "gemId": hit }]);
-        assert!(!plan(&sup, no)["leftOut"].to_string().contains("Hit and Run"));
+        let r = plan(&sup, no);
+        assert!(!r["leftOut"].to_string().contains("Hit and Run"));
+        assert!(r["leftOut"].as_array().unwrap().iter().any(|g| g["needsTest"] == true), "{}", r["leftOut"]);
         add_gem(&sup, 1, "Hit and Run");
         let r = plan(&sup, base.clone());
         let left = r["leftOut"].as_array().unwrap().iter().find(|g| g["name"] == "Hit and Run").unwrap().clone();
