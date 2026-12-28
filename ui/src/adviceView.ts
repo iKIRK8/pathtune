@@ -19,6 +19,8 @@ const view = {
   defence: null as DefenceAdvice | null,
   guide: null as ActGuide | null,
   refunds: "8",
+  /** Acts the player opened or closed by hand. The others follow the character's level. */
+  acts: new Map<string, boolean>(),
   defenceError: "",
   guideError: "",
 };
@@ -42,12 +44,17 @@ function verdict(ctx: AdviceCtx, r: DefenceAdvice): string {
   }.`;
 }
 
+function renderNow(ctx: AdviceCtx, r: DefenceAdvice): string {
+  const now = r.versions.find((x) => x.stay)!.gear;
+  return `<tr data-defence="now"><th scope="row">Your build now</th>${[now.hit, now.ehp, now.dps].map((n) => `<td class="num tabular">${ctx.fmtInt(n)}</td>`).join("")}</tr>`;
+}
+
 function renderVersion(ctx: AdviceCtx, r: DefenceAdvice, v: DefenceVersion, i: number): string {
   const { esc, fmtInt, deltaClass } = ctx;
   const stay = r.versions.find((x) => x.stay)!;
   const cell = (key: "hit" | "ehp" | "dps") => {
     const d = v.full[key] - stay.full[key];
-    return `<td class="num tabular">${fmtInt(v.full[key])}${v.stay || Math.abs(d) < 1 ? "" : ` <span class="${deltaClass(d)}">(${d > 0 ? "+" : ""}${((d / Math.max(1, stay.full[key])) * 100).toFixed(0)}%)</span>`}</td>`;
+    return `<td class="num tabular">${fmtInt(v.full[key])}${v.stay || Math.abs(d) < 0.005 * stay.full[key] ? "" : ` <span class="${deltaClass(d)}">(${d > 0 ? "+" : ""}${((d / Math.max(1, stay.full[key])) * 100).toFixed(0)}%)</span>`}</td>`;
   };
   const notables = v.take.filter((n) => n.type === "Notable").map((n) => esc(n.name));
   const need = shortText(v);
@@ -84,7 +91,7 @@ export function renderDefenceCard(ctx: AdviceCtx): string {
           <p>${verdict(ctx, r)}</p>
           <div class="table-wrap" tabindex="0" role="region" aria-label="Defences compared"><table class="data-table">
             <thead><tr><th scope="col">Version</th><th scope="col" class="num">Weakest hit</th><th scope="col" class="num">eHP</th><th scope="col" class="num">DPS</th></tr></thead>
-            <tbody>${r.versions.map((v, i) => renderVersion(ctx, r, v, i)).join("")}</tbody>
+            <tbody>${renderNow(ctx, r)}${r.versions.map((v, i) => renderVersion(ctx, r, v, i)).join("")}</tbody>
           </table></div>
           ${r.kept.length ? `<p class="text-muted plan-detail">Unique items stay on in every version: ${r.kept.map(ctx.esc).join(", ")}.</p>` : ""}
           <p class="text-muted plan-detail">Not counted: how fast Energy Shield or Life comes back, keystones, and what the new items cost to buy. Shields stay as they are.</p>
@@ -114,7 +121,7 @@ function renderAct(ctx: AdviceCtx, g: ActGuide, a: ActGuide["acts"][number]): st
     row("Supports you can find now", [...supports].map(([name, x]) => `<span${gemTip(x.gemId, esc)}>${esc(name)}</span> for ${x.skills.map(esc).join(", ")} ${x.lineage ? `<span class="text-muted">Lineage gem, a rare find</span>` : at(x.level)}`)),
     row("Your gear you can wear now", a.items.map((x) => `${esc(x.slotName)}: ${esc(x.name)} ${at(x.level)}`)),
   ].join("");
-  return `<details class="act-card" data-act="${esc(a.name)}" ${now ? "open" : ""}>
+  return `<details class="act-card" data-act="${esc(a.name)}" ${view.acts.get(a.name) ?? now ? "open" : ""}>
     <summary><strong>${esc(a.name)}</strong> <span class="text-muted">level ${a.from} to ${a.to}</span>${now ? ` <span class="badge badge-accent">You are here</span>` : ""}</summary>
     ${body || `<p class="text-muted plan-detail">Nothing new for this build. Keep going with what you have.</p>`}
   </details>`;
@@ -174,6 +181,7 @@ export function bindAdvice(ctx: AdviceCtx): void {
       if (view.snapshot === asked) view.guide = res;
     });
   });
+  document.querySelectorAll<HTMLDetailsElement>(".act-card").forEach((el) => el.addEventListener("toggle", () => view.acts.set(el.dataset.act || "", el.open)));
   document.querySelectorAll<HTMLButtonElement>("[data-defence-tree]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const v = view.defence?.versions[Number(btn.dataset.defenceTree)];

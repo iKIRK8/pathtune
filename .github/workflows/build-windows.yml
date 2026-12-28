@@ -132,12 +132,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.2.0-beta)
+      - name: Publish GitHub Release (v2.3.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.2.0-beta"
+          $tag = "v2.3.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -147,22 +147,18 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Your Build, Explained)**"
+              "**PathTune $tag - Windows Installer (Plan the Whole Build)**"
               ""
-              "What's new in ``v2.2.0-beta``:"
-              "- **Where does my damage come from?** - The new Damage & Calcs page shows what each support, item, passive, buff and setting is worth to your main skill. The full tables are one click away."
-              "- **Compare says why** - See what only one build has, how much it is worth, how each build plays, and what their items would do on yours. There is a button back to Compare after you look at the tree."
-              "- **Average setting** - Counts only the bonuses your main skill keeps up by itself, and shows the reason for each one."
-              "- **Smarter weapon search** - Damage is judged on the whole weapon together with your build, and added skill levels count too. Energy shield is left out when your build hardly uses it."
-              "- **Optimize Supports, your way** - Tick which skills to work on, and tick each trade-off you are fine with, such as moving first but not a smaller area."
-              "- **Tips you can put away** - Hide one tip or a whole kind, such as gem levels, and bring them back any time. Survive & Upgrade can show only the kinds of upgrade you want."
-              "- **Passive tree** - Search shows a list of results. New heatmaps for speed, critical hits, area, Rage, Glory, mana, life and movement. Leveling stages list which passives to take first."
-              "- **Small things** - The gem list filters while you type, gems explain themselves when you point at them, and leagues are a dropdown."
+              "What's new in ``v2.3.0-beta``:"
+              "- **Supports and passives in one plan** - Tick Plan my passives too, and Optimize Supports picks both together. You choose how many points and refunds it may use, and one Undo puts everything back."
+              "- **Armour, Evasion or Energy Shield?** - On Survive & Upgrade, see your own rare gear as if it had rolled another defence, with passives moved to match. It shows what you gain, what you lose and what you would have to replace."
+              "- **Your build, act by act** - Which passives come first, and from which act you can use each skill, support and item."
+              "- **Show on Tree** - Opens the tree straight from a plan, with a button back to it. Spend My Points no longer refunds passives your Rage or Glory needs."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.2.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.3.0_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.2.0`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.3.0`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

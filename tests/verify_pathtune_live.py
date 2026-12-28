@@ -280,6 +280,24 @@ def main():
             assert page.locator("[data-tip-hide]").count() == shown, "a hidden tip comes back"
         print("OK: Damage page, Average and hidden tips verified")
 
+        # 8c. 2.3: defences compared, a plan on the tree and back, the act guide
+        page.click('[data-tab="plan"]')
+        page.fill("#defence-refunds", "4")
+        page.click("#btn-defence")
+        page.wait_for_selector("#defence-result", timeout=60000)
+        assert page.locator("tr[data-defence]").count() >= 3, "2.3 the build now, staying and another defence"
+        if page.locator("[data-defence-tree]").count():
+            page.locator("[data-defence-tree]").first.click()
+            page.wait_for_selector(".tree-diff-banner", timeout=10000)
+            page.click("#btn-back-to-plan")
+            page.wait_for_selector("#defence-result", timeout=10000)
+        page.click("#btn-act-guide")
+        page.wait_for_selector("#act-guide-result", timeout=60000)
+        assert page.locator(".act-card").count() == 7 and page.locator(".act-card[open]").count() == 1, "2.3 only the act you are in is open"
+        page.click('[data-tab="skills"]')
+        page.wait_for_selector("#plan-passives-on", timeout=10000)
+        print("OK: Defence comparison, act guide and passives in the plan verified")
+
         # 9. Responsive Sticky Split-Screen (960x900 half-screen snap) & Narrow Mobile (390x844)
         page.set_viewport_size({"width": 960, "height": 900})
         page.click('[data-tab="overview"]')
@@ -901,7 +919,7 @@ def main():
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v2.2.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v2.3.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

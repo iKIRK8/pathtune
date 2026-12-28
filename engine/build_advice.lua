@@ -75,8 +75,9 @@ return function(Upgrade, h)
 			prefix, rest = prefix or "", rest or line
 			local value, word = rest:match("^%+([%d%(%)%-%.]+) (to .+)$")
 			local pct, kind = rest:match("^([%d%(%)%-%.]+%%) (increased .+)$")
-			if line:find("^Armour: ") or line:find("^Evasion: ") or line:find("^Energy Shield: ") or line:find("^Base Type Id: ") then
-				-- worked out again from the new base
+			if line:find("^Armour: ") or line:find("^Evasion: ") or line:find("^Energy Shield: ") or line:find("^Base Type Id: ")
+				or line == "Crafted: true" or line:find("^Prefix: ") or line:find("^Suffix: ") then
+				-- worked out again from the new base. A crafted item also lists its modifiers by name, and those are the old defence's.
 			elseif line == item.baseName then
 				out[#out + 1] = base.name
 			elseif value and FLAT[word] then
