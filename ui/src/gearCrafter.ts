@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { leagueSelect, loadLeagues } from "./leagues";
 import { playItemEquip, playVerdict } from "./sound";
 import { itemVerdict } from "./verdict";
 import type {
@@ -17,6 +18,7 @@ import type {
   ResistElemState,
   TradeQueryResult,
   TradeSlotSuggestion,
+  ModValue,
   Vitals,
 } from "./types";
 
@@ -120,6 +122,7 @@ const gearState: {
   // Guided PoE 2 Trade Filter Builder state
   tradeLeague: string;
   tradeLeagueEdited: boolean;
+  tradeSkillLevels: number;
   tradeStatus: "securable" | "online" | "any";
   tradeMode: TradeMode;
   tradeFilterMode: "weighted" | "manual";
@@ -204,6 +207,7 @@ const gearState: {
   craftErr: "",
   tradeLeague: "",
   tradeLeagueEdited: false,
+  tradeSkillLevels: 0,
   tradeStatus: "securable",
   tradeMode: "balanced",
   tradeFilterMode: "weighted",
@@ -744,6 +748,15 @@ function renderVerdictPanel(ctx: GearViewCtx, sel: GearSlot | undefined): string
           </div>
         </div>
       </div>
+      ${
+        p.modValues?.length || p.equippedModValues?.length
+          ? `<details class="mod-values-pair"><summary>What each line gives this build</summary>
+              <div class="mod-values-cols">
+                ${renderModValues(p.item.name, p.modValues, ctx)}
+                ${renderModValues(`Yours: ${equippedLabel}`, p.equippedModValues, ctx)}
+              </div></details>`
+          : ""
+      }
     </section>
   `;
 }
@@ -1063,6 +1076,45 @@ function renderInlineCraftPanel(ctx: GearViewCtx, selSlotName: string): string {
   `;
 }
 
+/** What each line of an item gives this build. A line PoB sees no DPS or survival in is said so, not hidden. */
+function renderModValues(title: string, rows: ModValue[] | undefined, ctx: GearViewCtx): string {
+  if (!rows || rows.length === 0) return "";
+  const { esc, fmtSignedPct, deltaClass } = ctx;
+  const none = (n: number) => Math.abs(n) < 0.05;
+  const cell = (n: number) => `<td class="num tabular ${none(n) ? "muted" : deltaClass(n)}">${none(n) ? "0" : fmtSignedPct(n)}</td>`;
+  return `<div class="table-wrap mod-values" tabindex="0" role="region" aria-label="${esc(title)}">
+    <table class="data-table">
+      <thead><tr><th scope="col">${esc(title)}</th><th scope="col" class="num">DPS</th><th scope="col" class="num">eHP</th></tr></thead>
+      <tbody>${rows
+        .map(
+          (r) =>
+            `<tr><td class="${none(r.dpsPct) && none(r.ehpPct) ? "muted" : ""}">${esc(r.line)}${none(r.dpsPct) && none(r.ehpPct) ? ` <span class="badge badge-neutral" title="PoB sees no DPS or eHP from this line. It can still have another use.">No DPS or eHP</span>` : ""}</td>${cell(r.dpsPct)}${cell(r.ehpPct)}</tr>`
+        )
+        .join("")}</tbody>
+    </table>
+  </div>`;
+}
+
+const LEVEL_STAT: Record<string, string> = { melee: "explicit.stat_9187492", projectile: "explicit.stat_1202301673" };
+
+/** Weapon DPS leaves out skill levels, leech and the like, so the floor depends on what else the item has. */
+function renderWeaponTarget(ctx: GearViewCtx, sugg: TradeSlotSuggestion): string {
+  const { esc, fmtInt } = ctx;
+  const targets = sugg.weaponTargets || [];
+  if (targets.length === 0) return "";
+  const cur = targets.find((t) => t.levels === gearState.tradeSkillLevels) || targets[0];
+  const own = ctx.snapshot.gear?.find((g) => g.slotName === ctx.selectedSlot)?.name || "your weapon";
+  return `<div class="weapon-target">
+    <label class="small-label">Skill levels on the item
+      <select id="trade-skill-levels" class="field-select field-xs">
+        ${targets.map((t) => `<option value="${t.levels}" ${t === cur ? "selected" : ""}>${t.levels ? `+${t.levels} or more to ${t.word} skills` : "None"}</option>`).join("")}
+      </select>
+    </label>
+    <p class="small-label" style="margin:0;">A rare ${cur.levels ? `with +${cur.levels} ${cur.word} skill levels` : "without skill levels"} needs about <strong>${fmtInt(cur.weaponDps)} weapon DPS</strong> to equal ${esc(own)} on this build. Other lines on the rare can lower that.</p>
+    ${(sugg.weaponMods || []).length ? `<details><summary class="small-label">What each line of ${esc(own)} gives you</summary>${renderModValues("How much higher you are with this line", sugg.weaponMods, ctx)}</details>` : ""}
+  </div>`;
+}
+
 function renderGuidedTradeCard(ctx: GearViewCtx, selSlotName: string): string {
   const { esc, fmtSignedPct, deltaClass } = ctx;
   const sugg = gearState.tradeSuggest;
@@ -1088,8 +1140,9 @@ function renderGuidedTradeCard(ctx: GearViewCtx, selSlotName: string): string {
             ${
               st.onCurrent
                 ? `<span class="badge badge-neutral" title="${esc(st.currentLine)}">On Current</span>`
-                : `<span class="badge badge-accent">Missing Lane</span>`
+                : `<span class="badge badge-accent">Not on Yours</span>`
             }
+            ${Math.abs(st.dpsPct) < 0.05 && Math.abs(st.ehpPct) < 0.05 ? `<span class="badge badge-neutral">No DPS or eHP</span>` : ""}
           </div>
           <div class="small-label muted tabular">
             DPS <span class="${deltaClass(st.dpsPct)}">${fmtSignedPct(st.dpsPct)}</span> &middot;
@@ -1144,7 +1197,7 @@ function renderGuidedTradeCard(ctx: GearViewCtx, selSlotName: string): string {
             <option value="online" ${gearState.tradeStatus === "online" ? "selected" : ""}>Online</option>
             <option value="any" ${gearState.tradeStatus === "any" ? "selected" : ""}>Any</option>
           </select>
-          <input id="trade-league" type="text" class="field-input field-xs ${showLeaguePrompt ? "field-needs-confirm" : ""}" value="${esc(leagueVal)}" placeholder="Confirm league" style="width:136px;" title="${showLeaguePrompt ? "Confirm your PoE 2 League" : "PoE 2 League"}" />
+          ${leagueSelect("trade-league", leagueVal, esc, showLeaguePrompt ? `title="Check that this is your league"` : "")}
           <input id="trade-max-price" type="number" min="0" class="field-input field-xs" value="${esc(gearState.tradeMaxPrice)}" placeholder="Max price" style="width:88px;" />
           <select id="trade-currency" class="field-select field-xs">
             <option value="divine" ${gearState.tradeCurrency === "divine" ? "selected" : ""}>divine</option>
@@ -1154,12 +1207,14 @@ function renderGuidedTradeCard(ctx: GearViewCtx, selSlotName: string): string {
           <button type="button" id="btn-trade-gen" class="btn btn-xs btn-primary">${gearState.tradeLoading ? "Building…" : "Build PoE 2 Trade Link"}</button>
           <button type="button" id="btn-trade-similar" class="btn btn-xs">Buy Similar</button>
         </div>
-        ${showLeaguePrompt ? `<p class="small-label text-warn" style="margin:4px 0 0;">Confirm your PoE 2 League above before searching (defaults to Standard if left blank).</p>` : ""}
+        ${showLeaguePrompt ? `<p class="small-label text-warn" style="margin:4px 0 0;">Your build does not say which league it is in. Check the league above before you search.</p>` : ""}
 
+        ${isWeapon && sugg ? renderWeaponTarget(ctx, sugg) : ""}
+        ${sugg?.defenceNote ? `<p class="small-label muted" style="margin:6px 0 0;">${esc(sugg.defenceNote)}</p>` : ""}
         <div class="trade-floors-row">
           ${
             isWeapon
-              ? `<label class="checkbox-inline small-label" title="Beat currently equipped weapon DPS by at least 5%">
+              ? `<label class="checkbox-inline small-label" title="The weapon DPS a rare needs to equal your weapon on this build">
                    <input id="trade-min-wdps-on" type="checkbox" ${gearState.tradeMinWeaponDpsEnabled ? "checked" : ""} />
                    <span>Min Weapon DPS</span>
                  </label>
@@ -1984,6 +2039,7 @@ async function loadTradeSuggest(ctx: GearViewCtx, force = false): Promise<void> 
       nextStates[st.id] = prev && !force ? prev : { state: st.defaultState, min: "" };
     }
     gearState.tradeFilterStates = nextStates;
+    gearState.tradeSkillLevels = 0;
     if (sugg.suggestedMinWeaponDps && sugg.suggestedMinWeaponDps > 0) {
       gearState.tradeMinWeaponDps = String(sugg.suggestedMinWeaponDps);
     } else {
@@ -2471,10 +2527,11 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     gearState.tradeFilterMode = ((e.target as HTMLSelectElement).value as "weighted" | "manual") || "weighted";
     ctx.rerender();
   });
-  document.getElementById("trade-league")?.addEventListener("input", (e) => {
-    gearState.tradeLeague = (e.target as HTMLInputElement).value;
+  document.getElementById("trade-league")?.addEventListener("change", (e) => {
+    gearState.tradeLeague = (e.target as HTMLSelectElement).value;
     gearState.tradeLeagueEdited = true;
   });
+  if (document.getElementById("trade-league")) loadLeagues(ctx.rerender);
   document.getElementById("trade-status")?.addEventListener("change", (e) => {
     gearState.tradeStatus = ((e.target as HTMLSelectElement).value as "securable" | "online" | "any") || "securable";
   });
@@ -2483,6 +2540,16 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   });
   document.getElementById("trade-currency")?.addEventListener("change", (e) => {
     gearState.tradeCurrency = (e.target as HTMLSelectElement).value || "divine";
+  });
+  document.getElementById("trade-skill-levels")?.addEventListener("change", (e) => {
+    const levels = Number((e.target as HTMLSelectElement).value);
+    const target = gearState.tradeSuggest?.weaponTargets?.find((t) => t.levels === levels);
+    if (!target) return;
+    gearState.tradeSkillLevels = levels;
+    gearState.tradeMinWeaponDps = String(target.weaponDps);
+    const id = LEVEL_STAT[target.word];
+    if (id) gearState.tradeFilterStates[id] = levels > 0 ? { state: "require", min: String(levels) } : { state: "weight", min: "" };
+    ctx.rerender();
   });
   document.getElementById("trade-min-wdps-on")?.addEventListener("change", (e) => {
     gearState.tradeMinWeaponDpsEnabled = (e.target as HTMLInputElement).checked;
@@ -2533,7 +2600,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   });
 
   const runTrade = async (similar: boolean) => {
-    const leagueInp = (document.getElementById("trade-league") as HTMLInputElement)?.value.trim() || "";
+    const leagueInp = (document.getElementById("trade-league") as HTMLSelectElement)?.value || "";
     gearState.tradeLeague = leagueInp || ctx.defaultLeague || gearState.tradeSuggest?.league || "Standard";
     gearState.tradeLoading = true;
     gearState.tradeErr = "";

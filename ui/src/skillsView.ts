@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { gemTip } from "./gemTip";
 import { playGemSocket } from "./sound";
 import type { BuildSnapshot, RankedGemsResponse, SkillGroup } from "./types";
 
@@ -78,8 +79,7 @@ function renderInlineGemPicker(ctx: SkillsViewCtx): string {
           : ""
       }
       <div class="btn-row" style="margin-bottom:8px;flex-wrap:wrap;">
-        <input id="gem-picker-search" type="search" value="${esc(p.search)}" placeholder="Search PoE 2 gems..." class="field-input field-xs" style="flex:1;min-width:180px;" />
-        <button type="button" id="btn-picker-run" class="btn btn-xs btn-primary">Filter &amp; Rank</button>
+        <input id="gem-picker-search" type="search" value="${esc(p.search)}" placeholder="Type to filter, for example cr" aria-label="Filter gems by name" class="field-input field-xs" style="flex:1;min-width:180px;" />
         <button type="button" id="btn-picker-mode" class="btn btn-xs">${p.mode === "support" ? "Switch to Active" : "Switch to Supports"}</button>
         ${
           p.mode === "active"
@@ -107,14 +107,14 @@ function renderInlineGemPicker(ctx: SkillsViewCtx): string {
                       <th>Action</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody id="gem-picker-rows">
                     ${p.result.gems
                       .map(
                         (g) => `
-                      <tr>
+                      <tr data-gem-row="${esc(g.name.toLowerCase())}">
                         <td class="tabular muted">${g.rank}</td>
                         <td>
-                          <strong>${esc(g.name)}</strong>
+                          <strong${gemTip(g.gemId, esc)}>${esc(g.name)}</strong>
                           ${g.alreadyIn === "same_group" ? `<span class="badge badge-warn">In group</span>` : g.alreadyIn === "other_group" ? `<span class="badge badge-warn">Already in build</span>` : ""}
                           ${g.needs?.length ? `<div class="plan-detail text-caution">${g.needs.map((n) => esc(n.text)).join(" ")}</div>` : ""}
                         </td>
@@ -133,6 +133,7 @@ function renderInlineGemPicker(ctx: SkillsViewCtx): string {
                   </tbody>
                 </table>
               </div>
+              <p id="gem-picker-none" class="muted small-label" role="status" style="margin:4px 0;" hidden>No gem that fits here has that in its name.</p>
             `
       }
     </div>
@@ -374,7 +375,7 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
                   <tr>
                     <td><input type="checkbox" class="sk-toggle-gem" data-group="${grp.index}" data-gem="${gm.index}" ${gm.enabled ? "checked" : ""} /></td>
                     <td>
-                      <strong>${esc(gm.name)}</strong>
+                      <strong${gemTip(gm.gemId, esc)}>${esc(gm.name)}</strong>
                       ${
                         adv
                           ? `<div class="gem-inline-advisory">
@@ -420,10 +421,9 @@ async function runGemPicker(ctx: SkillsViewCtx): Promise<void> {
     const res = await api.listGemsRanked({
       groupIndex: uiState.picker.groupIndex,
       mode: uiState.picker.mode,
-      search: uiState.picker.search,
       showAll: uiState.picker.showAll,
       replaceGemIndex: uiState.picker.replaceGemIndex ?? undefined,
-      limit: 40,
+      limit: 1000,
     });
     if (uiState.picker) {
       uiState.picker.result = res;
@@ -433,7 +433,30 @@ async function runGemPicker(ctx: SkillsViewCtx): Promise<void> {
   } finally {
     if (uiState.picker) uiState.picker.loading = false;
     ctx.rerender();
+    document.getElementById("gem-picker-search")?.focus({ preventScroll: true });
   }
+}
+
+/** Names that start with the text come first, then words that start with it, then the rest. Each part keeps its rank order. */
+export function gemMatch(name: string, text: string): number {
+  const q = text.trim().toLowerCase();
+  const n = name.toLowerCase();
+  if (!q || n.startsWith(q)) return 0;
+  if (n.includes(` ${q}`)) return 1;
+  return n.includes(q) ? 2 : -1;
+}
+
+function filterGemRows(text: string): void {
+  const list = document.getElementById("gem-picker-rows");
+  if (!list) return;
+  const rows = [...list.querySelectorAll<HTMLTableRowElement>("tr")].map((row) => ({ row, m: gemMatch(row.dataset.gemRow || "", text), rank: Number(row.cells[0].textContent) }));
+  rows.sort((a, b) => a.m - b.m || a.rank - b.rank);
+  for (const { row, m } of rows) {
+    row.hidden = m < 0;
+    list.append(row);
+  }
+  const none = document.getElementById("gem-picker-none");
+  if (none) none.hidden = rows.some((r) => r.m >= 0);
 }
 
 export function bindSkillsView(ctx: SkillsViewCtx): void {
@@ -661,18 +684,12 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
     uiState.picker.showAll = (e.target as HTMLInputElement).checked;
     void runGemPicker(ctx);
   });
-  document.getElementById("btn-picker-run")?.addEventListener("click", () => {
+  document.getElementById("gem-picker-search")?.addEventListener("input", (e) => {
     if (!uiState.picker) return;
-    uiState.picker.search = (document.getElementById("gem-picker-search") as HTMLInputElement)?.value.trim() || "";
-    void runGemPicker(ctx);
+    uiState.picker.search = (e.target as HTMLInputElement).value;
+    filterGemRows(uiState.picker.search);
   });
-  document.getElementById("gem-picker-search")?.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && uiState.picker) {
-      e.preventDefault();
-      uiState.picker.search = (e.target as HTMLInputElement).value.trim();
-      void runGemPicker(ctx);
-    }
-  });
+  if (uiState.picker?.search) filterGemRows(uiState.picker.search);
   document.querySelectorAll<HTMLButtonElement>(".btn-pick-gem").forEach((el) => {
     el.addEventListener("click", async () => {
       if (!uiState.picker) return;

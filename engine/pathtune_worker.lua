@@ -2244,6 +2244,8 @@ function CraftHelpers.detectBuildArchetype()
 		else defenseStyle = "hybrid" end
 	end
 
+	-- A little energy shield from a belt or amulet does not make it a defence of this build
+	local usesEs = defenseStyle == "es" or es >= 0.15 * math.max(1, num(out.Life))
 	local usesCrit = num(out.CritChance) >= 15
 	local kindLabel = ({ melee = "Melee", bow = "Bow", crossbow = "Crossbow", spell = "Spell", minion = "Minion" })[primaryKind] or "Attack"
 	local dmgLabel = ({ physical = "Physical", elemental = "Elemental", chaos = "Chaos" })[damageStyle] or ""
@@ -2255,6 +2257,7 @@ function CraftHelpers.detectBuildArchetype()
 		damageStyle = damageStyle,
 		defenseStyle = defenseStyle,
 		usesCrit = usesCrit,
+		usesEs = usesEs,
 		skillName = skillName,
 		weaponType = wType,
 		label = label,
@@ -2290,6 +2293,8 @@ function CraftHelpers.classifyModMetaTier(modOrGroup, modTags, archetype, slotNa
 	end
 	if isArmour and arch.defenseStyle == "armour" and lower == "armourappliestoelementaldamage" then return "core" end
 	if isArmour and arch.defenseStyle == "es" and (lower:find("energyshield")) then return "core" end
+
+	if lower:find("energyshield") and arch.usesEs == false then return "" end
 
 	-- Popular meta affixes
 	if lower:find("fireresistance") or lower:find("coldresistance") or lower:find("lightningresistance") or lower:find("chaosresistance") or lower == "allresistances" then
@@ -3272,6 +3277,86 @@ end
 
 function Upgrade.clone(item)
 	return new("Item"):Item(item:BuildRaw())
+end
+
+-- What each line of an item is worth to this build: the item with it against the item without it
+function Upgrade.modValues(item, slot, calcFunc, withOut)
+	local rows = {}
+	if not item then return rows end
+	local function add(line, change)
+		local ok, out = pcall(function()
+			local without = Upgrade.clone(item)
+			change(without)
+			without:BuildAndParseRaw()
+			return calcFunc({ repSlotName = slot, repItem = without })
+		end)
+		if ok and out then
+			rows[#rows + 1] = { line = stripColorCodes(line), dpsPct = pctDiff(dpsOf(withOut), dpsOf(out)), ehpPct = pctDiff(num(withOut.TotalEHP), num(out.TotalEHP)) }
+		end
+	end
+	for _, listName in ipairs({ "enchantModLines", "runeModLines", "implicitModLines", "explicitModLines" }) do
+		local list = item[listName] or {}
+		if listName == "runeModLines" and #list > 0 and #(item.runes or {}) > 0 then
+			-- PoB makes these lines from the sockets, so they only come out together
+			local lines = {}
+			for _, m in ipairs(list) do lines[#lines + 1] = itemLib.formatModLine(m) or m.line end
+			add("Runes: " .. table.concat(lines, ", "), function(without) without.runes = {} end)
+		else
+			for i, m in ipairs(list) do
+				local shown = not (type(m.variantList) == "table" and item.variant) or m.variantList[item.variant] == true
+				if shown and m.line and type(m.modList) == "table" and #m.modList > 0 then
+					add(itemLib.formatModLine(m) or m.line, function(without) table.remove(without[listName], i) end)
+				end
+			end
+		end
+	end
+	return rows
+end
+
+-- How much weapon DPS a rare needs to equal the weapon in use, for each number of + skill levels it could have.
+-- Weapon DPS alone misleads: skill levels, leech and the like on the current weapon are not in it.
+function Upgrade.weaponTargets(slot, baseName, tags, calcFunc, want, kind)
+	local word = ({ melee = "melee", bow = "projectile", crossbow = "projectile" })[kind]
+	if not word or want <= 0 then return {} end
+	local top, line = 0, nil
+	for _, m in pairs(data.itemMods.Item) do
+		if type(m) == "table" and m[1] and m.source == nil and (m.type == "Prefix" or m.type == "Suffix") and CraftHelpers.canModSpawnOnTags(m, tags) then
+			local n = m[1]:lower():match("^%+(%d+) to level of all " .. word .. " skills$")
+			if n and tonumber(n) > top then top, line = tonumber(n), m[1] end
+		end
+	end
+	local levels = { 0 }
+	if top >= 2 then levels[#levels + 1] = math.ceil(top / 2) end
+	if top >= 1 then levels[#levels + 1] = top end
+	local list = {}
+	for _, lv in ipairs(levels) do
+		local function try(inc)
+			local raw = "Rarity: RARE\nProbe\n" .. baseName .. "\nQuality: 20\nImplicits: 0\n" .. string.format("%d%% increased Physical Damage", inc)
+			if lv > 0 then raw = raw .. "\n" .. line:gsub("%d+", tostring(lv), 1) end
+			local it = new("Item"):Item(raw)
+			return dpsOf(calcFunc({ repSlotName = slot, repItem = it })), num(it.weaponData[1].TotalDPS)
+		end
+		local ok, need = pcall(function()
+			local x0, x1 = 100, 300
+			local d0 = try(x0)
+			local d1, w1 = try(x1)
+			for _ = 1, 6 do
+				if math.abs(d1 / want - 1) < 0.002 then break end
+				local perInc = (d1 - d0) / (x1 - x0)
+				-- physical damage on the weapon does nothing for this skill
+				if perInc <= 0 then return nil end
+				local x = math.floor(x1 + (want - d1) / perInc + 0.5)
+				if x < 0 then return 0 end
+				if x == x1 then break end
+				x0, d0 = x1, d1
+				x1 = x
+				d1, w1 = try(x)
+			end
+			return math.ceil(w1)
+		end)
+		if ok and need and need > 0 then list[#list + 1] = { levels = lv, weaponDps = need, word = word } end
+	end
+	return list
 end
 
 function Upgrade.itemStep(goal, calcFunc, baseOut, slot, item, step)
@@ -6178,6 +6263,8 @@ dispatch = function(cmd, params)
 		summary.resolvedSlot = slotName
 		return {
 			item = summary,
+			modValues = Upgrade.modValues(item, evalSlotName, calcFunc, newOut),
+			equippedModValues = Upgrade.modValues(build.itemsTab.items[build.itemsTab.slots[evalSlotName].selItemId], evalSlotName, calcFunc, baseOut),
 			rawText = normalizedRaw,
 			equippedItem = equippedItem,
 			reqWarnings = reqWarnings,
@@ -6629,7 +6716,7 @@ dispatch = function(cmd, params)
 		local mode = tostring(params.mode or "support") -- "support" | "active"
 		local search = tostring(params.search or ""):lower()
 		local showAll = (params.showAll == true)
-		local limit = math.max(10, math.min(60, math.floor(tonumber(params.limit) or 40)))
+		local limit = math.max(10, math.min(1000, math.floor(tonumber(params.limit) or 40)))
 		local explicitReplaceIdx = params.replaceGemIndex and math.floor(tonumber(params.replaceGemIndex) or 0) or 0
 		local grp = build.skillsTab.socketGroupList[gi]
 		if not grp then error("Invalid skill group index: " .. tostring(gi)) end
@@ -7942,7 +8029,16 @@ dispatch = function(cmd, params)
 			local wd = curItem.weaponData[1]
 			equippedWeaponDps = math.floor(num(wd.TotalDPS > 0 and wd.TotalDPS or (num(wd.PhysicalDPS) + num(wd.ElementalDPS) + num(wd.ChaosDPS))))
 		end
-		local suggestedMinWeaponDps = (equippedWeaponDps > 0) and math.ceil(equippedWeaponDps * 1.05) or 0
+		-- 2.2: the floor is what a rare really needs to equal the weapon in use, not 5% more weapon DPS
+		local weaponTargets, weaponMods = {}, {}
+		if equippedWeaponDps > 0 and cmd == "trade_suggest_slot" then
+			local okNow, nowOut = pcall(calcFunc, { repSlotName = evalSlotName, repItem = curItem })
+			if okNow and nowOut then
+				weaponTargets = Upgrade.weaponTargets(evalSlotName, probeBaseName, unionTags, calcFunc, dpsOf(nowOut), archetype.primaryKind)
+				weaponMods = Upgrade.modValues(curItem, evalSlotName, calcFunc, nowOut)
+			end
+		end
+		local suggestedMinWeaponDps = weaponTargets[1] and weaponTargets[1].weaponDps or math.ceil(equippedWeaponDps * 1.05)
 		local maxReqLevelDefault = math.max(1, math.floor(num(build.characterLevel or 100)))
 
 		-- Match stat templates against equipped item lines for "On Current" vs "Missing Upgrade Lane"
@@ -7973,11 +8069,17 @@ dispatch = function(cmd, params)
 			end
 		end
 
+		local isArmourPiece = slotName == "Body Armour" or slotName == "Helmet" or slotName == "Gloves" or slotName == "Boots"
+		local defenceNote = isArmourPiece and archetype.usesEs == false
+			and string.format("Your build has %s Armour, %s Evasion and only %s Energy Shield, so energy shield modifiers are left out.", formatInt(num(liveOut.Armour)), formatInt(num(liveOut.Evasion)), formatInt(num(liveOut.EnergyShield))) or ""
 		local statsOut = {}
 		if evalSlotCtrl then
 			for _, spec in ipairs(TRADE_STAT_SPECS) do
 				local spawnMeta = spec.hash and spawnableHashes[spec.hash] or nil
 				local skip = (spawnMeta == nil)
+				if archetype.usesEs == false and isArmourPiece and (spec.kind == "es" or spec.kind == "esPct" or spec.kind == "armEsPct") then
+					skip = true
+				end
 				if not skip and spec.resKey and resistState[spec.resKey] and (resistState[spec.resKey].locked or resistState[spec.resKey].ignored) then
 					skip = true
 				elseif not skip and spec.scope == "weapon" and not isWeaponSlot then
@@ -8058,6 +8160,9 @@ dispatch = function(cmd, params)
 				equippedBase = curItem and stripColorCodes(curItem.baseName or "") or probeBaseName,
 				equippedWeaponDps = equippedWeaponDps,
 				suggestedMinWeaponDps = suggestedMinWeaponDps,
+				weaponTargets = weaponTargets,
+				weaponMods = weaponMods,
+				defenceNote = defenceNote,
 				maxReqLevel = maxReqLevelDefault,
 				baseOptions = trimmedBaseNames,
 				ilvlPresets = { 0, 75, 79, 82 },
@@ -8525,6 +8630,8 @@ dispatch = function(cmd, params)
 	elseif cmd == "gem_text" then
 		if params.skills then return Upgrade.gemLinks(params) end
 		return Upgrade.gemText()
+	elseif cmd == "gem_info" then
+		return Upgrade.gemInfo(params.gemId)
 	elseif cmd == "support_plan" then
 		return Upgrade.supportPlan(params)
 	elseif cmd == "support_swaps" then

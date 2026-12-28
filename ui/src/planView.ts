@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { leagueSelect, loadLeagues } from "./leagues";
 import type { BudgetPlan, BuildSnapshot, HitType, SurvivalFixes, UpgradeStep } from "./types";
 
 /** Survival Coach (F02) and Upgrade Planner (F03). */
@@ -182,7 +183,7 @@ export function renderPlanView(ctx: PlanViewCtx): string {
           <option value="exalted" ${view.currency === "exalted" ? "selected" : ""}>Exalted</option>
           <option value="divine" ${view.currency === "divine" ? "selected" : ""}>Divine</option>
         </select>
-        <label>League <input id="plan-league" class="field-input field-xs" value="${esc(view.league)}" placeholder="Standard" style="width:130px" /></label>
+        <label>League ${leagueSelect("plan-league", view.league, esc)}</label>
         <button type="button" id="btn-make-plan" class="btn btn-sm btn-primary" ${view.busy ? "disabled" : ""}>Make My Plan</button>
       </div>
       ${view.busy === "plan" ? wait : renderPlan(ctx)}
@@ -241,9 +242,10 @@ export function bindPlanView(ctx: PlanViewCtx): void {
   document.getElementById("plan-currency")?.addEventListener("change", (e) => {
     view.currency = (e.target as HTMLSelectElement).value as BudgetPlan["currency"];
   });
-  document.getElementById("plan-league")?.addEventListener("input", (e) => {
-    view.league = (e.target as HTMLInputElement).value.trim();
+  document.getElementById("plan-league")?.addEventListener("change", (e) => {
+    view.league = (e.target as HTMLSelectElement).value;
   });
+  loadLeagues(ctx.rerender);
   document.querySelectorAll<HTMLButtonElement>("[data-plan-goal]").forEach((btn) =>
     btn.addEventListener("click", () => {
       view.goal = btn.dataset.planGoal as BudgetPlan["goal"];

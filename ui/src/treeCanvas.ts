@@ -459,6 +459,17 @@ export class TreeCanvasController {
     };
   }
 
+  /** Keystones and notables first, then names that match, then the rest. */
+  public getSearchResults(limit: number): TreeNode[] {
+    const rank = (n: TreeNode) => (n.type === "Keystone" ? 0 : n.type === "Notable" ? 1 : 2);
+    const named = (n: TreeNode) => (this.searchTerms.every((t) => n.name.toLowerCase().includes(t)) ? 0 : 1);
+    return this.searchMatchIds
+      .map((id) => this.nodeMap.get(id))
+      .filter((n): n is TreeNode => Boolean(n))
+      .sort((a, b) => rank(a) - rank(b) || named(a) - named(b) || a.name.localeCompare(b.name))
+      .slice(0, limit);
+  }
+
   public focusNextSearchMatch(dir: 1 | -1): { index: number; total: number; nodeId: number | null } {
     const total = this.searchMatchIds.length;
     if (total === 0) return { index: -1, total: 0, nodeId: null };

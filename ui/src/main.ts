@@ -1,3 +1,4 @@
+import { startGemTips } from "./gemTip";
 import { api } from "./api";
 import { activePreset, hasTypical, patchIsEmpty, presetPatch, rememberBeforePreset, saveTypical, type PresetId } from "./assumptionPresets";
 import { bindCalcsView, loadStatBreakdown, renderBreakdownContent, renderCalcsView } from "./calcsView";
@@ -1794,7 +1795,10 @@ function renderTree(s: BuildSnapshot): string {
           ${wsCount >= 3 ? `<button type="button" class="seg-btn" data-alloc-mode="3" aria-pressed="${allocMode === 3}"><span class="ws3-dot"></span>Set III</button>` : ""}
         </div>
         <label for="tree-search" class="visually-hidden">Search passive nodes</label>
-        <input id="tree-search" class="ask-input" style="width:170px;flex:none" type="search" placeholder="Search (e.g. &quot;attack speed&quot; life)…" value="${esc(state.treeSearch)}" />
+        <span class="tree-search-wrap">
+          <input autocomplete="off" aria-controls="tree-search-results" id="tree-search" class="ask-input" style="width:170px;flex:none" type="search" placeholder="Search (e.g. &quot;attack speed&quot; life)…" value="${esc(state.treeSearch)}" />
+          <div id="tree-search-results" class="tree-search-results" role="region" aria-label="Matching passives" hidden></div>
+        </span>
         <span id="tree-search-count" class="small-label muted tabular">${esc(state.treeSearchInfo)}</span>
         <button type="button" id="tree-search-prev" class="btn btn-xs" title="Previous matching node" aria-label="Previous match">&lsaquo;</button>
         <button type="button" id="tree-search-next" class="btn btn-xs" title="Next matching node" aria-label="Next match">&rsaquo;</button>
@@ -1876,6 +1880,7 @@ function renderTree(s: BuildSnapshot): string {
                     <span class="diff-dot-mine"></span> ${state.treeCompareDiff.onlyInMine.length} nodes only in yours &nbsp;&middot;&nbsp;
                     <span class="diff-dot-ref"></span> ${state.treeCompareDiff.onlyInRef.length} nodes only in reference
                   </span>
+                  <button type="button" id="btn-back-to-compare" class="btn btn-xs btn-primary">Back to Compare</button>
                   <button type="button" id="btn-clear-tree-diff" class="btn btn-xs">Clear Diff</button>`
             }
           </div>`
@@ -3801,10 +3806,55 @@ function bindEvents(s: BuildSnapshot): void {
       : "";
     cntEl.textContent = state.treeSearchInfo;
   };
+  const SEARCH_ROWS = 40;
+  const showSearchResults = () => {
+    const list = document.getElementById("tree-search-results");
+    if (!list || !state.treeController) return;
+    const total = state.treeController.getSearchMatches().total;
+    list.hidden = state.treeSearch.trim().length < 2 || total === 0;
+    if (list.hidden) return;
+    const taken = new Set((state.snapshot?.tree.allocNodes || []).map((n) => n.id));
+    list.innerHTML = `${state.treeController
+      .getSearchResults(SEARCH_ROWS)
+      .map(
+        (n) => `<button type="button" data-tree-result="${n.id}"><strong>${esc(n.name)}</strong>
+          ${n.type === "Keystone" || n.type === "Notable" ? `<span class="badge badge-accent">${n.type}</span>` : ""}${taken.has(n.id) ? ` <span class="badge badge-ok">Taken</span>` : ""}
+          <span class="small-label muted">${esc(n.sd.join(" \u00b7 "))}</span></button>`
+      )
+      .join("")}${total > SEARCH_ROWS ? `<p class="small-label muted">Showing ${SEARCH_ROWS} of ${total}. Type more to narrow it down.</p>` : ""}`;
+    list.querySelectorAll<HTMLButtonElement>("[data-tree-result]").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        state.treeController?.focusNode(Number(btn.dataset.treeResult));
+        list.hidden = true;
+      })
+    );
+  };
+  const searchWrap = document.querySelector<HTMLElement>(".tree-search-wrap");
+  searchWrap?.addEventListener("focusout", (e) => {
+    const list = document.getElementById("tree-search-results");
+    if (list && !searchWrap.contains(e.relatedTarget as Node | null)) list.hidden = true;
+  });
+  searchWrap?.addEventListener("keydown", (e) => {
+    const list = document.getElementById("tree-search-results");
+    if (!list) return;
+    if (e.key === "Escape" && !list.hidden) {
+      list.hidden = true;
+      e.stopPropagation();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const items = [...list.querySelectorAll<HTMLButtonElement>("button")];
+      if (list.hidden || !items.length) return;
+      e.preventDefault();
+      const at = items.indexOf(document.activeElement as HTMLButtonElement) + (e.key === "ArrowDown" ? 1 : -1);
+      if (at < 0) document.getElementById("tree-search")?.focus();
+      else items[Math.min(at, items.length - 1)].focus();
+    }
+  });
+  document.getElementById("tree-search")?.addEventListener("focus", showSearchResults);
   document.getElementById("tree-search")?.addEventListener("input", (e) => {
     state.treeSearch = (e.target as HTMLInputElement).value;
     state.treeController?.setSearch(state.treeSearch);
     syncSearchCount();
+    showSearchResults();
   });
   document.getElementById("tree-search-prev")?.addEventListener("click", () => {
     state.treeController?.focusNextSearchMatch(-1);
@@ -3813,6 +3863,10 @@ function bindEvents(s: BuildSnapshot): void {
   document.getElementById("tree-search-next")?.addEventListener("click", () => {
     state.treeController?.focusNextSearchMatch(1);
     syncSearchCount();
+  });
+  document.getElementById("btn-back-to-compare")?.addEventListener("click", () => {
+    state.tab = "compare";
+    render();
   });
   document.getElementById("btn-tree-migrate")?.addEventListener("click", async () => {
     try {
@@ -4790,6 +4844,7 @@ window.addEventListener("paste", (e) => {
 });
 
 async function bootstrap(): Promise<void> {
+  startGemTips(esc);
   try {
     const [golden, health, snapshot, treeStatic, library, oauthSession] = await Promise.all([
       api.listGolden().catch(() => []),

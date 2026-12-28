@@ -586,6 +586,16 @@ async fn support_swaps(st: State<'_, AppState>, params: Value) -> Result<Value, 
 }
 
 #[tauri::command]
+async fn gem_info(st: State<'_, AppState>, gem_id: String) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.gem_info(&gem_id).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn trade_leagues(st: State<'_, AppState>) -> Result<Vec<String>, String> {
+    run_blocking(st.engine.clone(), move |_| Ok(pathtune_engine::trade_leagues())).await
+}
+
+#[tauri::command]
 async fn support_plan(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
     run_blocking(st.engine.clone(), move |eng| eng.support_plan(params).map_err(err_str)).await
 }
@@ -789,6 +799,8 @@ pub fn run() {
             survival_fixes,
             budget_plan,
             support_swaps,
+            gem_info,
+            trade_leagues,
             support_plan,
             wizard,
             tree_plan,

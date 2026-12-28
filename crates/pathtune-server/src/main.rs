@@ -885,6 +885,19 @@ async fn support_swaps(State(st): State<Arc<AppState>>, Json(req): Json<Value>) 
     Ok(Json(data))
 }
 
+async fn gem_info(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.gem_info(req["gemId"].as_str().unwrap_or("")))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn trade_leagues() -> ApiResult {
+    let list = tokio::task::spawn_blocking(pathtune_engine::trade_leagues).await.map_err(|e| EngineError::Ipc(e.to_string()))?;
+    Ok(Json(json!(list)))
+}
+
 async fn support_plan(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
     let eng = st.engine.clone();
     let data = tokio::task::spawn_blocking(move || eng.support_plan(req))
@@ -1103,6 +1116,8 @@ async fn main() {
         .route("/api/build/survival-fixes", get(survival_fixes))
         .route("/api/build/budget-plan", post(budget_plan))
         .route("/api/build/support-swaps", post(support_swaps))
+        .route("/api/gem/info", post(gem_info))
+        .route("/api/trade/leagues", get(trade_leagues))
         .route("/api/build/support-plan", post(support_plan))
         .route("/api/build/wizard", post(wizard))
         .route("/api/tree/plan", post(tree_plan))

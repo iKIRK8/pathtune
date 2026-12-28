@@ -22,7 +22,7 @@ pub use cache::{CacheStats, CalcCache};
 pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher};
 pub use compare::{build_compare_report, build_compare_report_with_mode, CompareManager};
 pub use guides::{validate_guide_xml, GuideCatalog, GuideEntry, GuidesState};
-pub use import_url::{fetch_share_code, resolve_build_url, upload_to_pobbin};
+pub use import_url::{fetch_share_code, resolve_build_url, trade_leagues, upload_to_pobbin};
 pub use oauth::{
     build_authorization_request, build_pkce_challenge, is_allowed_external_url, open_external_url,
     AuthorizationRequest, OAuthManager, OAuthSessionStatus, PkceChallenge, PoeCharacterSummary,
@@ -1225,7 +1225,8 @@ Requires: Level 99, 280 (unmet) Str
             .expect("titan weapon suggest");
         let eq_dps = w_sugg["equippedWeaponDps"].as_u64().unwrap_or(0);
         let min_dps = w_sugg["suggestedMinWeaponDps"].as_u64().unwrap_or(0);
-        assert!(eq_dps > 0 && min_dps > eq_dps, "expected suggestedMinWeaponDps ({min_dps}) > eq_dps ({eq_dps})");
+        assert!(eq_dps > 0 && min_dps > 0, "{w_sugg}");
+        assert_eq!(Some(min_dps), w_sugg["weaponTargets"][0]["weaponDps"].as_u64(), "{w_sugg}");
         let q = sup
             .trade_generate_query(serde_json::json!({
                 "slotName": "Weapon 1",
@@ -1908,6 +1909,107 @@ Requires: Level 99, 280 (unmet) Str
 
     fn read_json(path: &str) -> Vec<Value> {
         serde_json::from_str(&std::fs::read_to_string(repo_root().join(path)).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn test_f13_weapon_search_counts_the_whole_weapon() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, "titan_warrior");
+        let first = sup.trade_suggest_slot(json!({ "slotName": "Weapon 1" })).unwrap();
+        let base = first["equippedBase"].as_str().unwrap();
+        let rare = |inc: u64, more: &str| format!("Rarity: RARE\nTest\n{base}\nQuality: 20\nImplicits: 0\n{inc}% increased Physical Damage{more}");
+        sup.equip_item(&rare(150, "\n+5 to Level of all Melee Skills\n+10 to Intelligence"), Some("Weapon 1")).unwrap();
+        let t = sup.trade_suggest_slot(json!({ "slotName": "Weapon 1" })).unwrap();
+        let have = t["equippedWeaponDps"].as_f64().unwrap();
+        let targets = t["weaponTargets"].as_array().unwrap();
+        assert!(targets.len() == 3 && targets[0]["levels"] == 0, "{targets:?}");
+        let need = targets[0]["weaponDps"].as_f64().unwrap();
+        assert!(need > have * 1.05, "without the levels a rare needs clearly more than {have}: {targets:?}");
+        assert_eq!(t["suggestedMinWeaponDps"], targets[0]["weaponDps"]);
+        assert!(targets.windows(2).all(|w| w[0]["weaponDps"].as_f64() > w[1]["weaponDps"].as_f64()), "{targets:?}");
+        let worth = |line: &str| t["weaponMods"].as_array().unwrap().iter().find(|m| m["line"] == line).unwrap_or_else(|| panic!("{t}"))["dpsPct"].as_f64().unwrap();
+        assert!(worth("+5 to Level of all Melee Skills") > 5.0 && worth("+10 to Intelligence").abs() < 0.01);
+        // a rare with exactly that weapon DPS really is as good
+        let p = |inc: u64| sup.preview_item(&rare(inc, ""), Some("Weapon 1")).unwrap().data;
+        let hit = (0..80).map(|i| p(150 + i * 10)).find(|r| r["item"]["weaponData"]["totalDPS"].as_f64().unwrap() >= need).unwrap();
+        let pct = hit["deltas"]["dpsPct"].as_f64().unwrap();
+        assert!((-0.5..6.0).contains(&pct), "{pct}");
+        assert!(!hit["modValues"].as_array().unwrap().is_empty() && !hit["equippedModValues"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_f13_energy_shield_only_for_builds_that_use_it() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let shield = |name: &str| {
+            golden(&sup, name);
+            let t = sup.trade_suggest_slot(json!({ "slotName": "Helmet", "mode": "ehp" })).unwrap();
+            let n = t["suggestions"].as_array().unwrap().iter().filter(|s| s["label"].as_str().unwrap().contains("Energy Shield")).count();
+            (t["archetype"]["usesEs"].as_bool().unwrap(), n, t["defenceNote"].as_str().unwrap().to_string())
+        };
+        let mut seen = (false, false);
+        for name in ["titan_warrior", "invoker_monk", "stormweaver_spark", "deadeye_la"] {
+            let (uses, n, note) = shield(name);
+            assert_eq!(uses, n > 0, "{name}");
+            assert_eq!(uses, note.is_empty(), "{name}");
+            if uses { seen.0 = true } else { seen.1 = true }
+        }
+        assert_eq!(seen, (true, true), "both kinds of build are covered");
+    }
+
+    #[test]
+    fn test_f13_reads_the_league_list() {
+        let body = r#"{"result":[{"id":"New League","realm":"poe2","text":"New League"},{"id":"Old Game","realm":"pc"},{"id":"Standard","realm":"poe2"}]}"#;
+        assert_eq!(import_url::parse_leagues(body).unwrap(), ["New League", "Standard"]);
+        assert!(import_url::parse_leagues("<html>").is_none() && import_url::parse_leagues(r#"{"result":[]}"#).is_none());
+    }
+
+    #[test]
+    fn test_f13_trade_off_parts() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        let left = |allow: Value| -> Vec<String> {
+            let r = sup.support_plan(json!({ "groupIndex": 1, "sockets": { "1": 5 }, "allow": allow })).unwrap();
+            let names = |v: &Value| v.as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+            for g in r["skills"][0]["in"].as_array().unwrap() { assert!(g["groups"].as_array().map_or(true, |x| x.is_empty()), "{g}"); }
+            names(&r["leftOut"])
+        };
+        // all off, then only "move first": the gem that needs a move is no longer left out, the ones with a cooldown still are
+        let labels = read_json("engine/gem_classes.json");
+        let has = |name: &str, tag: &str| labels.iter().any(|g| g["name"] == name && g["kind"] == "support" && g["play"] == "stops" && g["flow"].as_array().unwrap().iter().any(|f| f == tag));
+        let none = left(json!({ "flow": false }));
+        assert!(none.iter().any(|n| has(n, "F_MOVE")), "{none:?}");
+        let moved = left(json!({ "flow": false, "parts": { "move": true } }));
+        assert!(!moved.iter().any(|n| has(n, "F_MOVE")), "{moved:?}");
+        let all_but = left(json!({ "flow": true, "parts": { "move": false } }));
+        assert!(all_but.iter().any(|n| has(n, "F_MOVE")), "{all_but:?}");
+    }
+
+    #[test]
+    fn test_f13_plan_only_the_chosen_skills() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        let check = sup.support_plan(json!({ "mode": "check" })).unwrap();
+        let deals: Vec<u64> = check["skills"].as_array().unwrap().iter().filter(|s| s["deals"] == true).map(|s| s["groupIndex"].as_u64().unwrap()).collect();
+        assert!(deals.len() >= 2, "{check}");
+        for pick in [vec![deals[1]], deals.clone()] {
+            let r = sup.support_plan(json!({ "groups": pick })).unwrap();
+            let done: Vec<u64> = r["skills"].as_array().unwrap().iter().filter(|s| s["role"] == "damage").map(|s| s["groupIndex"].as_u64().unwrap()).collect();
+            assert_eq!(done, pick, "{r}");
+            for g in r["apply"]["groups"].as_array().unwrap() { assert!(pick.contains(&g["groupIndex"].as_u64().unwrap())); }
+        }
+        assert!(sup.support_plan(json!({ "groups": [99] })).unwrap()["emptyReason"].as_str().unwrap().contains("Tick at least one"));
+    }
+
+    #[test]
+    fn test_f13_gem_info() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        for g in read_json("engine/gem_classes.json") {
+            let i = sup.gem_info(g["id"].as_str().unwrap()).unwrap_or_else(|e| panic!("{g}: {e}"));
+            assert_eq!(i["support"], g["kind"] == "support", "{i}");
+            assert!(!i["description"].as_str().unwrap().is_empty() || !i["lines"].as_array().unwrap().is_empty(), "{i}");
+            assert!(!i.to_string().contains("^x"), "{i}");
+        }
+        assert!(sup.gem_info("nothing").is_err());
     }
 
     #[test]

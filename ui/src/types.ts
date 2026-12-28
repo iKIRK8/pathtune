@@ -159,10 +159,35 @@ export interface SupportSwaps {
 export type SupportResource = "mana" | "life" | "rage" | "glory";
 
 /** What Optimize Supports is asked for (2.1). Anything left out uses the engine's own default. */
+export interface GemInfo {
+  gemId: string;
+  name: string;
+  support: boolean;
+  lineage: boolean;
+  tags: string;
+  description: string;
+  lines: string[];
+  cost: string;
+  context: string;
+  needsTest: boolean;
+  costMultiplier: number;
+}
+
+/** One line of an item and what this build loses without it */
+export interface ModValue {
+  line: string;
+  dpsPct: number;
+  ehpPct: number;
+}
+
+export type TradePart = "move" | "wait" | "setup" | "area" | "duration" | "control" | "ailment" | "defence" | "damage" | "other";
+
 export interface SupportPlanRequest {
   groupIndex?: number;
   use?: Partial<Record<SupportResource, boolean>>;
-  allow?: { flow: boolean; sometimes: boolean; givesup: boolean };
+  /** Only these skills change. Without it PathTune picks them. */
+  groups?: number[];
+  allow?: { flow?: boolean; sometimes?: boolean; givesup?: boolean; parts?: Partial<Record<TradePart, boolean>> };
   lullSeconds?: number;
   lineage?: boolean;
   replaceUnseen?: boolean;
@@ -185,7 +210,7 @@ export interface SupportResources {
 export interface SupportCheck {
   resources?: SupportResources;
   lullSeconds: number;
-  skills: Array<{ groupIndex: number; name: string; planned: boolean; deals: boolean; isMain: boolean; maxSockets: number }>;
+  skills: Array<{ groupIndex: number; name: string; planned: boolean; deals: boolean; dps: number; isMain: boolean; maxSockets: number }>;
 }
 
 export interface SupportPlanSkill {
@@ -193,7 +218,7 @@ export interface SupportPlanSkill {
   name: string;
   part?: string;
   isMain: boolean;
-  role: "damage" | "setup";
+  role: "damage" | "setup" | "skipped";
   sockets: number;
   before: number;
   after: number;
@@ -215,7 +240,7 @@ export interface SupportPlan {
   main?: { groupIndex: number; name: string; before: number; after: number };
   glory?: { support: string; skill: string; fedBy: string; seconds?: number };
   helpers: Array<{ change: string; why: string; gain: number; wants: string; needsTest: boolean; apply: SupportPlanApply }>;
-  leftOut: Array<{ groupIndex: number; skill: string; gemId: string; name: string; lineage: boolean; groups: string[]; cost: string; why?: string; gain: number; usedNow: boolean; hidden: boolean; needsTest: boolean; everySeconds?: number; play: string }>;
+  leftOut: Array<{ groupIndex: number; skill: string; gemId: string; name: string; lineage: boolean; groups: string[]; parts?: TradePart[]; cost: string; why?: string; gain: number; usedNow: boolean; hidden: boolean; needsTest: boolean; everySeconds?: number; play: string }>;
   apply: SupportPlanApply;
 }
 
@@ -722,6 +747,8 @@ export interface ItemPreviewPayload {
   };
   rawText?: string;
   unrecognizedLines?: string[];
+  modValues?: ModValue[];
+  equippedModValues?: ModValue[];
   equippedItem?: BenchItem | null;
   reqWarnings?: string[];
   slotName: string;
@@ -1131,6 +1158,10 @@ export interface TradeSlotSuggestion {
   equippedBase?: string;
   equippedWeaponDps?: number;
   suggestedMinWeaponDps?: number;
+  /** Weapon DPS a rare needs to equal the weapon in use, by + skill levels on it */
+  weaponTargets?: Array<{ levels: number; weaponDps: number; word: string }>;
+  weaponMods?: ModValue[];
+  defenceNote?: string;
   maxReqLevel?: number;
   baseOptions: string[];
   ilvlPresets: number[];

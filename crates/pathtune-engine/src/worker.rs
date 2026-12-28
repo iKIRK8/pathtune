@@ -1218,6 +1218,11 @@ impl EngineSupervisor {
         Ok(self.call_worker("gem_text", params, false)?.0)
     }
 
+    /// What one gem does, for the pop-up beside its name (2.2).
+    pub fn gem_info(&self, gem_id: &str) -> Result<Value, EngineError> {
+        self.cached_worker_call("gem_info", json!({ "gemId": gem_id }))
+    }
+
     pub fn tree_plan(&self, mut params: Value) -> Result<Value, EngineError> {
         params["op"] = json!("plan");
         self.cached_worker_call("tree_action", params)

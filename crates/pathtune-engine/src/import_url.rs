@@ -99,6 +99,30 @@ pub fn fetch_share_code(url: &str) -> Result<(String, &'static str), EngineError
     Ok((trimmed, site_label))
 }
 
+/// The PoE 2 leagues the official trade site knows now. Asked once per run; without internet only the permanent ones.
+pub fn trade_leagues() -> Vec<String> {
+    static KNOWN: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    if let Some(list) = KNOWN.get() {
+        return list.clone();
+    }
+    let ask = || -> Option<Vec<String>> {
+        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(6)).user_agent("PathTune/2.2 (PoE2 Build Workbench)").build();
+        let body = agent.get("https://www.pathofexile.com/api/trade2/data/leagues").call().ok()?.into_string().ok()?;
+        parse_leagues(&body)
+    };
+    match ask() {
+        Some(list) => KNOWN.get_or_init(|| list).clone(),
+        None => vec!["Standard".into(), "Hardcore".into()],
+    }
+}
+
+pub(crate) fn parse_leagues(body: &str) -> Option<Vec<String>> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let list: Vec<String> =
+        v["result"].as_array()?.iter().filter(|l| l["realm"] == "poe2").filter_map(|l| l["id"].as_str().map(String::from)).collect();
+    (!list.is_empty()).then_some(list)
+}
+
 /// Uploads a PoB 2 base64url share code directly to pobb.in and returns the public URL.
 pub fn upload_to_pobbin(share_code: &str) -> Result<String, EngineError> {
     let code = share_code.trim();

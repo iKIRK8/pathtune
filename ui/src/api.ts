@@ -737,6 +737,18 @@ export const api = {
     });
   },
 
+  async gemInfo(gemId: string): Promise<import("./types").GemInfo> {
+    const t = tauriInvoke<import("./types").GemInfo>("gem_info", { gemId });
+    if (t) return t;
+    return httpJson<import("./types").GemInfo>("/api/gem/info", { method: "POST", body: JSON.stringify({ gemId }) });
+  },
+
+  async tradeLeagues(): Promise<string[]> {
+    const t = tauriInvoke<string[]>("trade_leagues");
+    if (t) return t;
+    return httpJson<string[]>("/api/trade/leagues");
+  },
+
   /** `check` only reads what the build has. Without it, it searches. Nothing in the build changes. */
   async supportPlan(params: import("./types").SupportPlanRequest): Promise<import("./types").SupportPlan> {
     const t = tauriInvoke<import("./types").SupportPlan>("support_plan", { params });

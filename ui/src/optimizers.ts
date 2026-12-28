@@ -1,5 +1,6 @@
 import { api } from "./api";
-import type { BudgetPlan, BuildSnapshot, SupportChange, SupportCheck, SupportPlan, SupportPlanApply, SupportPlanSkill, SupportResource, SupportSwaps, TreePlan, TreePlans, UpgradeMeasure } from "./types";
+import { gemTip } from "./gemTip";
+import type { TradePart, BudgetPlan, BuildSnapshot, SupportChange, SupportCheck, SupportPlan, SupportPlanApply, SupportPlanSkill, SupportResource, SupportSwaps, TreePlan, TreePlans, UpgradeMeasure } from "./types";
 
 /** Optimize Supports (F12) with the older Support Swap Optimizer inside it (F07), and Spend My Points (F08). */
 export interface OptimizerCtx {
@@ -27,9 +28,11 @@ const view = {
   scope: "all" as "all" | "one",
   /** Null until the player touches a switch: then the build's own habits decide */
   use: null as Record<SupportResource, boolean> | null,
-  flow: false,
   sometimes: false,
-  givesup: true,
+  /** One switch for each kind of trade-off */
+  parts: { move: false, wait: false, setup: false, area: true, duration: true, control: true, ailment: true, defence: true, damage: true, other: true } as Record<TradePart, boolean>,
+  /** Group number to the skill's name. Null = the skills PathTune recommends */
+  picked: null as Map<number, string> | null,
   lull: "",
   focus: "main" as "main" | "finisher" | "balanced",
   /** Group number to the skill's name and its chosen sockets */
@@ -70,6 +73,7 @@ function syncSnapshot(s: BuildSnapshot): void {
     view.lull = "";
   }
   for (const [gi, x] of view.sockets) if (activeName(s, gi) !== x.skill) view.sockets.delete(gi);
+  for (const [gi, name] of view.picked || []) if (activeName(s, gi) !== name) view.picked?.delete(gi);
   for (const [key, name] of view.locked) {
     const [gi, i] = key.split("|").map(Number);
     if (s.skills.groups.find((g) => g.index === gi)?.gems[i - 1]?.name !== name) view.locked.delete(key);
@@ -174,7 +178,7 @@ function renderSwapResult(ctx: OptimizerCtx, r: SupportSwaps): string {
       </div>`
   );
   const ideas = r.ideas.map(
-    (d) => `<li data-support-idea="${esc(d.gemId)}"><strong>${esc(d.name)}.</strong> ${esc(d.why)} <span class="text-muted">${d.text.map(esc).join(". ")}.</span></li>`
+    (d) => `<li data-support-idea="${esc(d.gemId)}"><strong${gemTip(d.gemId, esc)}>${esc(d.name)}.</strong> ${esc(d.why)} <span class="text-muted">${d.text.map(esc).join(". ")}.</span></li>`
   );
   const part = (title: string, note: string, rows: string) => `
     <div>
@@ -232,15 +236,24 @@ function renderSkillRows(ctx: OptimizerCtx): string {
   const { esc, snapshot: s } = ctx;
   const off = view.busy ? "disabled" : "";
   const only = view.scope === "one" ? chosenGroup(s) : 0;
-  const rows = (view.have?.skills || []).filter((k) => (only ? k.groupIndex === only : k.planned));
-  return rows
+  const all = view.have?.skills || [];
+  const rows = all.filter((k) => (only ? k.groupIndex === only : k.deals));
+  const best = Math.max(1, ...rows.map((k) => k.dps));
+  const rest = only ? [] : all.filter((k) => !k.deals);
+  return `${rows
     .map((k) => {
       const gems = s.skills.groups.find((g) => g.index === k.groupIndex)?.gems || [];
       const supports = gems.map((m, i) => ({ m, i: i + 1 })).filter((x) => x.m.isSupport);
       const n = view.sockets.get(k.groupIndex)?.n ?? Math.min(supports.length, k.maxSockets);
       return `
         <div class="plan-skill-row" data-plan-skill="${k.groupIndex}">
-          <strong>${esc(k.name)}${k.isMain ? " (main)" : ""}</strong>
+          ${
+            only
+              ? `<strong>${esc(k.name)}${k.isMain ? " (main)" : ""}</strong>`
+              : `<label class="checkbox-inline"><input type="checkbox" data-plan-pick="${k.groupIndex}" ${isPicked(k) ? "checked" : ""} ${off} />
+                  <span><strong>${esc(k.name)}${k.isMain ? " (main)" : ""}</strong>
+                  <span class="plan-detail text-muted" style="display:block">${k.planned ? "Recommended" : k.dps < best * 0.1 ? "Not recommended: it deals little damage" : "Not recommended: another skill needs it as it is"}</span></span></label>`
+          }
           <label class="checkbox-inline"><span class="small-label">Support sockets</span>
             <select class="field-input field-xs" data-plan-sockets="${k.groupIndex}" aria-label="Support sockets on ${esc(k.name)}" ${off}>
               ${Array.from({ length: k.maxSockets + 1 }, (_, v) => `<option ${v === n ? "selected" : ""}>${v}</option>`).join("")}
@@ -250,13 +263,31 @@ function renderSkillRows(ctx: OptimizerCtx): string {
             .map((x) => {
               const key = `${k.groupIndex}|${x.i}`;
               const on = view.locked.has(key);
-              return `<button type="button" class="btn btn-xs" data-plan-lock="${key}" aria-pressed="${on}" title="${on ? "Stays in the skill. Click to unlock." : "Click to keep this support."}" ${off}>${on ? "Locked: " : ""}${esc(x.m.name)}</button>`;
+              return `<button type="button" class="btn btn-xs"${gemTip(x.m.gemId, esc, false)} data-plan-lock="${key}" aria-pressed="${on}" ${off}>${on ? "Locked: " : ""}${esc(x.m.name)}</button>`;
             })
             .join("")}</span>
         </div>`;
     })
-    .join("");
+    .join("")}
+    ${rest.length ? `<p class="text-muted plan-detail" style="margin:4px 0 0">No damage to improve, so not in the list: ${rest.map((k) => esc(k.name)).join(", ")}.</p>` : ""}
+    ${view.picked && !only ? `<button type="button" id="btn-plan-recommended" class="btn btn-xs" ${off}>Back to Recommended Skills</button>` : ""}`;
 }
+
+const isPicked = (k: SupportCheck["skills"][number]) => (view.picked ? view.picked.has(k.groupIndex) : k.planned);
+const pickedSkills = () => (view.have?.skills || []).filter((k) => k.deals && isPicked(k));
+
+const PART_WORDS: Record<TradePart, string> = {
+  move: "Must move first",
+  wait: "Must wait between uses",
+  setup: "Changes how you use the skill",
+  area: "Smaller area",
+  duration: "Shorter duration",
+  control: "Less control over where it hits",
+  ailment: "No Ignite, Shock or other ailments",
+  defence: "Less defence",
+  damage: "No Critical Hits, or loses a damage type",
+  other: "Loses something else",
+};
 
 const TRADE_WORDS: Record<string, string> = {
   flow: "Breaks your flow",
@@ -270,6 +301,13 @@ const TRADE_WORDS: Record<string, string> = {
   condition: "Needs something first",
   unclear: "Not clear",
 };
+
+/** The exact parts when PathTune knows them, so it is clear which tick lets the support in. */
+function tradeWords(x: SupportPlan["leftOut"][number]): string {
+  const parts = [...new Set(x.parts || [])].map((p) => PART_WORDS[p]);
+  const groups = x.groups.filter((g) => !(parts.length && (g === "flow" || g === "givesup"))).map((g) => TRADE_WORDS[g] || g);
+  return [...parts, ...groups].join(", ");
+}
 
 function renderPlanSkill(ctx: OptimizerCtx, k: SupportPlanSkill): string {
   const { esc, fmtInt, fmtSignedPct, deltaClass } = ctx;
@@ -291,7 +329,7 @@ function renderPlanSkill(ctx: OptimizerCtx, k: SupportPlanSkill): string {
           .map(
             (g) => `
           <div class="plan-gem" data-plan-in="${esc(g.gemId)}">
-            <div><strong class="text-pos">Put in: ${esc(g.name)}</strong>${g.lineage ? ` <span class="text-muted">Lineage gem, so check the price first</span>` : ""}
+            <div><strong class="text-pos"${gemTip(g.gemId, esc)}>Put in: ${esc(g.name)}</strong>${g.lineage ? ` <span class="text-muted">Lineage gem, so check the price first</span>` : ""}
               <div class="plan-detail">${g.text.map(esc).join(". ")}.</div>
               ${g.why ? `<div class="plan-detail">${esc(g.why)}</div>` : ""}
               ${g.cost && g.cost !== g.why ? `<div class="plan-detail text-caution"><strong>What it costs you:</strong> ${esc(g.cost)}${g.everySeconds ? ` One use every ${amount(g.everySeconds)} seconds.` : ""}</div>` : ""}
@@ -315,13 +353,14 @@ function renderSupportPlanResult(ctx: OptimizerCtx, p: SupportPlan): string {
   const off = view.busy ? "disabled" : "";
   const skills = p.skills.filter((k) => k.role === "damage");
   const setup = p.skills.filter((k) => k.role === "setup");
+  const skipped = p.skills.filter((k) => k.role === "skipped");
   const untested = [...new Set(skills.flatMap((k) => k.in.filter((g) => g.needsTest && !g.accepted).map((g) => g.name)))];
   const main = view.scope === "one" && p.main && !skills.some((k) => k.isMain) ? p.main : null;
   const left = p.leftOut.map((x) => {
     const words = x.play === "stops" ? "if you could use it nonstop" : x.hidden ? "while its condition is met" : "";
     return `
       <div class="plan-gem" data-plan-left="${esc(x.gemId)}">
-        <div><strong>${esc(x.name)}</strong> on ${esc(x.skill)}. <span class="text-caution">${x.groups.map((g) => TRADE_WORDS[g] || g).join(", ")}.</span>
+        <div><strong${gemTip(x.gemId, esc)}>${esc(x.name)}</strong> on ${esc(x.skill)}. <span class="text-caution">${tradeWords(x)}.</span>
           <div class="plan-detail">${esc(x.cost)}${x.everySeconds ? ` One use every ${amount(x.everySeconds)} seconds.` : ""}</div>
           <div class="plan-detail">${gainText(x.gain, words)}.${x.lineage ? " Lineage gem, so check the price first." : ""}${x.usedNow ? " You use this now. Lock it to keep it." : ""}</div>
           ${x.needsTest ? `<div class="plan-detail text-caution">${TEST_NOTE}</div>` : ""}
@@ -354,6 +393,7 @@ function renderSupportPlanResult(ctx: OptimizerCtx, p: SupportPlan): string {
       ${main ? `<p class="plan-detail" style="margin:0">Your main skill, ${esc(main.name)}: DPS ${fmtInt(main.before)} &rarr; ${fmtInt(main.after)}.</p>` : ""}
       ${p.glory ? `<p class="plan-detail" style="margin:0"><strong>Glory for ${esc(p.glory.support)}:</strong> ${esc(p.glory.fedBy)}${p.glory.seconds ? ` Your main skill alone fills it in ${seconds(Math.ceil(p.glory.seconds))}.` : ""}</p>` : ""}
       ${setup.length ? `<p class="text-muted plan-detail" style="margin:0">Left as they are, because they set things up or deal little damage: ${setup.map((k) => esc(k.name)).join(", ")}.</p>` : ""}
+      ${skipped.length ? `<p class="text-muted plan-detail" style="margin:0">Left as they are, because you did not tick them: ${skipped.map((k) => esc(k.name)).join(", ")}.</p>` : ""}
       ${view.asking && untested.length ? ask : ""}
       <div class="btn-row">
         ${p.apply.groups.length ? `<button type="button" id="btn-plan-apply" class="btn btn-sm btn-primary" ${off || (view.asking ? "disabled" : "")}>Use This Plan</button>` : ""}
@@ -391,11 +431,13 @@ export function renderSupportPlanner(ctx: OptimizerCtx): string {
   const lull = view.lull || String(Math.floor(view.have?.lullSeconds ?? 8));
   const seg = (attr: string, id: string, now: string, label: string) => `<button type="button" class="seg-btn" ${attr}="${id}" aria-pressed="${now === id}" ${off}>${label}</button>`;
   const tick = (id: string, on: boolean, label: string) => `<label class="checkbox-inline"><input type="checkbox" id="${id}" ${on ? "checked" : ""} ${off} /> <span class="small-label">${label}</span></label>`;
+  const part = (id: TradePart) => `<label class="checkbox-inline"><input type="checkbox" data-plan-part="${id}" ${view.parts[id] ? "checked" : ""} ${off} /> <span class="small-label">${PART_WORDS[id]}</span></label>`;
+  const nothing = view.scope === "all" && Boolean(view.have?.skills.length) && pickedSkills().length === 0;
   const summary = [
     `Lasts ${esc(lull)} seconds with nothing to hit.`,
     view.lineage && view.scope === "all" ? { main: "Main skill first.", finisher: "Finisher first.", balanced: "Balanced." }[view.focus] : "",
     view.lineage ? "Lineage gems too." : "No Lineage gems.",
-    view.flow ? "" : "Nothing that breaks your flow.",
+    `${Object.values(view.parts).filter(Boolean).length + (view.sometimes ? 1 : 0)} of 11 trade-offs allowed.`,
   ];
   return `
     <section class="card" id="support-optimizer" style="margin-bottom:12px">
@@ -414,7 +456,7 @@ export function renderSupportPlanner(ctx: OptimizerCtx): string {
           }
         </div>
       </div>
-      <p class="text-muted plan-detail" style="margin:0 0 8px">${view.scope === "all" ? "Looks at every skill that deals real damage, and shows the plan before anything changes." : "Changes only this skill. Your other skills still count as sources of Rage, Glory and more."}</p>
+      <p class="text-muted plan-detail" style="margin:0 0 8px">${view.scope === "all" ? "Tick the skills you want to improve. You see the plan before anything changes." : "Changes only this skill. Your other skills still count as sources of Rage, Glory and more."}</p>
       <div class="plan-resources" role="group" aria-label="What supports may spend">
         ${(["mana", "life", "rage", "glory"] as SupportResource[])
           .map((id) => `<label class="checkbox-inline"><input type="checkbox" data-plan-use-res="${id}" ${use[id] ? "checked" : ""} ${off} /> <span><strong>${id[0].toUpperCase() + id.slice(1)}</strong><span class="plan-detail text-muted" style="display:block">${esc(resourceLine(id))}</span></span></label>`)
@@ -426,15 +468,17 @@ export function renderSupportPlanner(ctx: OptimizerCtx): string {
           <label class="plan-detail">Keep going for <input id="plan-lull" class="field-input field-xs" type="number" min="0" max="60" value="${esc(lull)}" style="width:62px" ${off} /> seconds with nothing to hit.</label>
           ${tick("swap-lineage", view.lineage, "Include rare Lineage gems")}
           ${view.lineage && view.scope === "all" ? `<div class="plan-detail">Who gets a gem you can only have once: <div class="seg-group" role="group" aria-label="Most important" style="display:inline-flex;width:auto">${seg("data-plan-focus", "main", view.focus, "Main Skill")}${seg("data-plan-focus", "finisher", view.focus, "Finisher")}${seg("data-plan-focus", "balanced", view.focus, "Balanced")}</div></div>` : ""}
-          ${tick("swap-unseen", view.replaceUnseen, "Also replace supports DPS does not show")}
+          ${tick("swap-unseen", view.replaceUnseen, "Also swap out supports that help in ways the DPS number does not count, such as area, duration or mana")}
           <div role="group" aria-label="Trade-offs I'm fine with"><span class="small-label">Trade-offs I'm fine with</span>
-            <div class="btn-row">${tick("plan-flow", view.flow, "Breaks your flow (stop, wait or move first)")}${tick("plan-sometimes", view.sometimes, "Only works sometimes")}${tick("plan-givesup", view.givesup, "Gives something up (area, duration and so on)")}</div>
+            <div class="plan-trades"><span class="plan-detail">How it plays:</span>${(["move", "wait", "setup"] as TradePart[]).map(part).join("")}${tick("plan-sometimes", view.sometimes, "Only works sometimes")}</div>
+            <div class="plan-trades"><span class="plan-detail">What you lose:</span>${(["area", "duration", "control", "ailment", "defence", "damage", "other"] as TradePart[]).map(part).join("")}</div>
           </div>
         </div>
       </details>
       <div id="plan-skills">${view.have?.skills.length ? `<p class="text-muted plan-detail" style="margin:8px 0 0">Click a support to lock it, so it stays. PathTune cannot see empty sockets, so set how many each skill gem has.</p>` : ""}${renderSkillRows(ctx)}</div>
       <div class="btn-row" style="margin:8px 0">
-        <button type="button" id="btn-find-plan" class="btn btn-sm btn-primary" ${off}>Find My Supports</button>
+        <button type="button" id="btn-find-plan" class="btn btn-sm btn-primary" ${nothing ? "disabled" : off}>Find My Supports</button>
+        ${nothing ? `<span class="plan-detail">Tick at least one skill.</span>` : ""}
       </div>
       ${view.busy === "plan" ? `<p class="text-muted" role="status">Testing supports together. This takes up to 20 seconds.</p>` : view.plan ? renderSupportPlanResult(ctx, view.plan) : ""}
       ${view.scope === "one" ? renderMoreIdeas(ctx) : ""}
@@ -509,7 +553,7 @@ export function bindOptimizers(outer: OptimizerCtx): void {
   // Drawing again replaces every button, so the keyboard would lose its place
   const rerender = () => {
     const el = document.activeElement;
-    const attr = el?.getAttributeNames().find((n) => /^data-plan-(scope|focus|use-res|sockets|lock)$/.test(n));
+    const attr = el?.getAttributeNames().find((n) => /^data-plan-(scope|focus|use-res|sockets|lock|pick|part)$/.test(n));
     const at = attr ? `[${attr}="${el?.getAttribute(attr)}"]` : el?.id && el.closest("#support-optimizer") ? `#${el.id}` : "";
     outer.rerender();
     if (at) document.querySelector<HTMLElement>(at)?.focus({ preventScroll: true });
@@ -575,7 +619,8 @@ export function bindOptimizers(outer: OptimizerCtx): void {
       const res = await api.supportPlan({
         groupIndex: view.scope === "one" ? chosenGroup(ctx.snapshot) : undefined,
         use: usesNow(),
-        allow: { flow: view.flow, sometimes: view.sometimes, givesup: view.givesup },
+        groups: view.scope === "all" && view.picked ? pickedSkills().map((k) => k.groupIndex) : undefined,
+        allow: { sometimes: view.sometimes, parts: view.parts },
         lullSeconds: view.lull === "" ? undefined : Math.min(60, Math.max(0, Number(view.lull) || 0)),
         lineage: view.lineage,
         replaceUnseen: view.replaceUnseen,
@@ -605,9 +650,16 @@ export function bindOptimizers(outer: OptimizerCtx): void {
   on("swap-lineage", "change", (el) => choose(() => (view.lineage = el.checked)));
   on("swap-skill", "change", (el) => choose(() => (view.group = Number(el.value))));
   on("swap-unseen", "change", (el) => choose(() => (view.replaceUnseen = el.checked)));
-  on("plan-flow", "change", (el) => choose(() => (view.flow = el.checked)));
   on("plan-sometimes", "change", (el) => choose(() => (view.sometimes = el.checked)));
-  on("plan-givesup", "change", (el) => choose(() => (view.givesup = el.checked)));
+  all("data-plan-part", "change", (el, v) => choose(() => (view.parts = { ...view.parts, [v]: el.checked })));
+  all("data-plan-pick", "change", (el, v) =>
+    choose(() => {
+      view.picked ??= new Map(pickedSkills().map((k) => [k.groupIndex, activeName(ctx.snapshot, k.groupIndex)]));
+      if (el.checked) view.picked.set(Number(v), activeName(ctx.snapshot, Number(v)));
+      else view.picked.delete(Number(v));
+    })
+  );
+  on("btn-plan-recommended", "click", () => choose(() => (view.picked = null)));
   on("plan-lull", "change", (el) => choose(() => (view.lull = el.value)));
   document.getElementById("plan-more")?.addEventListener("toggle", (e) => (view.moreOpen = (e.currentTarget as HTMLDetailsElement).open));
   document.getElementById("support-ideas")?.addEventListener("toggle", (e) => (view.ideasOpen = (e.currentTarget as HTMLDetailsElement).open));

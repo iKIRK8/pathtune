@@ -699,7 +699,7 @@ return function(Upgrade, h)
 		roles(ctx)
 		local supports, skills = {}, {}
 		for _, T in ipairs(ctx.skills) do
-			skills[#skills + 1] = { groupIndex = T.gi, name = T.name, planned = T.damage, deals = T.now.dps > 0, isMain = T.gi == ctx.main, maxSockets = math.max(0, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)) }
+			skills[#skills + 1] = { groupIndex = T.gi, name = T.name, planned = T.damage, deals = T.now.dps > 0, dps = T.now.dps, isMain = T.gi == ctx.main, maxSockets = math.max(0, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)) }
 			for _, c in ipairs(T.current) do
 				local v, why = judge(ctx, T, c.ge, c.id, true)
 				local bonus = Upgrade.promises(c.ge)[1]
@@ -735,6 +735,20 @@ return function(Upgrade, h)
 	local LEFT_TRIES = 3
 	local POOLS = { energy_shield = "Energy Shield", runic_ward = "Runic Ward", flask = "Flask charges", mana = "a share of your Mana", minion = "Life of your minions" }
 
+	-- The switches on the screen, and the label on a gem each of them answers for
+	local PART_OF = { F_MOVE = "move", F_COOLDOWN = "wait", F_RELOAD = "wait", F_LOCKOUT = "wait", F_DELAY = "wait",
+		G_AREA = "area", G_DURATION = "duration", G_CONTROL = "control", G_AILMENT = "ailment", G_DEFENCE = "defence", G_CRIT = "damage", G_DAMAGE_TYPE = "damage" }
+	local PART_GROUP = { move = "flow", wait = "flow", setup = "flow", area = "givesup", duration = "givesup", control = "givesup", ailment = "givesup",
+		defence = "givesup", damage = "givesup", other = "givesup" }
+	-- The parts of a trade-off the player has not accepted
+	local function refused(req, tags, rest, parts)
+		local before = #parts
+		local function check(part) if not req.parts[part] then parts[#parts + 1] = part end end
+		for _, t in ipairs(tags) do check(PART_OF[t] or rest) end
+		if #tags == 0 then check(rest) end
+		return #parts > before
+	end
+
 	-- Why a support may not go into a plan by itself: { groups }, reason. No groups = allowed.
 	local function gate(ctx, T, c, req)
 		local lab, groups, why = Upgrade.label(c.id), {}, nil
@@ -744,11 +758,11 @@ return function(Upgrade, h)
 			why = why or text
 		end
 		local v, reason, wait = judge(ctx, T, c.ge, c.id, c.now)
-		c.verdict, c.why = v, reason
+		c.verdict, c.why, c.parts = v, reason, {}
 		if not lab or lab.confidence ~= "ok" then add("unclear", reason) return groups, why end
-		if lab.play == "stops" and not req.flow then add("flow") end
+		if lab.play == "stops" and refused(req, lab.flow, "setup", c.parts) then add("flow") end
 		if lab.when == "moment" and not req.sometimes then add("sometimes") end
-		if #lab.loses > 0 and not req.givesup then add("givesup") end
+		if #lab.loses > 0 and refused(req, lab.loses, "other", c.parts) then add("givesup") end
 		local glory = false
 		for _, n in ipairs(lab.needs) do
 			if POOLS[n.what] and n.how ~= "fed" and (n.how == "pays" or n.what == "minion") then
@@ -763,7 +777,8 @@ return function(Upgrade, h)
 			elseif n.what == "combo" and n.how == "locked" then add("condition", reason) end
 		end
 		for _, n in ipairs(Upgrade.needs(c.ge, T.act)) do
-			if (n.id == "cooldown" or n.id == "move" or n.id == "reload") and not req.flow then add("flow", n.text)
+			local part = n.id == "move" and "move" or (n.id == "cooldown" or n.id == "reload") and "wait"
+			if part and not req.parts[part] then add("flow", n.text) c.parts[#c.parts + 1] = part
 			elseif n.id == "cost" then add("pool", n.text)
 			elseif n.id == "combo" or n.id == "ranged" or n.id == "melee" or n.id == "corpse" or n.id == "minion" then
 				add("condition", n.text)
@@ -806,13 +821,23 @@ return function(Upgrade, h)
 
 	local function readRequest(params)
 		local allow, use = params.allow or {}, params.use or {}
-		local req = { flow = allow.flow == true, sometimes = allow.sometimes == true, givesup = allow.givesup ~= false,
+		local req = { sometimes = allow.sometimes == true, parts = {}, list = nil,
 			mana = use.mana ~= false, rage = use.rage ~= false, life = use.life, glory = use.glory,
 			lull = tonumber(params.lullSeconds), lineage = params.lineage == true, focus = params.focus or "main",
 			only = tonumber(params.groupIndex), sockets = params.sockets or {}, replaceUnseen = params.replaceUnseen == true,
 			accept = {}, refuse = {}, locked = {} }
 		for _, k in ipairs({ "accept", "refuse" }) do
 			for _, x in ipairs(params[k] or {}) do req[k][num(x.groupIndex) .. "|" .. tostring(x.gemId)] = true end
+		end
+		-- Every kind of trade-off has its own switch (2.2). One without a choice follows its group.
+		local group = { flow = allow.flow == true, givesup = allow.givesup ~= false }
+		local parts = type(allow.parts) == "table" and allow.parts or {}
+		for id, g in pairs(PART_GROUP) do
+			if parts[id] == nil then req.parts[id] = group[g] else req.parts[id] = parts[id] == true end
+		end
+		if type(params.groups) == "table" then
+			req.list = {}
+			for _, gi in ipairs(params.groups) do req.list[num(gi)] = true end
 		end
 		for _, x in ipairs(params.locked or {}) do req.locked[num(x.groupIndex) .. "|" .. num(x.gemIndex)] = true end
 		return req
@@ -1130,7 +1155,7 @@ return function(Upgrade, h)
 				local gain = (bestDps / math.max(1, base) - 1) * 100
 				if c.now or gain >= 5 then
 					local t = Upgrade.tradeoffs(c.id, T.act)
-					list[#list + 1] = { groupIndex = T.gi, skill = T.name, gemId = c.id, name = c.name, lineage = c.lineage, groups = c.groups, verdict = c.verdict,
+					list[#list + 1] = { groupIndex = T.gi, skill = T.name, gemId = c.id, name = c.name, lineage = c.lineage, groups = c.groups, parts = c.parts, verdict = c.verdict,
 						why = harm or c.gateWhy or c.why, cost = t.cost ~= "" and t.cost or c.gateWhy or c.why, gain = gain, usedNow = c.now == true, hidden = c.mod ~= nil,
 						needsTest = t.needsTest and not c.now, everySeconds = t.everySeconds, play = t.play }
 				end
@@ -1284,9 +1309,10 @@ return function(Upgrade, h)
 		for _, T in ipairs(ctx.skills) do
 			if req.only then
 				if T.gi == req.only then todo[#todo + 1] = T end
-			elseif T.damage then todo[#todo + 1] = T
+			elseif req.list and req.list[T.gi] and T.now.dps > 0 or not req.list and T.damage then todo[#todo + 1] = T
 			else setup[#setup + 1] = T end
 		end
+		if req.list and #todo == 0 then return empty("Tick at least one skill that deals damage.", ctx) end
 		if req.only and #todo == 0 then return empty("Choose a skill that is switched on first.", ctx) end
 		if req.only and todo[1].now.dps <= 0 then return empty("This skill deals no damage, so PathTune cannot rank supports for it.", ctx) end
 
@@ -1380,7 +1406,7 @@ return function(Upgrade, h)
 			out.helpers = helpersFor(ctx, todo[1], req)
 		else
 			for _, T in ipairs(setup) do
-				out.skills[#out.skills + 1] = { groupIndex = T.gi, name = T.name, part = T.part, isMain = T.gi == ctx.main, role = "setup", sockets = #T.current, maxSockets = #T.current,
+				out.skills[#out.skills + 1] = { groupIndex = T.gi, name = T.name, part = T.part, isMain = T.gi == ctx.main, role = req.list and T.now.dps > 0 and "skipped" or "setup", sockets = #T.current, maxSockets = #T.current,
 					before = T.now.dps, after = final[T.gi].dps, ["in"] = {}, out = {}, keep = {}, notes = {}, partnerOf = partner[T.ge.name] }
 			end
 		end
@@ -1478,6 +1504,20 @@ return function(Upgrade, h)
 			build.skillsTab:ProcessSocketGroup(r.grp)
 		end
 		build.skillsTab:AddUndoState()
+	end
+
+	-- What one gem does, in the game's own words, with PathTune's note about its price
+	function Upgrade.gemInfo(gemId)
+		local g = data.gems[tostring(gemId)]
+		local ge = g and g.grantedEffect
+		if not ge then error("Gem not found: " .. tostring(gemId), 0) end
+		local t = ge.support and Upgrade.tradeoffs(g.id) or {}
+		local level = ge.levels and ge.levels[1] or {}
+		return { gemId = g.id, name = stripColorCodes(g.name), support = ge.support == true, lineage = isLineage(g),
+			tags = stripColorCodes(g.tagString or ""), description = stripColorCodes(ge.description or ""),
+			-- the numbers of a skill change with its level, so only supports show theirs
+			lines = ge.support and select(2, Upgrade.supportStats(ge)) or {}, cost = t.cost or "", context = t.context or "", needsTest = t.needsTest == true,
+			costMultiplier = ge.support and num(level.manaMultiplier) or 0 }
 	end
 
 	function Upgrade.supportPlan(params)
