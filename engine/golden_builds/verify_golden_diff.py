@@ -13,9 +13,10 @@ import subprocess
 import sys
 import urllib.request
 
-ROOT = "/home/antigravity/pathtune"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+WIN = os.name == "nt"
 POB_SRC = os.path.join(ROOT, "vendor", "PathOfBuilding-PoE2", "src")
-LUAJIT = os.path.join(ROOT, "engine", "bin", "luajit")
+LUAJIT = os.path.join(ROOT, "engine", "bin", "luajit.exe" if WIN else "luajit")
 GOLDEN_DIR = os.path.join(ROOT, "engine", "golden_builds")
 
 GOLDEN_IDS = [
@@ -78,7 +79,7 @@ real_stdout:flush()
 """
     env = os.environ.copy()
     env["LUA_PATH"] = "../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua"
-    env["LUA_CPATH"] = os.path.join(ROOT, "engine", "lib", "?.so") + ";;"
+    env["LUA_CPATH"] = os.path.join(ROOT, "engine", "lib", "?.dll" if WIN else "?.so") + ";;"
     proc = subprocess.run(
         [LUAJIT, "-e", lua_code],
         cwd=POB_SRC,

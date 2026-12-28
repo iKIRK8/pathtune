@@ -408,6 +408,9 @@ export interface ConfigOption {
 }
 
 export interface BuildSnapshot {
+  /** Only after an account import: where the build was saved, or why it was not. */
+  savedRelPath?: string;
+  saveError?: string;
   meta: BuildMeta;
   vitals: Vitals;
   resistState?: ResistState;
@@ -522,6 +525,8 @@ export interface HealthStatus {
   canUndo: boolean;
   canRedo: boolean;
   xmlHash?: string;
+  startupNotice?: string | null;
+  startupPath?: string | null;
   cache: {
     capacity: number;
     len: number;
@@ -549,6 +554,7 @@ export interface SavedBuildMeta {
   ascendClassName: string;
   modifiedEpochS: number;
   xmlHash?: string;
+  damaged?: boolean;
 }
 
 export interface LibraryState {

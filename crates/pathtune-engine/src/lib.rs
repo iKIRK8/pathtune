@@ -15,7 +15,7 @@ pub use builds::{
     active_builds_dir, create_folder_in, default_builds_dir, delete_build_from,
     detect_classic_pob2_builds_dir, duplicate_build_in, import_classic_pob2_builds, list_library,
     list_library_in, normalized_xml_hash, read_build_from, rename_build_in, safe_copy_import_from,
-    save_build_to, set_custom_builds_dir, LibrarySettings, LibraryState, Pob2ImportResult,
+    save_build_to, save_import_to, set_custom_builds_dir, LibrarySettings, LibraryState, Pob2ImportResult,
     SavedBuildMeta,
 };
 pub use cache::{CacheStats, CalcCache};
@@ -1323,5 +1323,142 @@ Requires: Level 99, 280 (unmet) Str
             sup.tree_power_report("UnknownFakeStat", 4, 5).is_err(),
             "B20 unknown power_report stat must error explicitly"
         );
+    }
+
+    /// Fresh temp folder for tests that write build files.
+    fn temp_builds(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("pathtune_{}_{}", tag, std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn small_build(level: u32) -> String {
+        format!("<PathOfBuilding2><Build level=\"{level}\" className=\"Monk\"/></PathOfBuilding2>")
+    }
+
+    #[test]
+    fn test_b24_accented_letter_at_header_cut_does_not_panic() {
+        let dir = temp_builds("b24");
+        for pos in 2044..=2050 {
+            for letter in ["é", "漢", "😀"] {
+                let head = "<PathOfBuilding2><Build level=\"77\" className=\"Monk\"/><Notes>";
+                let xml = format!("{head}{}{letter}</Notes></PathOfBuilding2>", "a".repeat(pos - head.len()));
+                std::fs::write(dir.join("Accent.xml"), xml).unwrap();
+                let lib = list_library_in(&dir, false).expect("list library");
+                assert_eq!((lib.builds[0].level, lib.builds[0].damaged), (77, false), "letter at byte {pos}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_b28_rename_never_replaces_another_build() {
+        let dir = temp_builds("b28");
+        let (a, b) = (small_build(10), small_build(20));
+        save_build_to(&dir, "A.xml", &a).unwrap();
+        save_build_to(&dir, "B.xml", &b).unwrap();
+        let err = rename_build_in(&dir, "B.xml", "A.xml").expect_err("name is taken").to_string();
+        assert!(err.contains("already exists"), "{err}");
+        assert_eq!(std::fs::read_to_string(dir.join("A.xml")).unwrap(), a);
+        assert_eq!(std::fs::read_to_string(dir.join("B.xml")).unwrap(), b);
+        // A free name and a capital-letter change both still work
+        rename_build_in(&dir, "B.xml", "Boss.xml").expect("free name");
+        rename_build_in(&dir, "Boss.xml", "BOSS.xml").expect("capital letters only");
+        assert_eq!(list_library_in(&dir, false).unwrap().builds.len(), 2);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_b25_account_import_never_replaces_a_build() {
+        let dir = temp_builds("b25");
+        let plan = small_build(90);
+        save_build_to(&dir, "Hero.xml", &plan).unwrap();
+        let first = save_import_to(&dir, "Hero", &small_build(50)).unwrap();
+        let again = save_import_to(&dir, "Hero", &small_build(50)).unwrap();
+        let later = save_import_to(&dir, "Hero", &small_build(51)).unwrap();
+        assert_eq!(first.rel_path, "Hero (import 2).xml");
+        assert_eq!(again.rel_path, first.rel_path, "the same import is not copied twice");
+        assert_eq!(later.rel_path, "Hero (import 3).xml");
+        assert_eq!(std::fs::read_to_string(dir.join("Hero.xml")).unwrap(), plan);
+        assert!(!dir.join("Hero.xml.bak").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_b25_import_reports_where_it_saved_or_why_not() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        let snap = sup.load_golden("invoker_monk").expect("load invoker_monk");
+        let dir = temp_builds("b25_save");
+        save_build_to(&dir, "Hero.xml", &small_build(90)).unwrap();
+        let ok = sup.save_import(snap.clone(), &dir, "Hero");
+        assert_eq!(ok["savedRelPath"].as_str(), Some("Hero (import 2).xml"));
+        // A file where the folder should be makes every save fail
+        let blocked = dir.join("Hero.xml");
+        let bad = sup.save_import(snap, &blocked, "Hero");
+        assert!(bad["savedRelPath"].is_null() && bad["saveError"].is_string());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_pob2_import_twice_keeps_edited_copies() {
+        let dir = temp_builds("pob2_twice");
+        let (src, dst) = (dir.join("src"), dir.join("dst"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::write(src.join("A.xml"), small_build(1)).unwrap();
+        save_build_to(&dst, "A.xml", &small_build(2)).unwrap();
+        save_build_to(&dst, "A (PoB2 Import).xml", &small_build(3)).unwrap();
+        assert_eq!(safe_copy_import_from(&src, &dst).unwrap().imported, 1);
+        assert_eq!(safe_copy_import_from(&src, &dst).unwrap().skipped, 1);
+        assert_eq!(std::fs::read_to_string(dst.join("A.xml")).unwrap(), small_build(2));
+        assert_eq!(std::fs::read_to_string(dst.join("A (PoB2 Import).xml")).unwrap(), small_build(3));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_b31_startup_skips_damaged_builds_and_says_so() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
+        let dir = temp_builds("b31");
+        let good = std::fs::read_to_string(repo_root().join("engine/golden_builds/invoker_monk.xml")).unwrap();
+        let cut = safe_cut(&good);
+        let at = |secs: u64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000 + secs);
+        for (name, body, when) in [
+            ("Good.xml", good.as_bytes(), 10),
+            ("Cut.xml", cut.as_bytes(), 20),
+            ("Empty.xml", &b""[..], 30),
+            ("NotText.xml", &[0xff, 0xfe, 0x00, 0x80][..], 40),
+        ] {
+            std::fs::write(dir.join(name), body).unwrap();
+            let f = std::fs::File::options().write(true).open(dir.join(name)).unwrap();
+            f.set_modified(at(when)).unwrap();
+        }
+        sup.load_startup_build(list_library_in(&dir, false)).expect("starts");
+        let h = sup.health().unwrap();
+        let notice = h.startup_notice.expect("notice");
+        assert_eq!(h.startup_path.as_deref(), Some("Good.xml"));
+        sup.set_character(serde_json::json!({ "level": 91 })).unwrap();
+        assert!(sup.health().unwrap().startup_path.is_none(), "a changed build is not the file any more");
+        for word in ["Cut", "Empty", "NotText", "opened \"Good\""] {
+            assert!(notice.contains(word), "{notice}");
+        }
+        assert_eq!(sup.get_snapshot().unwrap()["meta"]["className"].as_str(), Some("Monk"));
+        assert_eq!(std::fs::read_to_string(dir.join("Cut.xml")).unwrap(), cut, "damaged file is untouched");
+
+        // Only damaged builds: a blank build opens, with the reason
+        std::fs::remove_file(dir.join("Good.xml")).unwrap();
+        sup.load_startup_build(list_library_in(&dir, false)).expect("starts blank");
+        assert!(sup.health().unwrap().startup_notice.unwrap().contains("blank build"));
+
+        // An empty folder is normal: no notice
+        let empty = temp_builds("b31_empty");
+        sup.load_startup_build(list_library_in(&empty, false)).expect("starts blank");
+        assert!(sup.health().unwrap().startup_notice.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&empty);
+    }
+
+    /// First half of a build file, as left by an interrupted copy.
+    fn safe_cut(xml: &str) -> String {
+        builds::safe_head(xml, xml.len() / 2).to_string()
     }
 }

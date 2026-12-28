@@ -94,6 +94,10 @@ pub struct HealthStatus {
     pub can_undo: bool,
     pub can_redo: bool,
     pub xml_hash: String,
+    /// Plain-English message when a saved build could not be opened at start-up.
+    pub startup_notice: Option<String>,
+    /// File opened at start-up, reported only while the build is still unchanged.
+    pub startup_path: Option<String>,
     pub cache: CacheStats,
 }
 
@@ -269,6 +273,9 @@ pub struct EngineSupervisor {
     state: Mutex<State>,
     cache: CalcCache,
     tree_static_cache: Mutex<HashMap<String, Value>>,
+    startup_notice: Mutex<Option<String>>,
+    /// (relative path, content hash) of the file opened at start-up
+    startup_file: Mutex<Option<(String, String)>>,
 }
 
 fn strip_unc(path: PathBuf) -> PathBuf {
@@ -318,6 +325,8 @@ impl EngineSupervisor {
             }),
             cache: CalcCache::new(512),
             tree_static_cache: Mutex::new(HashMap::new()),
+            startup_notice: Mutex::new(None),
+            startup_file: Mutex::new(None),
         };
         sup.ensure_worker()?;
         Ok(sup)
@@ -634,6 +643,13 @@ impl EngineSupervisor {
             .as_ref()
             .map(|(xml, _)| crate::builds::normalized_xml_hash(xml))
             .unwrap_or_default();
+        let startup_path = self
+            .startup_file
+            .lock()
+            .unwrap()
+            .as_ref()
+            .filter(|(_, hash)| *hash == xml_hash)
+            .map(|(path, _)| path.clone());
         Ok(HealthStatus {
             ok: pid > 0,
             pid,
@@ -645,6 +661,8 @@ impl EngineSupervisor {
             can_undo: !st.undo_stack.is_empty(),
             can_redo: !st.redo_stack.is_empty(),
             xml_hash,
+            startup_notice: self.startup_notice.lock().unwrap().clone(),
+            startup_path,
             cache: self.cache.stats(),
         })
     }
@@ -686,6 +704,70 @@ impl EngineSupervisor {
         } else {
             self.load_share_code(&code, &label)
         }
+    }
+
+    /// Opens the newest saved build that works, or a blank build when none does.
+    /// Files that cannot be opened are left untouched and named in the start-up notice.
+    pub fn load_startup_build(&self, library: Result<crate::LibraryState, EngineError>) -> Result<(), EngineError> {
+        let mut notice = None;
+        let mut opened = None;
+        let mut opened_path = None;
+        match library {
+            Ok(lib) => {
+                let root = PathBuf::from(&lib.builds_dir);
+                let mut failed = Vec::new();
+                // list_library_in sorts newest first
+                for b in &lib.builds {
+                    let loaded = !b.damaged
+                        && crate::read_build_from(&root, &b.rel_path)
+                            .and_then(|(name, xml)| self.load_xml(&xml, &name))
+                            .is_ok();
+                    if loaded {
+                        opened = Some(b.name.clone());
+                        opened_path = Some(b.rel_path.clone());
+                        break;
+                    }
+                    failed.push(format!("\"{}\"", b.name));
+                }
+                if !failed.is_empty() {
+                    let now = match &opened {
+                        Some(n) => format!("PathTune opened \"{}\" instead.", n),
+                        None => "PathTune opened a blank build instead.".into(),
+                    };
+                    notice = Some(format!(
+                        "Could not open {}. {} Nothing in your builds folder was changed.",
+                        failed.join(", "),
+                        now
+                    ));
+                }
+            }
+            Err(e) => {
+                notice = Some(format!(
+                    "Your builds folder could not be opened ({}). PathTune started with a blank build.",
+                    e
+                ));
+            }
+        }
+        *self.startup_notice.lock().unwrap() = notice;
+        if opened.is_none() {
+            self.new_blank_build(0, "Current Build")?;
+        }
+        let hash = self.health()?.xml_hash;
+        *self.startup_file.lock().unwrap() = opened_path.map(|path| (path, hash));
+        Ok(())
+    }
+
+    /// Saves the character that was just imported, next to any build with the same name.
+    /// Adds `savedRelPath` or `saveError` to the snapshot so the screen can say what happened.
+    pub fn save_import(&self, mut snap: Value, root: &Path, name: &str) -> Value {
+        let saved = self
+            .export_xml()
+            .and_then(|xml| crate::save_import_to(root, name, &xml));
+        match saved {
+            Ok(meta) => snap["savedRelPath"] = json!(meta.rel_path),
+            Err(e) => snap["saveError"] = json!(e.to_string()),
+        }
+        snap
     }
 
     pub fn load_character_json(&self, json_text: &str, name: &str) -> Result<Value, EngineError> {

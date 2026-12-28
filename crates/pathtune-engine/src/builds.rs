@@ -45,6 +45,8 @@ pub struct SavedBuildMeta {
     pub ascend_class_name: String,
     pub modified_epoch_s: u64,
     pub xml_hash: String,
+    /// The file cannot be read as a Path of Building 2 build.
+    pub damaged: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -229,6 +231,15 @@ fn extract_xml_attr(xml_head: &str, attr: &str) -> Option<String> {
     Some(rest[..end].to_string())
 }
 
+/// First `max` bytes of `s`, shortened so the cut never lands inside a multi-byte character.
+pub(crate) fn safe_head(s: &str, max: usize) -> &str {
+    let mut end = s.len().min(max);
+    while !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    &s[..end]
+}
+
 fn parse_build_meta(root: &Path, full_path: &Path) -> Option<SavedBuildMeta> {
     let rel = full_path.strip_prefix(root).ok()?;
     let rel_str = rel.to_string_lossy().replace('\\', "/");
@@ -253,9 +264,11 @@ fn parse_build_meta(root: &Path, full_path: &Path) -> Option<SavedBuildMeta> {
     let mut class_name = String::new();
     let mut ascend_class_name = String::new();
     let mut xml_hash = String::new();
+    let mut damaged = true;
     if let Ok(raw) = fs::read_to_string(full_path) {
         xml_hash = normalized_xml_hash(&raw);
-        let head = &raw[..raw.len().min(2048)];
+        damaged = crate::worker::validate_pob_xml(&raw).is_err();
+        let head = safe_head(&raw, 2048);
         if let Some(build_pos) = head.find("<Build") {
             let slice = &head[build_pos..];
             let end_tag = slice.find('>').unwrap_or(slice.len());
@@ -281,6 +294,7 @@ fn parse_build_meta(root: &Path, full_path: &Path) -> Option<SavedBuildMeta> {
         ascend_class_name,
         modified_epoch_s,
         xml_hash,
+        damaged,
     })
 }
 
@@ -400,6 +414,33 @@ pub fn save_build_to(root: &Path, rel_path: &str, xml: &str) -> Result<SavedBuil
         .ok_or_else(|| EngineError::Lua("Saved build could not be indexed.".into()))
 }
 
+/// Saves an imported character without ever replacing a build that is already there.
+/// Picks "Name.xml", then "Name (import 2).xml" and so on. An identical earlier import is reused.
+pub fn save_import_to(root: &Path, name: &str, xml: &str) -> Result<SavedBuildMeta, EngineError> {
+    let safe: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == ' ' || c == '_' || c == '-' { c } else { '_' })
+        .collect();
+    let stem = match safe.trim() {
+        "" => "Imported Character",
+        s => s,
+    };
+    let hash = normalized_xml_hash(xml);
+    let mut rel = format!("{}.xml", stem);
+    let mut idx = 2;
+    loop {
+        let full = root.join(&rel);
+        if !full.exists() {
+            return save_build_to(root, &rel, xml);
+        }
+        if let Some(meta) = parse_build_meta(root, &full).filter(|m| m.xml_hash == hash) {
+            return Ok(meta);
+        }
+        rel = format!("{} (import {}).xml", stem, idx);
+        idx += 1;
+    }
+}
+
 pub fn read_build_from(root: &Path, rel_path: &str) -> Result<(String, String), EngineError> {
     let safe_rel = sanitize_rel_path(rel_path, true)?;
     let full = root.join(&safe_rel);
@@ -445,6 +486,17 @@ pub fn rename_build_in(
     let new_full = root.join(&new_rel);
     if !old_full.is_file() {
         return Err(EngineError::Lua(format!("Build not found: {}", old_rel_path)));
+    }
+    // Changing only capital letters points at the same file on Windows, so that stays allowed
+    let same_file = matches!(
+        (old_full.canonicalize(), new_full.canonicalize()),
+        (Ok(a), Ok(b)) if a == b
+    );
+    if new_full.exists() && !same_file {
+        return Err(EngineError::Lua(format!(
+            "A build named \"{}\" already exists. Choose a different name.",
+            new_full.file_stem().unwrap_or_default().to_string_lossy()
+        )));
     }
     if let Some(parent) = new_full.parent() {
         fs::create_dir_all(parent)?;
@@ -538,18 +590,29 @@ pub fn safe_copy_import_from(source: &Path, target: &Path) -> Result<Pob2ImportR
                 if let Some(parent) = dst.parent() {
                     fs::create_dir_all(parent)?;
                 }
-                if dst.exists() {
-                    let src_bytes = fs::read(&p)?;
-                    let dst_bytes = fs::read(&dst).unwrap_or_default();
-                    if src_bytes == dst_bytes {
-                        *skipped += 1;
-                        continue;
+                let stem = dst
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| "Build".into());
+                let src_bytes = fs::read(&p)?;
+                let mut idx = 1;
+                let mut already_there = false;
+                // Never copy over a file that differs: it may hold the user's own changes
+                while dst.exists() {
+                    if fs::read(&dst).is_ok_and(|b| b == src_bytes) {
+                        already_there = true;
+                        break;
                     }
-                    let stem = dst
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| "Build".into());
-                    dst.set_file_name(format!("{} (PoB2 Import).xml", stem));
+                    dst.set_file_name(if idx == 1 {
+                        format!("{} (PoB2 Import).xml", stem)
+                    } else {
+                        format!("{} (PoB2 Import {}).xml", stem, idx)
+                    });
+                    idx += 1;
+                }
+                if already_there {
+                    *skipped += 1;
+                    continue;
                 }
                 fs::copy(&p, &dst)?;
                 *imported += 1;

@@ -7,10 +7,7 @@ import urllib.request
 from playwright.sync_api import sync_playwright
 
 BASE_URL = "http://127.0.0.1:1420"
-ARTIFACT_SCRATCH = (
-    "/home/antigravity/.gemini/jetski/brain/v1/default/"
-    "jetski_remote_agents_3p_devbox/24db611e-da9c-4dde-bfad-8a9b98af5bee/scratch"
-)
+ARTIFACT_SCRATCH = os.environ.get("PATHTUNE_SHOTS") or os.path.join(tempfile.gettempdir(), "pathtune_shots")
 os.makedirs(ARTIFACT_SCRATCH, exist_ok=True)
 
 
@@ -536,7 +533,7 @@ def main():
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v1.5.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v1.5.1 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

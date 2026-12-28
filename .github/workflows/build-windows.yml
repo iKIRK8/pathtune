@@ -95,6 +95,10 @@ jobs:
         shell: pwsh
         run: npx --yes @tauri-apps/cli@2 build --bundles nsis
 
+      - name: Start the built app with accented, cut-off and empty build files
+        shell: pwsh
+        run: python tests/verify_windows_startup.py target/release/pathtune-desktop.exe src-tauri/resources
+
       - name: Collect installer files
         shell: pwsh
         run: |
@@ -116,12 +120,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v1.5.0-beta)
+      - name: Publish GitHub Release (v1.5.1-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.5.0-beta"
+          $tag = "v1.5.1-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -131,19 +135,20 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Trusted Rankings, Base-Filtered Crafter & Guided Trade)**"
+              "**PathTune $tag - Windows Installer (No Lost Builds)**"
               ""
-              "What's new in ``v1.5.0-beta``:"
-              "- **Audit Truth & Safety Fixes (P0)** — Fixed passive tree refund previews (``removeNodes``), hardened XML/share-code imports with health check & rollback, removed placeholder sample guides behind a real quality gate, defaulted Build Compare to **Same test conditions** with normalized gear diffs, switched Saved/Unsaved state to content hashing with atomic ``.tmp``/``.bak`` saves & ``.trash`` soft-delete, and protected skill group deletion, gem toggles, and class changes."
-              "- **PoE 2 Character Jewel Import & Tree Rendering** — Preserved socketed Passive Tree jewels across tree initialization with colored faceted-gem fallback artwork and hover tooltips."
-              "- **Trusted Full-Scan Rankings & Biggest Hit Survived** — Scored all compatible supports (swap-aware, 6-gem cap), all matching uniques (current patch variant by default), and all recipe-verified Distilled Emotion anoints deterministically, with ``Checked N of N`` counts, ``Biggest Phys Hit`` / ``Weakest Max Hit`` ranking, smart travel attributes, and leech/Spirit-aware weakest-slot checks."
-              "- **Base-Filtered Type-to-Search Crafter & Guided Trade Filter Builder** — Filtered prefixes/suffixes/runes/corruptions strictly to your chosen base & item level with instant search, tier pickers, meta badges, and a Fantasy toggle; added build/meta Guided Trade filters with ``+5%`` weapon DPS floor, max req level, resist/Spirit guards, and weighted vs. manual modes."
-              "- **Negative Spirit Guard, Assumptions Strip & Scroll UX** — Red warning guard blocks calling Spirit/requirement-breaking items an upgrade; added clickable ``Assumes:`` strip, plain-English wording, tab scroll reset, sticky **Equipped Slots**, ``600px`` side-by-side layout, and scroll-triggered **Floating Vitals HUD**."
+              "What's new in ``v1.5.1-beta``:"
+              "- **PathTune starts again with accented letters in a build** - One accented letter or symbol in the wrong place could stop the app from opening."
+              "- **Damaged builds no longer hide** - If a saved build cannot be opened, PathTune names it, opens your next newest build, and leaves the file unchanged."
+              "- **Renaming never replaces another build** - A name that is already used is refused with a clear message."
+              "- **Account import never replaces a saved build** - An import with a name you already use is saved next to it under a new name."
+              "- **Closing asks first** - Closing the window with unsaved changes now asks: Cancel, Discard Changes, or Save & Continue."
+              "- **Real error reasons** - Failed imports show the reason and keep the text you pasted."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_1.5.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_1.5.1_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v1.5`` badge in top-left)."
+              "3. Launch **PathTune** (``v1.5.1`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

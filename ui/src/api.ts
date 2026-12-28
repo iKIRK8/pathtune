@@ -17,6 +17,12 @@ declare global {
       core?: {
         invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T>;
       };
+      window?: {
+        getCurrentWindow(): {
+          onCloseRequested(handler: (event: { preventDefault(): void }) => void): Promise<() => void>;
+          destroy(): Promise<void>;
+        };
+      };
     };
   }
 }
@@ -24,7 +30,10 @@ declare global {
 function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> | null {
   const fn = window.__TAURI__?.core?.invoke ?? window.__TAURI_INTERNALS__?.invoke;
   if (typeof fn === "function") {
-    return fn<T>(cmd, args);
+    // Tauri commands reject with plain text; every caller reads `.message`
+    return fn<T>(cmd, args).catch((e: unknown) => {
+      throw e instanceof Error ? e : new Error(String(e));
+    });
   }
   return null;
 }

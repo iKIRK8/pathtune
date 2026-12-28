@@ -126,7 +126,7 @@ pub fn upload_to_pobbin(share_code: &str) -> Result<String, EngineError> {
     if !is_safe_id(&id) {
         return Err(EngineError::Lua(format!(
             "pobb.in returned an unexpected ID: {}",
-            &id[..id.len().min(60)]
+            crate::builds::safe_head(&id, 60)
         )));
     }
     Ok(format!("https://pobb.in/{}", id))

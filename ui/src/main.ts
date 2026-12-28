@@ -126,6 +126,8 @@ const state: {
   itemPreviewErr: string;
   importMode: "import" | "oauth" | "share" | "planner";
   importErr: string;
+  importText: string;
+  startupNotice: string;
   oauthClientId: string;
   oauthResult: import("./types").OAuthAuthorizationRequest | null;
   oauthSession: import("./types").OAuthSessionStatus | null;
@@ -202,6 +204,8 @@ const state: {
   itemPreviewErr: "",
   importMode: "import",
   importErr: "",
+  importText: "",
+  startupNotice: "",
   oauthClientId: "",
   oauthResult: null,
   oauthSession: null,
@@ -254,6 +258,9 @@ async function refreshActiveHeatmap(fitCamera = false): Promise<void> {
   }
 }
 
+/** Never equals a real content hash, so the build stays "Unsaved" until it is written to disk. */
+const NEVER_SAVED = "never-saved";
+
 function markDirty(): void {
   state.isDirty = true;
 }
@@ -298,7 +305,11 @@ function openCrafterForSlot(slot: string): void {
   document.getElementById("btn-craft-load-cat")?.click();
 }
 
-async function resetBuildViewState(snap: BuildSnapshot, savedPath: string | null = null): Promise<void> {
+async function resetBuildViewState(
+  snap: BuildSnapshot,
+  savedPath: string | null = null,
+  neverSaved = false
+): Promise<void> {
   state.snapshot = snap;
   state.activeSavedPath = savedPath;
   state.isDirty = false;
@@ -322,8 +333,8 @@ async function resetBuildViewState(snap: BuildSnapshot, savedPath: string | null
   state.askAnswer = null;
   await ensureTreeStatic(snap.tree.treeVersion);
   await refreshHealth();
-  state.savedXmlHash = state.health?.xmlHash || null;
-  state.isDirty = false;
+  state.savedXmlHash = neverSaved ? NEVER_SAVED : state.health?.xmlHash || null;
+  state.isDirty = neverSaved;
   void refreshCoachNonBlocking();
 }
 
@@ -333,6 +344,15 @@ async function refreshLibrary(): Promise<void> {
   } catch {
     // ignore
   }
+}
+
+/** "Name.xml", or "Name (2).xml" and so on when My Builds already has that file. */
+async function freeSavePath(stem: string): Promise<string> {
+  state.library = await api.libraryList();
+  const taken = new Set(state.library.builds.map((b) => b.relPath.toLowerCase()));
+  let path = `${stem}.xml`;
+  for (let i = 2; taken.has(path.toLowerCase()); i++) path = `${stem} (${i}).xml`;
+  return path;
 }
 
 function esc(v: unknown): string {
@@ -770,7 +790,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.5.0-beta">v1.5</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.5.1-beta">v1.5.1</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -1009,6 +1029,15 @@ function render(): void {
       </header>
 
       <main id="main-content" class="content" tabindex="-1">
+        ${
+          state.startupNotice
+            ? `<div class="warn-strip" role="alert" style="margin-bottom:12px">
+                <strong>A Saved Build Could Not Be Opened</strong>
+                <span>${esc(state.startupNotice)}</span>
+                <button type="button" id="btn-startup-notice-close" class="btn btn-xs">OK</button>
+              </div>`
+            : ""
+        }
         ${renderTabBody(s)}
       </main>
     </div>
@@ -2013,7 +2042,7 @@ function renderDialogs(s: BuildSnapshot): string {
                      : ""
                  }
                  <label for="ie-import-text" class="text-muted" style="font-size:12px">Or paste any <strong>pobb.in</strong> / <strong>maxroll.gg</strong> / <strong>poe.ninja</strong> link, PoB 2 share code (<code>eNr...</code>), PoB <code>.xml</code>, or PoE 2 <code>.build</code> file below:</label>
-                 <textarea id="ie-import-text" class="textarea-control" placeholder="Paste https://pobb.in/...  OR  https://maxroll.gg/poe2/pob/...  OR  eNr...  OR  &lt;PathOfBuilding2&gt;..."></textarea>
+                 <textarea id="ie-import-text" class="textarea-control" placeholder="Paste https://pobb.in/...  OR  https://maxroll.gg/poe2/pob/...  OR  eNr...  OR  &lt;PathOfBuilding2&gt;...">${esc(state.importText)}</textarea>
                  ${state.importErr ? `<div class="warn-strip"><strong>Import Error</strong><span>${esc(state.importErr)}</span></div>` : ""}
                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                    <button type="button" id="btn-do-import" class="btn btn-primary">Load Build</button>
@@ -2246,7 +2275,7 @@ function renderDialogs(s: BuildSnapshot): string {
                   : `<div class="lib-row">
                       <div style="min-width:0">
                         <div style="font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(b.name)}</div>
-                        <div class="text-muted" style="font-size:11.5px">Lv ${b.level} ${esc(b.ascendClassName && b.ascendClassName !== "None" ? b.ascendClassName : b.className || "Character")}${b.folder ? ` · ${esc(b.folder)}` : ""}</div>
+                        <div class="text-muted" style="font-size:11.5px">${b.damaged ? "Could not be read · " : ""}Lv ${b.level} ${esc(b.ascendClassName && b.ascendClassName !== "None" ? b.ascendClassName : b.className || "Character")}${b.folder ? ` · ${esc(b.folder)}` : ""}</div>
                       </div>
                       <div style="display:flex;gap:5px;flex-shrink:0;flex-wrap:wrap">
                         <button type="button" class="btn btn-sm btn-primary" data-lib-open="${esc(b.relPath)}">Open</button>
@@ -2319,12 +2348,12 @@ function renderDialogs(s: BuildSnapshot): string {
         <h1 id="dlg-guard-title">Unsaved Changes</h1>
       </div>
       <p style="margin:0;color:var(--text-secondary);font-size:13px">
-        You have unsaved changes to <strong>${esc(s.meta.name)}</strong>. Save before switching or overwriting this build?
+        You have unsaved changes to <strong>${esc(s.meta.name)}</strong>. Save them first?
       </p>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px">
         <button type="button" id="btn-guard-cancel" class="btn btn-sm" autofocus>Cancel</button>
         <button type="button" id="btn-guard-discard" class="btn btn-sm">Discard Changes</button>
-        <button type="button" id="btn-guard-save" class="btn btn-sm btn-primary">Save &amp; Switch</button>
+        <button type="button" id="btn-guard-save" class="btn btn-sm btn-primary">Save &amp; Continue</button>
       </div>
     </dialog>
 
@@ -2645,6 +2674,7 @@ function bindEvents(s: BuildSnapshot): void {
       } else {
         snap = await api.loadCode(raw, labelHint || "Imported Share Code");
       }
+      state.importText = "";
       playItemEquip();
       await resetBuildViewState(snap, null);
       (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
@@ -2652,6 +2682,7 @@ function bindEvents(s: BuildSnapshot): void {
       render();
     } catch (e) {
       state.importErr = (e as Error).message;
+      if (!labelHint) state.importText = rawInput;
       showToast("Import failed");
       render();
       openDialog("dlg-import-export");
@@ -2746,7 +2777,7 @@ function bindEvents(s: BuildSnapshot): void {
             await refreshLibrary();
             playItemEquip();
             if (mode === "full") {
-              await resetBuildViewState(snap, `${lastChar}.xml`);
+              await resetBuildViewState(snap, null, true);
             } else {
               state.snapshot = snap;
               state.calcsOverview = null;
@@ -2789,8 +2820,8 @@ function bindEvents(s: BuildSnapshot): void {
   document.getElementById("btn-guard-save")?.addEventListener("click", async () => {
     const fn = state.pendingGuardAction;
     const safeSlug = s.meta.name.replace(/[^a-z0-9-_ ]+/gi, "_").trim() || "Current Build";
-    const targetPath = state.activeSavedPath || `${safeSlug}.xml`;
     try {
+      const targetPath = state.activeSavedPath || (await freeSavePath(safeSlug));
       const res = await api.librarySave(targetPath, s.meta.name);
       state.library = res.library;
       state.activeSavedPath = res.saved.relPath;
@@ -2805,6 +2836,11 @@ function bindEvents(s: BuildSnapshot): void {
     } catch (e) {
       showToast(`Save failed: ${(e as Error).message}`);
     }
+  });
+
+  document.getElementById("btn-startup-notice-close")?.addEventListener("click", () => {
+    state.startupNotice = "";
+    render();
   });
 
   const clsDlg = document.getElementById("dlg-confirm-class-change") as HTMLDialogElement | null;
@@ -2968,9 +3004,13 @@ function bindEvents(s: BuildSnapshot): void {
         state.oauthSession = await api.oauthStatus().catch(() => state.oauthSession);
         await refreshLibrary();
         playItemEquip();
-        await resetBuildViewState(snap, `${sel}.xml`);
+        await resetBuildViewState(snap, snap.savedRelPath ?? null, !snap.savedRelPath);
         (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
-        showToast(`Imported ${snap.meta.name}`);
+        showToast(
+          snap.savedRelPath
+            ? `Imported and saved as ${snap.savedRelPath}`
+            : `Imported ${snap.meta.name}, but it was not saved: ${snap.saveError || "unknown error"}`
+        );
         render();
       } catch (e) {
         state.oauthErr = (e as Error).message;
@@ -4021,6 +4061,11 @@ function bindEvents(s: BuildSnapshot): void {
       try {
         state.libPendingDelete = null;
         state.library = await api.libraryDelete(rel);
+        if (state.activeSavedPath === rel) {
+          state.activeSavedPath = null;
+          state.savedXmlHash = NEVER_SAVED;
+          markDirty();
+        }
         showToast(`Moved ${rel} to builds/.trash`);
         render();
         openDialog("dlg-library");
@@ -4394,6 +4439,7 @@ async function bootstrap(): Promise<void> {
     state.treeStatic = treeStatic;
     state.library = library;
     state.oauthSession = oauthSession;
+    state.startupNotice = health?.startupNotice || "";
     const currentHash = health?.xmlHash || "";
     const savedMatch = currentHash
       ? library?.builds?.find((b) => b.xmlHash && b.xmlHash === currentHash)
@@ -4403,7 +4449,7 @@ async function bootstrap(): Promise<void> {
       state.savedXmlHash = savedMatch.xmlHash || currentHash;
       state.isDirty = false;
     } else {
-      state.activeSavedPath = null;
+      state.activeSavedPath = health?.startupPath || null;
       state.savedXmlHash = currentHash || null;
       state.isDirty = false;
     }
@@ -4425,5 +4471,13 @@ async function bootstrap(): Promise<void> {
     render();
   }
 }
+
+// Desktop app only: ask before closing the window with unsaved changes
+const appWindow = window.__TAURI__?.window?.getCurrentWindow();
+void appWindow?.onCloseRequested((event) => {
+  if (!state.isDirty) return;
+  event.preventDefault();
+  confirmDiscardIfDirty(() => appWindow.destroy());
+});
 
 bootstrap();
