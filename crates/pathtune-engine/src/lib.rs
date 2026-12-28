@@ -1940,6 +1940,58 @@ Requires: Level 99, 280 (unmet) Str
         assert!(partners("Cyclone", &["Ice Strike"]).is_null());
     }
 
+    /// The build as the engine holds it now, not the copy Rust keeps
+    fn live_xml(sup: &EngineSupervisor) -> String {
+        sup.export_xml().unwrap()
+    }
+
+    fn gem_id(name: &str) -> String {
+        read_json("engine/gem_classes.json").iter().find(|g| g["name"] == name && g["kind"] == "support").unwrap()["id"].as_str().unwrap().to_string()
+    }
+
+    fn add_gem(sup: &EngineSupervisor, group: u64, name: &str) {
+        sup.skill_action(json!({ "op": "add_gem", "groupIndex": group, "gemName": name })).unwrap();
+    }
+
+    #[test]
+    fn test_f12_reads_what_supports_need() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        let check = || {
+            let before = live_xml(&sup);
+            let r = sup.support_plan(json!({ "mode": "check" })).unwrap();
+            assert_eq!(live_xml(&sup), before, "checking changes nothing");
+            r
+        };
+        let of = |r: &Value, group: u64, gem: &str| r["supports"].as_array().unwrap().iter().find(|s| s["groupIndex"] == group && s["name"] == gem).unwrap().clone();
+        let r = check();
+        assert_ne!(of(&r, 1, "Rageforged I")["verdict"], "Not a fit", "never said about a gem in use");
+        assert_eq!(r["resources"]["rage"]["covered"], true, "Rage II on Engage gives it: {}", r["resources"]);
+        sup.skill_action(json!({ "op": "remove_gem", "groupIndex": 2, "gemIndex": 2 })).unwrap();
+        assert_eq!(check()["resources"]["rage"]["covered"], false);
+
+        add_gem(&sup, 1, "Zerphi's Infamy");
+        assert_eq!(of(&check(), 1, "Zerphi's Infamy")["verdict"], "Can't tell", "Cyclone's own spin gives it no Glory");
+        add_gem(&sup, 2, "Lifetap");
+        add_gem(&sup, 3, "Lifetap");
+        let z = of(&check(), 1, "Zerphi's Infamy");
+        assert!(z["verdict"] == "Ready" || z["verdict"] == "Close", "{z}");
+        assert!(z["why"].as_str().unwrap().contains("Glory"), "{z}");
+    }
+
+    #[test]
+    fn test_f12_hidden_bonus_matches_pob() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        for (gem, switch) in [("Momentum", "momentumDamage"), ("Execute II", "conditionEnemyLowLife")] {
+            let before = live_xml(&sup);
+            let r = sup.support_plan(json!({ "mode": "switch", "groupIndex": 1, "gemId": gem_id(gem), "switch": switch })).unwrap();
+            let (read, pob, off) = (r["read"].as_f64().unwrap(), r["pob"].as_f64().unwrap(), r["off"].as_f64().unwrap());
+            assert!((read / pob - 1.0).abs() < 0.02 && pob > off * 1.1, "{gem}: read {read}, PoB {pob}, off {off}");
+            assert_eq!(live_xml(&sup), before);
+        }
+    }
+
     #[test]
     fn test_f07_refuses_a_sixth_support() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();

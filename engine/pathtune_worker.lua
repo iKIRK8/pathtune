@@ -5714,7 +5714,7 @@ survivalSummary = Upgrade.survival
 
 do
 	local dir = arg[0]:match("^(.*[/\\])") or ""
-	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf })
+	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, stripColorCodes = stripColorCodes })
 end
 
 -- Command dispatcher
@@ -8519,6 +8519,8 @@ dispatch = function(cmd, params)
 	elseif cmd == "gem_text" then
 		if params.skills then return Upgrade.gemLinks(params) end
 		return Upgrade.gemText()
+	elseif cmd == "support_plan" then
+		return Upgrade.supportPlan(params)
 	elseif cmd == "support_swaps" then
 		return Upgrade.supportSwaps(params)
 	elseif cmd == "budget_plan" then

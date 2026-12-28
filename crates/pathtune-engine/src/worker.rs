@@ -1208,6 +1208,11 @@ impl EngineSupervisor {
         self.cached_worker_call("support_swaps", params)
     }
 
+    /// Optimize Supports (2.1). `mode: "check"` only judges the supports in use; without a mode it plans.
+    pub fn support_plan(&self, params: Value) -> Result<Value, EngineError> {
+        self.cached_worker_call("support_plan", params)
+    }
+
     /// The game text of every gem, or with `skills` and `support`/`skill`, how those gems link. Used by the release gate.
     pub fn gem_text(&self, params: Value) -> Result<Value, EngineError> {
         Ok(self.call_worker("gem_text", params, false)?.0)
