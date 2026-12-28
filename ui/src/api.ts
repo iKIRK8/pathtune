@@ -728,12 +728,12 @@ export const api = {
     return httpJson<{ skills: import("./types").WizardSkill[]; level: number }>("/api/build/wizard", { method: "POST", body: JSON.stringify(params) });
   },
 
-  async supportSwaps(lineage: boolean): Promise<import("./types").SupportSwaps> {
-    const t = tauriInvoke<import("./types").SupportSwaps>("support_swaps", { params: { lineage } });
+  async supportSwaps(params: { lineage: boolean; groupIndex: number; replaceUnseen: boolean }): Promise<import("./types").SupportSwaps> {
+    const t = tauriInvoke<import("./types").SupportSwaps>("support_swaps", { params });
     if (t) return t;
     return httpJson<import("./types").SupportSwaps>("/api/build/support-swaps", {
       method: "POST",
-      body: JSON.stringify({ lineage }),
+      body: JSON.stringify(params),
     });
   },
 

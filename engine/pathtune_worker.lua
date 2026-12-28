@@ -1381,6 +1381,8 @@ local function resolveGroupWeaponSetNum(g, wsCount)
 	return 0
 end
 
+local Upgrade = {} -- filled further down
+
 local function extractSkills()
 	local groups = {}
 	local mainOut = build.calcsTab and build.calcsTab.mainOutput or {}
@@ -1492,6 +1494,7 @@ local function extractSkills()
 				count = num(gem.count or 1),
 				enabled = gem.enabled ~= false,
 				isSupport = isSupport,
+				retired = isSupport and gd ~= nil and not Upgrade.gemExists(gd),
 				spiritCost = spiritCost,
 				skillMinion = gem.skillMinion or "",
 				advisory = advisory,
@@ -2605,7 +2608,7 @@ local function findFirstBaseOfType(targetType)
 	if not (data and data.itemBases) then return nil end
 	local bestName, bestLvl = nil, -math.huge
 	for _, binfo in pairs(data.itemBases) do
-		if type(binfo) == "table" and binfo.type == targetType and not binfo.hidden and type(binfo.name) == "string" and binfo.name ~= "" then
+		if type(binfo) == "table" and binfo.type == targetType and not binfo.hidden and not (binfo.tags and binfo.tags.not_for_sale) and type(binfo.name) == "string" and binfo.name ~= "" then
 			local reqLvl = (binfo.req and tonumber(binfo.req.level)) or 0
 			-- Bases above the character's level rank below every usable one
 			if reqLvl > num(build.characterLevel) then reqLvl = -reqLvl end
@@ -3190,7 +3193,7 @@ local dispatch
 -- Survival Coach (F02) and Budget Planner (F03)
 -- Every step is measured with PoB 2 on this exact build, and leaves out anything that breaks a guardrail.
 -- ---------------------------------------------------------------------------
-local Upgrade = {}
+-- (the Upgrade table itself is declared above extractSkills)
 
 Upgrade.HIT_TYPES = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
 
@@ -3769,6 +3772,199 @@ function Upgrade.tryGems(grp, changes)
 	return ok and env.player.output or nil
 end
 
+-- Supports GGG has retired stay in PoB 2's data without a cut level, so old builds still load. Lineage gems never have one.
+function Upgrade.gemExists(gd)
+	return num(gd.Tier) > 0 or (gd.tags and gd.tags.lineage) == true
+end
+
+-- The support's stats, and the same as the lines the game shows on the gem
+function Upgrade.supportStats(ge)
+	local set, stats = ge.statSets and ge.statSets[1] or {}, {}
+	local level = set.levels and set.levels[1] or {}
+	for i, s in ipairs(set.stats or {}) do stats[s] = tonumber(level[i]) or 1 end
+	for _, s in ipairs(set.constantStats or {}) do stats[s[1]] = s[2] end
+	local ok, raw = pcall(data.describeStats, stats, set.statDescriptionScope or "gem_stat_descriptions")
+	local lines = {}
+	for _, line in ipairs(ok and raw or {}) do lines[#lines + 1] = (stripColorCodes(line):gsub("%s*\n%s*", " ")) end
+	return stats, lines
+end
+
+-- What a support asks of the player that the damage number does not show: PoB 2 counts the bonus as always on.
+-- `have` holds the ids the skill already lives with. Conditions this build clearly meets are left out.
+function Upgrade.needs(ge, active, have)
+	local stats, lines = Upgrade.supportStats(ge)
+	local list = {}
+	local function need(id, text)
+		if not (have and have[id]) then list[#list + 1] = { id = id, text = text } end
+	end
+	local function other(...)
+		for _, as in ipairs(build.calcsTab.mainEnv.player.activeSkillList) do
+			local all = as.socketGroup ~= active.socketGroup and as.socketGroup and as.socketGroup.enabled ~= false
+			for _, t in ipairs({ ... }) do all = all and as.skillTypes[t] end
+			if all then return true end
+		end
+	end
+	local glory, combo = stats["active_skill_requires_X_glory"], stats["support_combo_finisher_required_number_of_combo_stacks"]
+	if glory then
+		need("glory", string.format("You need %d Glory for each use.", glory)
+			.. (active.activeEffect.grantedEffect.skillTypes[SkillType.CanGainGlory] and " This skill already uses Glory, and the data does not say how the two add up, so try it in the game first." or ""))
+	end
+	if combo then need("combo", string.format("You need %d Combo for each use.", combo)) end
+	local metres = num(stats["skill_unusable_until_moved_X_distance"]) / 10
+	if metres > 0 then need("move", string.format("You have to move %d metres before each use.", metres)) end
+	local main = active.activeEffect.grantedEffect.levels[active.activeEffect.level] or {}
+	local cooldown = num(ge.levels and ge.levels[1] and ge.levels[1].cooldown)
+	if cooldown > 0 and num(main.cooldown) == 0 then
+		need("cooldown", string.format("The skill gets a Cooldown of %g seconds, so you cannot keep using it.", cooldown))
+	end
+	if num(stats["base_skill_cost_life_instead_of_mana_%"]) >= 100 then need("life", "The skill costs Life instead of Mana.") end
+	for _, line in ipairs(lines) do
+		if line:find("^Supported Skills Cost ") then need("cost", line .. ".") end
+	end
+	if stats["active_skill_cannot_manually_reload"] then need("reload", "You can only reload by dodging.") end
+	for stat in pairs(stats) do
+		if stat:find("if_projectile_attack_damage_hit", 1, true) and not other(SkillType.Attack, SkillType.Projectile) then
+			need("ranged", "The bonus only works after a hit with a projectile attack, and you have no other skill that does that.")
+		elseif stat:find("projectile", 1, true) and stat:find("if_melee_", 1, true) and not other(SkillType.Attack, SkillType.Melee) then
+			need("melee", "The bonus only works after a melee hit, and you have no other skill that does that.")
+		elseif stat == "skill_maximum_number_of_combo_stacks" and not other(SkillType.Attack, SkillType.Melee) then
+			need("combo", "The bonus needs Combo from your other melee attacks, and you have none.")
+		elseif stat:find("^support_rageforged_consumes_") and not build.calcsTab.mainEnv.player.modDB:Flag(nil, "Condition:CanGainRage") then
+			need("rage", "The bonus spends Rage, and this build does not gain any.")
+		elseif stat:find("^support_minion_pact_damage") and not other(SkillType.Minion) then
+			need("minion", "The bonus takes Life from a minion, and you have none.")
+		elseif stat:find("corpse_consumed_on_use", 1, true) then
+			need("corpse", "The bonus needs a corpse close by for each use.")
+		end
+	end
+	table.sort(list, function(a, b) return a.id < b.id end)
+	return list
+end
+
+-- What a gem gives to or takes from the rest of the build, read from the game's own text: the last such verb before the
+-- word decides ("Consumes Parried on Hit to grant 1 Frenzy Charge" gives a Frenzy Charge).
+-- Glory is left out: every skill builds its own.
+Upgrade.RESOURCES = { "Rage", "Frenzy Charge", "Power Charge", "Endurance Charge" }
+Upgrade.LINK_VERBS = { { "grant", 1 }, { "gain", 1 }, { "generat", 1 }, { "build", 1 }, { "consum", 2 }, { "spend", 2 }, { "expend", 2 }, { "requir", 2 }, { " per ", 2 }, { "strengthens", 2 } }
+function Upgrade.links(ge)
+	local gives, uses = {}, {}
+	local text = { ge.description or "" }
+	for _, line in ipairs(select(2, Upgrade.supportStats(ge))) do text[#text + 1] = line end
+	for sentence in (table.concat(text, "."):lower():gsub("\n", " ") .. "."):gmatch("([^%.]+)%.") do
+		for _, res in ipairs(Upgrade.RESOURCES) do
+			local at = sentence:find(res:lower(), 1, true)
+			if at and not sentence:find("rage effect", 1, true) and not sentence:find("cannot gain", 1, true) then
+				local pos, kind = 0, nil
+				for _, v in ipairs(Upgrade.LINK_VERBS) do
+					local from = 1
+					while true do
+						local p = sentence:find(v[1], from, true)
+						if not p or p > at then break end
+						if p > pos then pos, kind = p, v[2] end
+						from = p + 1
+					end
+				end
+				if kind == 1 then gives[res] = true elseif kind == 2 then uses[res] = true end
+			end
+		end
+		if ge.support and sentence:find("additional charge", 1, true) then gives.more = true end
+	end
+	for _, res in ipairs(Upgrade.RESOURCES) do
+		if table.concat(text, "."):lower():find("lose all " .. res:lower(), 1, true) then gives[res] = nil end
+	end
+	return gives, uses
+end
+
+-- Which resources the other skills give and use, with the names of the gems: { Rage = { gives = {...}, uses = {...} } }
+function Upgrade.buildLinks(skip)
+	local all = {}
+	for _, res in ipairs(Upgrade.RESOURCES) do all[res] = { gives = {}, uses = {} } end
+	for _, og in ipairs(build.skillsTab.socketGroupList) do
+		if og ~= skip and og.enabled ~= false then
+			local owner
+			for _, gm in ipairs(og.gemList) do
+				local ge = gm.enabled ~= false and gm.gemData and gm.gemData.grantedEffect
+				if ge then
+					local name = stripColorCodes(gm.nameSpec or ge.name)
+					if not ge.support then owner = owner or name end
+					if ge.support and owner then name = name .. " on " .. owner end
+					local gives, uses = Upgrade.links(ge)
+					for res in pairs(all) do
+						if gives[res] then table.insert(all[res].gives, name) end
+						if uses[res] then table.insert(all[res].uses, name) end
+					end
+				end
+			end
+		end
+	end
+	return all
+end
+
+-- What this build has for such a cost now, and the closest things that would help pay it
+function Upgrade.needAdvice(ge, grp)
+	local stats = Upgrade.supportStats(ge)
+	local now, helps = {}, {}
+	local glory, combo = stats["active_skill_requires_X_glory"], stats["support_combo_finisher_required_number_of_combo_stacks"]
+	if not (glory or combo) then return now, helps end
+	local lifePct = num(stats["active_skill_generates_%_of_life_spent_as_glory"])
+	if glory and lifePct > 0 then
+		local life, best = glory / lifePct * 100, nil
+		local prev = build.mainSocketGroup
+		for i, og in ipairs(build.skillsTab.socketGroupList) do
+			if og ~= grp and og.enabled ~= false then
+				build.mainSocketGroup = i
+				local ok, env = pcall(build.calcsTab.calcs.buildOutput, build, "MAIN")
+				local as = ok and env.player.mainSkill
+				local cost = as and as.socketGroup == og and num(env.player.output.LifeCost) or 0
+				if cost > 0 and (not best or cost > best.cost) then
+					best = { cost = cost, name = stripColorCodes(as.activeEffect.grantedEffect.name) }
+				end
+			end
+		end
+		build.mainSocketGroup = prev
+		now[1] = string.format("%d Glory takes %s Life spent on your other skills. ", glory, formatInt(life))
+			.. (best and string.format("%s costs %s Life, so that is about %d uses each time.", best.name, formatInt(best.cost), math.ceil(life / best.cost))
+				or "None of your other skills cost Life, so they would give you no Glory.")
+	else
+		for _, line in ipairs(select(2, Upgrade.supportStats(ge))) do
+			if line:find("as Glory", 1, true) then now[#now + 1] = line .. "." end
+		end
+	end
+	local wanted = glory and { "gain %d+ glory", "generate %d+ glory", "increased glory generation", "not consume glory" } or { "additional combo", "gain combo" }
+	if lifePct > 0 then wanted[#wanted + 1] = "converted to life cost" end
+	local near = {}
+	for _, node in pairs(build.spec.nodes) do
+		for _, line in ipairs((node.type == "Notable" or node.type == "Keystone") and node.sd or {}) do
+			local low, hit = stripColorCodes(line):lower(), false
+			for _, w in ipairs(wanted) do hit = hit or low:find(w) ~= nil end
+			if hit and not low:find("banner") and not low:find("allies") and (node.alloc or num(node.pathDist) < 1000 and num(node.pathDist) > 0) then
+				near[#near + 1] = { name = node.dn or "", points = node.alloc and 0 or num(node.pathDist), line = stripColorCodes(line), ascendancy = node.ascendancyName }
+				break
+			end
+		end
+	end
+	table.sort(near, function(a, b)
+		if a.points ~= b.points then return a.points < b.points end
+		return a.name < b.name
+	end)
+	for i = 1, math.min(3, #near) do
+		local n = near[i]
+		helps[i] = string.format("%s (%s): %s", n.name, n.points == 0 and "you have it" or string.format("%d %s point%s away", n.points, n.ascendancy and "ascendancy" or "passive", n.points == 1 and "" or "s"), n.line)
+	end
+	for _, gd in pairs(data.gems) do
+		local sup = gd.grantedEffect
+		if sup and sup.support and Upgrade.gemExists(gd) and sup ~= ge then
+			local s, lines = Upgrade.supportStats(sup)
+			if glory and s["gain_X_glory_when_an_enemy_is_killed"] then
+				helps[#helps + 1] = string.format("%s on the same skill: %s", gd.name, lines[1] or "")
+			elseif lifePct > 0 and num(s["base_skill_cost_life_instead_of_mana_%"]) == 100 then
+				helps[#helps + 1] = string.format("%s on another skill: %s", gd.name, lines[1] or "")
+			end
+		end
+	end
+	return now, helps
+end
+
 -- Two supports of one family cannot sit in the same skill (PoB 2's addBestSupport keeps only one of them)
 function Upgrade.sameFamily(a, b)
 	if a.id == b.id then return true end
@@ -3781,32 +3977,103 @@ function Upgrade.sameFamily(a, b)
 end
 
 function Upgrade.supportSwaps(params)
-	local gi = math.floor(num(build.mainSocketGroup or 1))
+	local mainIndex = build.mainSocketGroup
+	local gi = math.floor(num(params.groupIndex or mainIndex or 1))
 	local grp = build.skillsTab.socketGroupList[gi]
 	local activeSkill = grp and findActiveSkillForGroup(grp)
-	local baseOut = build.calcsTab.mainOutput or {}
-	if not activeSkill or dpsOf(baseOut) <= 0 then
-		return { swaps = {}, current = {}, emptyReason = "Choose a damaging Main Skill first." }
+	if not activeSkill then
+		return { swaps = {}, current = {}, setups = {}, aspects = {}, ideas = {}, kept = {}, left = {}, emptyReason = "Choose a skill that is switched on first." }
 	end
+	-- The skill is measured as if it were the main skill, and everything is put back even when a test fails
+	local gem = activeSkill.activeEffect.srcInstance
+	local prevSet = gem and gem.statSet
+	build.mainSocketGroup = gi
+	local ok, res = pcall(Upgrade.supportSearch, params, gi, grp, activeSkill, mainIndex, gem)
+	if gem then gem.statSet = prevSet end
+	build.mainSocketGroup = mainIndex
+	build.skillsTab:ProcessSocketGroup(grp)
+	build.calcsTab:BuildOutput()
+	if not ok then error(res, 0) end
+	return res
+end
+
+-- What else a support can do for a skill besides its own damage. `less` marks numbers where lower is better.
+Upgrade.ASPECTS = {
+	{ id = "cooldown", label = "Shorter Cooldown", key = "Cooldown", less = true, unit = "s" },
+	{ id = "duration", label = "Lasts longer", key = "Duration", unit = "s" },
+	{ id = "area", label = "Larger area", key = "AreaOfEffectMod", types = { "Area" }, scale = 100, unit = "%" },
+	{ id = "aura", label = "Stronger aura", key = "AuraEffectMod", types = { "Aura" }, scale = 100, unit = "%" },
+	{ id = "speed", label = "Faster to use", key = "Speed", types = { "Attack", "Spell" }, unit = " per second" },
+	{ id = "cost", label = "Costs less Mana", key = "ManaCost", less = true, unit = "" },
+}
+
+function Upgrade.supportSearch(params, gi, grp, activeSkill, mainIndex, gem)
+	local isMain = gi == mainIndex
+	local mainGe = activeSkill.activeEffect.grantedEffect
+	local baseOut, part = Upgrade.tryGems(grp, {}), nil
+	-- Some skills open on a part that deals no damage (Sandblast: "Base" and "Sand Disk"), so the part that does is used
+	if dpsOf(baseOut or {}) <= 0 and gem and #(mainGe.statSets or {}) > 1 then
+		local keep = gem.statSet
+		for i, set in ipairs(mainGe.statSets) do
+			gem.statSet = { index = i, [mainGe.id] = i }
+			local out = Upgrade.tryGems(grp, {})
+			if out and dpsOf(out) > dpsOf(baseOut or {}) then baseOut, part, keep = out, set.label, gem.statSet end
+		end
+		gem.statSet = keep
+	end
+	if not baseOut then error("This skill could not be calculated.", 0) end
+	local deals = dpsOf(baseOut) > 0
+	-- The same change, seen from the build's main skill
+	local function whole(changes)
+		build.mainSocketGroup = mainIndex
+		local out = Upgrade.tryGems(grp, changes)
+		build.mainSocketGroup = gi
+		return out
+	end
+	local mainBase = not isMain and whole({}) or nil
 	local withLineage = params.lineage == true
 	local base = Upgrade.measure(baseOut)
 
-	local current, places, supports, used = {}, {}, {}, {}
+	local current, places, supports, used, have, kept, left = {}, {}, {}, {}, {}, {}, {}
+	local links, ownGives = Upgrade.buildLinks(grp), Upgrade.links(mainGe)
 	for i, gm in ipairs(grp.gemList) do
 		local ge = gm.grantedEffect or (gm.gemData and gm.gemData.grantedEffect)
 		local name = stripColorCodes(gm.nameSpec or (ge and ge.name) or "")
 		if ge and ge.support then
 			supports[i] = ge
+			for _, n in ipairs(Upgrade.needs(ge, activeSkill)) do have[n.id] = true end
 			current[#current + 1] = { gemIndex = i, name = name, level = num(gm.level) }
 			local off = copyTable(gm, true)
 			off.enabled = false
 			local out = Upgrade.tryGems(grp, { [i] = off })
-			places[#places + 1] = { index = i, name = name, loss = out and dpsOf(baseOut) - dpsOf(out) or 0 }
+			-- A support that feeds the other skills is not swapped away: its worth is not in this skill's numbers
+			local gives, feeds = Upgrade.links(ge), {}
+			for _, res in ipairs(Upgrade.RESOURCES) do
+				if (gives[res] or (gives.more and ownGives[res])) and #links[res].uses > 0 then
+					feeds[#feeds + 1] = string.format("%s for %s", res:find("Charge") and res .. "s" or res, table.concat(links[res].uses, ", "))
+				end
+			end
+			if #feeds > 0 then
+				kept[#kept + 1] = { name = name, text = "Gives " .. table.concat(feeds, ", and ") .. "." }
+			else
+				-- The same damage without it: its worth is not in this number, so it is not swapped away unless asked
+				local unseen = out and deals and math.abs(dpsOf(baseOut) - dpsOf(out)) < 0.001 * dpsOf(baseOut)
+				local lines = unseen and select(2, Upgrade.supportStats(ge)) or nil
+				if unseen and params.replaceUnseen ~= true then
+					local noRage = Upgrade.supportStats(ge)["support_rageforged_consumes_X_rage_to_enrage_skill_use"] and num(baseOut.Rage) == 0
+					left[#left + 1] = { name = name, text = table.concat(lines, ". ") .. "." .. (noRage and " Your Rage is set to 0 in Smart Config, so this counts as nothing." or "") }
+				else
+					places[#places + 1] = { index = i, name = name, loss = out and dpsOf(baseOut) - dpsOf(out) or 0, unseen = lines, out = out }
+				end
+			end
 		end
 	end
+	-- A normal support can be used on several skills, a Lineage support only once in the build
 	for _, og in ipairs(build.skillsTab.socketGroupList) do
 		for _, gm in ipairs(og.gemList or {}) do
-			used[(gm.nameSpec or (gm.gemData and gm.gemData.name) or ""):lower()] = true
+			if og == grp or (gm.gemData and gm.gemData.tags and gm.gemData.tags.lineage) then
+				used[(gm.nameSpec or (gm.gemData and gm.gemData.name) or ""):lower()] = true
+			end
 		end
 	end
 	-- A skill holds at most 5 supports and 6 gems. Empty places are filled before anything is replaced.
@@ -3818,16 +4085,18 @@ function Upgrade.supportSwaps(params)
 		return a.index < b.index
 	end)
 
-	local candidates, skippedLineage = {}, 0
+	local candidates, costly, skippedLineage = {}, {}, 0
 	for _, g in pairs(data.gems) do
 		local ge = g.grantedEffect
-		if ge and ge.support and g.name and not used[g.name:lower()] then
+		if ge and ge.support and g.name and Upgrade.gemExists(g) and not used[g.name:lower()] then
 			local ok, fits = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, activeSkill)
 			if ok and fits then
 				if g.tags and g.tags.lineage and not withLineage then
 					skippedLineage = skippedLineage + 1
 				else
-					candidates[#candidates + 1] = { id = g.id, data = g, ge = ge, level = resolveSafeGemLevel(g), score = -math.huge }
+					local c = { id = g.id, data = g, ge = ge, level = resolveSafeGemLevel(g), score = -math.huge, needs = Upgrade.needs(ge, activeSkill, have) }
+					local list = #c.needs > 0 and costly or candidates
+					list[#list + 1] = c
 				end
 			end
 		end
@@ -3835,8 +4104,50 @@ function Upgrade.supportSwaps(params)
 	table.sort(candidates, function(a, b) return a.id < b.id end)
 
 	local best, checkedPairs = {}, 0
+	local aspects, quiet = {}, {}
+	-- Keeps the best support for each other thing the skill can gain. Nothing in the build may break for it.
+	local function look(c, place, out)
+		local seen, broken = false, Upgrade.breaks(baseOut, out)
+		-- "empty" is the value with nothing in that place: the gem must earn the gain itself, not the removal of another gem
+		local empty = place.out or baseOut
+		local function offer(id, label, before, after, less, unit, bare)
+			local sign = less and -1 or 1
+			local gain = pctDiff(after, before) * sign
+			if before <= 0 or gain < 1 or (bare and pctDiff(after, bare) * sign < 1) then return end
+			seen = true
+			if broken then return end
+			if not aspects[id] or gain > aspects[id].gain then
+				aspects[id] = {
+					id = id, label = label, gain = gain, before = before, after = after, unit = unit,
+					ownPct = deals and pctDiff(dpsOf(out), dpsOf(baseOut)) or nil,
+					changes = { { from = place.name, fromUnseen = place.unseen, to = stripColorCodes(c.data.name), level = c.level, lineage = c.data.tags and c.data.tags.lineage == true or false, text = select(2, Upgrade.supportStats(c.ge)) } },
+					apply = { groupIndex = gi, gems = { { gemIndex = place.index, gemId = c.id, level = c.level } } },
+				}
+			end
+		end
+		for _, a in ipairs(Upgrade.ASPECTS) do
+			local fits = not a.types
+			for _, t in ipairs(a.types or {}) do fits = fits or activeSkill.skillTypes[SkillType[t]] end
+			if a.id == "speed" and num(baseOut.Cooldown) > 0 then fits = false end
+			if fits and baseOut[a.key] and out[a.key] then
+				offer(a.id, a.label, num(baseOut[a.key]) * (a.scale or 1), num(out[a.key]) * (a.scale or 1), a.less, a.unit, num(empty[a.key]) * (a.scale or 1))
+			end
+		end
+		if mainBase then
+			local w = whole({ [place.index] = newGemInstance(c.data, c.level, 0) })
+			if w then
+				offer("main", "More damage for your main skill", dpsOf(mainBase), dpsOf(w), false, " DPS")
+				offer("ehp", "Harder to kill", num(mainBase.TotalEHP), num(w.TotalEHP), false, " eHP")
+			end
+		else
+			offer("ehp", "Harder to kill", num(baseOut.TotalEHP), num(out.TotalEHP), false, " eHP")
+		end
+		if deals and pctDiff(dpsOf(out), dpsOf(empty)) >= 0.5 then seen = true end
+		if broken and place.out then broken = Upgrade.breaks(place.out, out) end
+		if not seen and not broken then quiet[#quiet + 1] = c end
+	end
 	-- Tests one or two gems in their places and keeps the best legal set of that size
-	local function test(gems)
+	local function test(gems, best)
 		local changes, taken = {}, {}
 		for _, x in ipairs(gems) do
 			changes[x.place.index] = newGemInstance(x.gem.data, x.gem.level, 0)
@@ -3852,12 +4163,14 @@ function Upgrade.supportSwaps(params)
 		end
 		local out = Upgrade.tryGems(grp, changes)
 		if not out then return nil end
+		if gems[1].look then look(gems[1].gem, gems[1].place, out) end
+		if not deals then return nil end
 		local score = Upgrade.score("damage", base, Upgrade.measure(out))
 		if score > (best[#gems] and best[#gems].score or 0.5) then
 			local step = Upgrade.step("damage", baseOut, out, { id = "swap_" .. #gems, changes = {}, apply = { groupIndex = gi, gems = {} } })
 			if step then
 				for i, x in ipairs(gems) do
-					step.changes[i] = { from = x.place.name, to = stripColorCodes(x.gem.data.name), level = x.gem.level, lineage = x.gem.data.tags and x.gem.data.tags.lineage == true or false }
+					step.changes[i] = { from = x.place.name, fromUnseen = x.place.unseen, to = stripColorCodes(x.gem.data.name), level = x.gem.level, lineage = x.gem.data.tags and x.gem.data.tags.lineage == true or false, text = select(2, Upgrade.supportStats(x.gem.ge)) }
 					step.apply.gems[i] = { gemIndex = x.place.index, gemId = x.gem.id, level = x.gem.level }
 				end
 				best[#gems] = step
@@ -3874,42 +4187,104 @@ function Upgrade.supportSwaps(params)
 
 	-- shortcut: every gem is tested in the weakest place, but only the strongest 20 in the others and the strongest
 	-- 12 as pairs in the 4 weakest places. The counts are shown to the player. Test all pairs if PoB ever gets much faster.
-	for _, c in ipairs(candidates) do
-		c.score = test({ { place = places[1], gem = c } }) or c.score
+	for _, c in ipairs(places[1] and candidates or {}) do
+		c.score = test({ { place = places[1], gem = c, look = true } }, best) or c.score
 	end
 	strongest()
-	for i = 1, math.min(20, #candidates) do
+	for i = 1, deals and math.min(20, #candidates) or 0 do
 		for p = 2, #places do
 			if places[p].name then
-				local s = test({ { place = places[p], gem = candidates[i] } })
+				local s = test({ { place = places[p], gem = candidates[i] } }, best)
 				if s and s > candidates[i].score then candidates[i].score = s end
 			end
 		end
 	end
 	strongest()
-	for p = 1, math.min(4, #places) do
+	for p = 1, deals and math.min(4, #places) or 0 do
 		for q = p + 1, math.min(4, #places) do
 			for i = 1, math.min(12, #candidates) do
 				for j = 1, math.min(12, #candidates) do
 					-- The order only matters when the gems replace different supports, and then not for the result
 					if i < j then
-						test({ { place = places[p], gem = candidates[i] }, { place = places[q], gem = candidates[j] } })
+						test({ { place = places[p], gem = candidates[i] }, { place = places[q], gem = candidates[j] } }, best)
 						checkedPairs = checkedPairs + 1
 					end
 				end
 			end
 		end
 	end
-	build.calcsTab:BuildOutput()
+	-- Supports that change how the skill is used are never a simple swap. The 3 strongest are listed apart, with their price.
+	local setups = {}
+	for _, c in ipairs(deals and costly or {}) do
+		local own = {}
+		for _, place in ipairs(places) do test({ { place = place, gem = c } }, own) end
+		if own[1] then
+			own[1].needs, own[1].ge = c.needs, c.ge
+			setups[#setups + 1] = own[1]
+		end
+	end
+	table.sort(setups, function(a, b)
+		if a.score ~= b.score then return a.score > b.score end
+		return a.apply.gems[1].gemId < b.apply.gems[1].gemId
+	end)
+	while #setups > 3 do table.remove(setups) end
+	for _, s in ipairs(setups) do
+		s.now, s.helps = Upgrade.needAdvice(s.ge, grp)
+		s.ge = nil
+	end
+
+	-- Supports the numbers cannot judge, but that suit this skill: they feed another skill, or are made for what it does.
+	-- "Made for" means the support asks for a trait that fewer than 1 in 10 skills have.
+	local count, total, traits = {}, 0, {}
+	for _, g in pairs(data.gems) do
+		local ge = g.grantedEffect
+		if ge and not ge.support and num(g.Tier) > 0 then
+			total = total + 1
+			for t in pairs(ge.skillTypes or {}) do count[t] = (count[t] or 0) + 1 end
+		end
+	end
+	for t in pairs(mainGe.skillTypes or {}) do traits[t] = (count[t] or 0) < total / 10 end
+	local ideas, families = {}, {}
+	table.sort(quiet, function(a, b) return a.data.name > b.data.name end)
+	for _, c in ipairs(quiet) do
+		local text = select(2, Upgrade.supportStats(c.ge))
+		local family = (c.ge.gemFamily or {})[1] or c.id
+		-- One tier of each support is enough, and Darkness belongs to skills that use it
+		local clash = families[family] or (table.concat(text, " "):find("Darkness", 1, true) and not (mainGe.description or ""):find("Darkness", 1, true)) or false
+		for _, ge in pairs(supports) do clash = clash or Upgrade.sameFamily(c.ge, ge) end
+		local gives, why = Upgrade.links(c.ge), nil
+		for _, res in ipairs(Upgrade.RESOURCES) do
+			if not why and gives[res] and #links[res].uses > 0 then why = string.format("Gives %s for %s.", res:find("Charge") and res .. "s" or res, table.concat(links[res].uses, ", ")) end
+		end
+		local rank = why and 1 or 2
+		for _, t in ipairs(c.ge.requireSkillTypes or {}) do
+			if not why and traits[t] then why = "Made for skills like this one." end
+		end
+		if why and not clash then
+			families[family] = true
+			ideas[#ideas + 1] = { gemId = c.id, name = stripColorCodes(c.data.name), why = why, rank = rank, text = text }
+		end
+	end
+	table.sort(ideas, function(a, b)
+		if a.rank ~= b.rank then return a.rank < b.rank end
+		return a.name < b.name
+	end)
+	while #ideas > 6 do table.remove(ideas) end
+	local other = {}
+	for _, a in pairs(aspects) do other[#other + 1] = a end
+	table.sort(other, function(a, b)
+		if a.gain ~= b.gain then return a.gain > b.gain end
+		return a.id < b.id
+	end)
 
 	local swaps = {}
 	if best[1] then swaps[1] = best[1] end
 	-- A second gem has to earn its place
 	if best[2] and best[2].score > (best[1] and best[1].score or 0) + 0.5 then swaps[#swaps + 1] = best[2] end
-	local main = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
 	return {
-		groupIndex = gi, skillName = stripColorCodes(main and main.name or grp.label or "Main Skill"), current = current, swaps = swaps,
-		checkedGems = #candidates, checkedPairs = checkedPairs, skippedLineage = skippedLineage,
+		groupIndex = gi, skillName = stripColorCodes(mainGe.name or grp.label or "Skill"), current = current, swaps = swaps, setups = setups,
+		isMain = isMain, deals = deals, part = part, aspects = other, ideas = ideas, kept = kept, left = left,
+		checkedGems = #candidates + #costly, checkedPairs = checkedPairs, skippedLineage = skippedLineage,
 	}
 end
 
@@ -4424,7 +4799,7 @@ end
 function Upgrade.W.bases(types, limit)
 	local out, list, seen = build.calcsTab.mainOutput or {}, {}, {}
 	for _, b in pairs(data.itemBases) do
-		if types[b.type] and not b.hidden and (b.name or "") ~= "" and not b.name:find("^Rune%a+ed ") and not seen[b.name] and num(b.req and b.req.level) <= num(build.characterLevel) then
+		if types[b.type] and not b.hidden and not (b.tags and b.tags.not_for_sale) and (b.name or "") ~= "" and not b.name:find("^Rune%a+ed ") and not seen[b.name] and num(b.req and b.req.level) <= num(build.characterLevel) then
 			local ok = true
 			for _, a in ipairs(Upgrade.W.ATTRS) do
 				if num(b.req and b.req[a[4]]) > num(out[a[1]]) then ok = false end
@@ -4597,7 +4972,7 @@ function Upgrade.W.pickSupports(grp, limit, legalOnly)
 			local tier = num(gd.Tier)
 			if ge and ge.support and tier > 0 and not gd.hidden and not (gd.tags and gd.tags.lineage) and (Upgrade.W.SUPPORT_LEVEL[tier] or 999) <= num(build.characterLevel) then
 				local ok, fits = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, active)
-				local clash = not (ok and fits)
+				local clash = not (ok and fits) or #Upgrade.needs(ge, active) > 0
 				for _, h in ipairs(have) do clash = clash or Upgrade.sameFamily(ge, h) end
 				if not clash then
 					tested = tested + 1
@@ -5342,7 +5717,7 @@ dispatch = function(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "2.0.0",
+			version = "2.0.1",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -6279,7 +6654,8 @@ dispatch = function(cmd, params)
 						or (idStr:find("Triggered") ~= nil)
 						or (idStr:find("Monster") ~= nil)
 						or (idStr:find("Npc") ~= nil)
-					if mode == "active" and not showAll and isHiddenNonPlayer then
+					-- Skill gems without a cut level come from items or ascendancies, or are retired
+					if not showAll and ((mode == "active" and (isHiddenNonPlayer or num(g.Tier) <= 0)) or (mode == "support" and not Upgrade.gemExists(g))) then
 						hiddenCount = hiddenCount + 1
 					elseif search == "" or g.name:lower():find(search, 1, true) then
 						local compatible = true
@@ -6420,6 +6796,7 @@ dispatch = function(cmd, params)
 					gemId = g.id,
 					name = stripColorCodes(g.name),
 					isSupport = true,
+					needs = Upgrade.needs(g.grantedEffect, activeSkill),
 					dpsDiff = dpsDiff,
 					dpsPct = dpsPct,
 					ehpDiff = ehpDiff,
@@ -6435,6 +6812,7 @@ dispatch = function(cmd, params)
 			build.mainSocketGroup = prevMain
 			build.calcsTab.input.skill_number = prevCalcsGrp
 			table.sort(results, function(a, b)
+				if (#a.needs == 0) ~= (#b.needs == 0) then return #a.needs == 0 end
 				if math.abs(a.dpsPct - b.dpsPct) > 0.01 then return a.dpsPct > b.dpsPct end
 				if math.abs(a.dpsDiff - b.dpsDiff) > 0.5 then return a.dpsDiff > b.dpsDiff end
 				return a.name < b.name
@@ -6530,7 +6908,8 @@ dispatch = function(cmd, params)
 			for _, rawEntry in ipairs(list) do
 				if type(rawEntry) == "string" and rawEntry ~= "" then
 					local lowerRaw = rawEntry:lower()
-					if search == "" or lowerRaw:find(search, 1, true) then
+					-- Uniques that no longer drop are only shown to someone who looks for them by name
+					if (search == "" and not lowerRaw:find("source: no longer obtainable", 1, true)) or (search ~= "" and lowerRaw:find(search, 1, true)) then
 						-- B18: Preserve Variant: / Selected Variant: lines so PoB 2 parses variants natively!
 						local fullRaw = rawEntry:find("^Rarity:") and rawEntry or ("Rarity: UNIQUE\n" .. rawEntry)
 						local okItem, parsed = pcall(function() return new("Item"):Item(fullRaw) end)
@@ -6653,7 +7032,7 @@ dispatch = function(cmd, params)
 		table.sort(baseKeys)
 		for _, bk in ipairs(baseKeys) do
 			local bv = data.itemBases[bk]
-			if type(bv) == "table" and bv.name and not bv.hidden and matchesSlotType(bv.type or "", slotName) then
+			if type(bv) == "table" and bv.name and not bv.hidden and not (bv.tags and bv.tags.not_for_sale) and matchesSlotType(bv.type or "", slotName) then
 				local bTags = type(bv.tags) == "table" and bv.tags or {}
 				if not bTags.demigods and not bTags.not_for_sale then
 					local cleanName = stripColorCodes(bv.name)
@@ -8161,9 +8540,9 @@ dispatch = function(cmd, params)
 			local candidates = {}
 			for _, g in pairs(data.gems or {}) do
 				local ge = g.grantedEffect
-				if ge and ge.support == true and g.name and not existingNames[g.name:lower()] then
+				if ge and ge.support == true and g.name and Upgrade.gemExists(g) and not existingNames[g.name:lower()] then
 					local okSup, resSup = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, activeSkill)
-					if okSup and resSup == true then
+					if okSup and resSup == true and #Upgrade.needs(ge, activeSkill) == 0 then
 						candidates[#candidates + 1] = g
 					end
 				end

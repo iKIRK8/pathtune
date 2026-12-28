@@ -1572,7 +1572,7 @@ Requires: Level 99, 280 (unmet) Str
         let snap = with_skill("Witch", "Skeletal Sniper", 70);
         assert!(snap["vitals"]["MinionDPS"].as_f64().unwrap() > 0.0, "one minion's damage is shown");
         let gems = sup.list_gems_ranked(json!({ "groupIndex": 1, "mode": "support" })).unwrap();
-        let pct: Vec<f64> = gems["gems"].as_array().unwrap().iter().filter_map(|g| g["dpsPct"].as_f64()).collect();
+        let pct: Vec<f64> = gems["gems"].as_array().unwrap().iter().filter(|g| g["needs"].as_array().unwrap().is_empty()).filter_map(|g| g["dpsPct"].as_f64()).collect();
         assert!(pct[0] > 0.0 && pct.windows(2).all(|w| w[0] >= w[1] - 0.05), "supports ranked by minion damage: {:?}", &pct[..5]);
     }
 
@@ -1804,6 +1804,95 @@ Requires: Level 99, 280 (unmet) Str
     #[test]
     fn test_f07_support_swaps_warrior() {
         check_support_swaps("titan_warrior");
+    }
+
+    /// Cyclone (main), Engage and Sandblast on a level 90 Duelist with a two hand sword.
+    fn duelist(sup: &EngineSupervisor) -> Value {
+        sup.new_blank_build(0, "x").unwrap();
+        let classes = sup.get_tree_static().unwrap()["classes"].as_array().unwrap().clone();
+        let id = classes.iter().find(|c| c["name"] == "Duelist").unwrap()["id"].as_u64().unwrap() as u32;
+        sup.new_blank_build(id, "x").unwrap();
+        sup.set_character(json!({ "level": 90 })).unwrap();
+        for (gi, gems) in [vec!["Cyclone", "Rageforged I"], vec!["Engage", "Rage II"], vec!["Sandblast"]].iter().enumerate() {
+            sup.skill_action(json!({ "op": "create_group", "label": "" })).unwrap();
+            for gem in gems {
+                sup.skill_action(json!({ "op": "add_gem", "groupIndex": gi + 1, "gemName": gem })).unwrap();
+            }
+        }
+        let sword = "Rarity: RARE\nTest Sword\nGreatsword\nImplicits: 0\nAdds 50 to 90 Physical Damage\n+200 to Strength\n+200 to Dexterity\n+200 to Intelligence";
+        sup.equip_item(sword, Some("Weapon 1")).unwrap()
+    }
+
+    fn all_picks(r: &Value) -> Vec<Value> {
+        ["swaps", "aspects", "setups"].iter().flat_map(|k| r[k].as_array().unwrap().clone()).collect()
+    }
+
+    #[test]
+    fn test_f11_costs_are_not_hidden_behind_dps() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        let r = sup.support_swaps(json!({ "lineage": true, "groupIndex": 1 })).unwrap();
+        let has = |list: &str, gem: &str| r[list].as_array().unwrap().iter().any(|s| s["changes"].as_array().unwrap().iter().any(|c| c["to"] == gem));
+        for gem in ["Zerphi's Infamy", "Meginord's Pride", "Hit and Run", "Hourglass", "Combo Finisher II"] {
+            assert!(!has("swaps", gem) && !has("aspects", gem), "{gem} is not a simple swap");
+        }
+        let glory = r["setups"].as_array().unwrap().iter().find(|s| s["changes"][0]["to"] == "Zerphi's Infamy").expect("shown apart, with its cost").clone();
+        for a in r["aspects"].as_array().unwrap() {
+            assert!(!a["changes"][0]["to"].as_str().unwrap().starts_with("Efficiency") || a["id"] == "cost", "a gem gets no credit for what it does not do: {a}");
+        }
+        // With no Rage counted, Rageforged shows no damage. That is no reason to throw it out.
+        assert_eq!(r["left"][0]["name"], "Rageforged I", "{}", r["left"]);
+        assert!(all_picks(&r).iter().all(|p| p["changes"].as_array().unwrap().iter().all(|c| c["from"] != "Rageforged I")));
+        assert!(glory["needs"][0]["text"].as_str().unwrap().contains("50 Glory"));
+        assert!(glory["now"][0].as_str().unwrap().contains("1,000 Life"), "{}", glory["now"]);
+        assert!(glory["helps"].as_array().unwrap().iter().any(|h| h.as_str().unwrap().contains("Glory")));
+        for list in ["supportUpgrades"] {
+            for s in sup.coach_analyze().unwrap()[list].as_array().unwrap() {
+                assert!(!["Zerphi's Infamy", "Hit and Run", "Hourglass"].contains(&s["gemName"].as_str().unwrap()));
+            }
+        }
+    }
+
+    #[test]
+    fn test_f11_any_skill_and_what_feeds_the_others() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        let hash0 = hash(&sup);
+        let engage = sup.support_swaps(json!({ "groupIndex": 2 })).unwrap();
+        assert_eq!(engage["skillName"], "Engage");
+        assert_eq!(engage["kept"][0]["name"], "Rage II");
+        assert!(engage["kept"][0]["text"].as_str().unwrap().contains("Rageforged I on Cyclone"), "{}", engage["kept"]);
+        assert!(all_picks(&engage).iter().all(|p| p["changes"].as_array().unwrap().iter().all(|c| c["from"] != "Rage II")));
+
+        let sand = sup.support_swaps(json!({ "groupIndex": 3 })).unwrap();
+        assert_eq!(sand["part"], "Sand Disk", "the part that deals damage is measured");
+        assert!(!sand["swaps"].as_array().unwrap().is_empty());
+        assert_eq!(hash(&sup), hash0, "searching changes nothing");
+
+        // The promised damage is the damage once Sandblast is the main skill, showing its Sand Disk
+        let mut p = sand["swaps"][0]["apply"].clone();
+        p["op"] = json!("apply_supports");
+        sup.skill_action(p).unwrap();
+        sup.skill_action(json!({ "op": "set_main_skill_context", "groupIndex": 3, "gemIndex": 1, "statSetIndex": 2 })).unwrap();
+        let after = sup.skill_action(json!({ "op": "select_main", "groupIndex": 3 })).unwrap();
+        let dps = sand["swaps"][0]["after"]["dps"].as_f64().unwrap();
+        assert!((main_dps(&after) - dps).abs() <= dps * 1e-3, "got {} promised {dps}", main_dps(&after));
+    }
+
+    #[test]
+    fn test_f11_removed_gems_and_unique_only_bases_are_not_offered() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let snap = duelist(&sup);
+        assert!(!snap.to_string().contains("\"retired\":true"));
+        for gem in ["Bleed III", "Ruthless", "Poison I"] {
+            let r = sup.list_gems_ranked(json!({ "groupIndex": 1, "mode": "support", "search": gem.to_lowercase() })).unwrap();
+            assert!(r["gems"].as_array().unwrap().iter().all(|g| g["name"] != gem), "{gem} is no longer in the game");
+        }
+        let snap = sup.skill_action(json!({ "op": "add_gem", "groupIndex": 1, "gemName": "Bleed III" })).unwrap();
+        let gems = snap["skills"]["groups"][0]["gems"].as_array().unwrap();
+        assert!(gems.iter().any(|g| g["name"] == "Bleed III" && g["retired"] == true), "an old build says so");
+        let ring = sup.crafter_catalog(json!({ "slotName": "Ring 1" })).unwrap();
+        assert!(!ring["bases"].to_string().contains("Golden Hoop") && ring["bases"].to_string().contains("Iron Ring"));
     }
 
     #[test]

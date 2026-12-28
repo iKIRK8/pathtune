@@ -628,6 +628,48 @@ def main():
         assert vitals() == start, "F07 one Undo must bring everything back"
         print("OK: v1.7 F07 Support Swap Optimizer verified")
 
+        # Any skill can be chosen, and every card shows the gem's own words
+        page.click('[data-tab="skills"]')
+        choices = page.locator("#swap-skill option")
+        assert choices.count() > 1, "F11 every switched-on skill can be chosen"
+        other = page.eval_on_selector_all("#swap-skill option", "o => o.find((x) => !x.textContent.includes('(main)')).value")
+        page.select_option("#swap-skill", other)
+        assert page.locator("#support-swaps").count() == 0, "F11 another skill clears the old answer"
+        page.check("#swap-lineage")
+        page.click("#btn-find-swaps")
+        page.wait_for_selector("#support-swaps", timeout=60000)
+        assert page.input_value("#swap-skill") == other
+        page.select_option("#swap-skill", page.eval_on_selector_all("#swap-skill option", "o => o.find((x) => x.textContent.includes('(main)')).value"))
+        page.click("#btn-find-swaps")
+        page.wait_for_selector("[data-support-setup]", timeout=60000)
+        setup = page.locator("[data-support-setup]").first
+        assert "Try It Anyway" in setup.inner_text() and "if you could use it non-stop" in setup.inner_text()
+        assert vitals() == start, "F11 looking at other skills changes nothing"
+        print("OK: v2.0.1 supports for any skill verified")
+
+        # Out-of-date notice: shown for a newer game patch, closed for good per patch, back for the next one
+        def data_notice(game, state):
+            status = {"dataPatch": "1.0.1", "gamePatch": game, "pobVersion": "0.28.1", "latestPob": "0.28.1", "state": state}
+            page.unroute("**/api/app/update-check")
+            page.route("**/api/app/update-check", lambda r: r.fulfill(json={"updateAvailable": False, "currentVersion": "2.0.1", "latestVersion": "2.0.1", "releaseTag": "", "dataStatus": status}))
+            with page.expect_response("**/api/app/update-check"):
+                page.goto(BASE_URL, wait_until="networkidle")
+            page.wait_for_timeout(300)
+            return page.locator("#data-notice")
+
+        assert data_notice("1.0.1", "current").count() == 0
+        assert "Patch 1.0.2" in data_notice("1.0.2", "new-patch").inner_text()
+        page.click("#btn-data-notice-close")
+        assert page.locator("#data-notice").count() == 0
+        assert data_notice("1.0.2", "new-patch").count() == 0, "a closed notice stays closed"
+        assert "Patch 1.1.0" in data_notice("1.1.0", "new-patch").inner_text()
+        assert data_notice(None, "unknown").count() == 0, "offline says nothing"
+        page.unroute("**/api/app/update-check")
+        page.evaluate("() => localStorage.removeItem('pathtune.dataNoticeSeen')")
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.wait_for_selector("#btn-open-survival", timeout=15000)
+        print("OK: v2.0.1 out-of-date notice verified")
+
         page.click('[data-tab="tree"]')
         page.wait_for_selector("#tree-canvas", timeout=15000)
         top = page.evaluate("() => document.querySelector('.tree-wrap').getBoundingClientRect().top")
@@ -807,7 +849,7 @@ def main():
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v2.0.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v2.0.1 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

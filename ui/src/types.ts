@@ -142,15 +142,36 @@ export interface SupportSwaps {
   checkedPairs: number;
   skippedLineage: number;
   current: Array<{ gemIndex: number; name: string; level: number }>;
-  swaps: Array<{
-    before: UpgradeMeasure;
-    after: UpgradeMeasure;
-    dpsPct: number;
-    ehpPct: number;
-    hitPct: number;
-    changes: Array<{ from?: string; to: string; level: number; lineage: boolean }>;
-    apply: { groupIndex: number; gems: Array<{ gemIndex: number; gemId: string; level: number }> };
-  }>;
+  isMain?: boolean;
+  deals?: boolean;
+  /** The part of the skill that was measured, when its first part deals no damage. */
+  part?: string;
+  swaps: SupportSwap[];
+  /** Strong on paper, but they add a cost or condition PoB 2 does not charge for. */
+  setups: Array<SupportSwap & { needs: SupportNeed[]; now: string[]; helps: string[] }>;
+  aspects: Array<SupportChange & { id: string; label: string; before: number; after: number; unit: string; ownPct?: number }>;
+  ideas: Array<{ gemId: string; name: string; why: string; text: string[] }>;
+  kept: Array<{ name: string; text: string }>;
+  /** Supports that do not change the DPS number, so they were not swapped away. */
+  left: Array<{ name: string; text: string }>;
+}
+
+export interface SupportNeed {
+  id: string;
+  text: string;
+}
+
+export interface SupportChange {
+  changes: Array<{ from?: string; fromUnseen?: string[]; to: string; level: number; lineage: boolean; text: string[] }>;
+  apply: { groupIndex: number; gems: Array<{ gemIndex: number; gemId: string; level: number }> };
+}
+
+export interface SupportSwap extends SupportChange {
+  before: UpgradeMeasure;
+  after: UpgradeMeasure;
+  dpsPct: number;
+  ehpPct: number;
+  hitPct: number;
 }
 
 export interface PlanNode {
@@ -295,6 +316,8 @@ export interface SkillGem {
   count?: number;
   enabled: boolean;
   isSupport: boolean;
+  /** A support that is no longer in the game. */
+  retired?: boolean;
   spiritCost: number;
   skillMinion?: string;
   advisory?: GemAdvisory | null;
@@ -806,6 +829,7 @@ export interface RankedGemEntry {
   actionMode?: "add" | "swap";
   replaceGemIndex?: number | null;
   replaceGemName?: string | null;
+  needs?: SupportNeed[];
   rank: number;
 }
 
@@ -1133,6 +1157,16 @@ export interface UpdateCheckResult {
   releaseTag: string;
   downloadUrl?: string | null;
   releaseUrl?: string | null;
+  dataStatus?: DataStatus;
+}
+
+/** What the game data in this version is for, and whether something newer is out. */
+export interface DataStatus {
+  dataPatch: string;
+  gamePatch?: string | null;
+  pobVersion: string;
+  latestPob?: string | null;
+  state: "current" | "small-patch" | "new-patch" | "newer-data" | "unknown";
 }
 
 export interface TreeJewelCandidate {

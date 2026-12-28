@@ -116,6 +116,7 @@ function renderInlineGemPicker(ctx: SkillsViewCtx): string {
                         <td>
                           <strong>${esc(g.name)}</strong>
                           ${g.alreadyIn === "same_group" ? `<span class="badge badge-warn">In group</span>` : g.alreadyIn === "other_group" ? `<span class="badge badge-warn">Already in build</span>` : ""}
+                          ${g.needs?.length ? `<div class="plan-detail text-caution">${g.needs.map((n) => esc(n.text)).join(" ")}</div>` : ""}
                         </td>
                         <td class="num tabular ${deltaClass(g.dpsPct)}">${p.mode === "support" ? `${fmtSignedPct(g.dpsPct)}` : "—"}</td>
                         <td class="num tabular ${deltaClass(g.ehpDiff)}">${p.mode === "support" ? `${Math.round(g.ehpDiff)}` : "—"}</td>
@@ -386,7 +387,7 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
                           : ""
                       }
                     </td>
-                    <td><span class="badge ${gm.isSupport ? "badge-muted" : "badge-accent"}">${gm.isSupport ? "Support" : "Active"}</span></td>
+                    <td><span class="badge ${gm.isSupport ? "badge-muted" : "badge-accent"}">${gm.isSupport ? "Support" : "Active"}</span>${gm.retired ? ` <span class="badge badge-warn">No Longer in the Game</span>` : ""}</td>
                     <td class="num"><input type="number" min="1" max="30" value="${gm.level}" class="field-num sk-gem-lvl" data-group="${grp.index}" data-gem="${gm.index}" /></td>
                     <td class="num"><input type="number" min="0" max="23" value="${gm.quality}" class="field-num sk-gem-qual" data-group="${grp.index}" data-gem="${gm.index}" /></td>
                     <td class="num tabular">${gm.spiritCost > 0 ? gm.spiritCost : "—"}</td>

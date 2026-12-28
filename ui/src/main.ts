@@ -42,6 +42,7 @@ import type {
   TreePowerReport,
   TreePreviewPayload,
   TreeStaticPayload,
+  DataStatus,
   UpdateCheckResult,
 } from "./types";
 
@@ -975,7 +976,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.0.0-beta">v2.0.0</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.0.1-beta">v2.0.1</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -1236,6 +1237,7 @@ function render(): void {
               </div>`
             : ""
         }
+        ${renderDataNotice()}
         ${renderTabBody(s)}
       </main>
       ${renderTryBar(s)}
@@ -1509,6 +1511,34 @@ function getGuidesCtx(s: BuildSnapshot) {
       openDialog("dlg-guides");
     },
   };
+}
+
+const DATA_NOTICE_SEEN = "pathtune.dataNoticeSeen";
+
+/** Empty when the data is up to date or could not be checked. A closed notice comes back when something newer is out. */
+function dataNoticeKey(d: DataStatus): string {
+  return d.state === "current" || d.state === "unknown" ? "" : [d.state, d.gamePatch, d.latestPob, d.dataPatch].join("|");
+}
+
+function renderDataNotice(): string {
+  const d = state.updateInfo?.dataStatus;
+  const key = d ? dataNoticeKey(d) : "";
+  if (!d || !key || localStorage.getItem(DATA_NOTICE_SEEN) === key) return "";
+  const [title, text] =
+    d.state === "new-patch"
+      ? [
+          `Path of Exile 2 Is on Patch ${d.gamePatch}`,
+          `PathTune's gems, items and numbers are still from patch ${d.dataPatch}. Some may have changed or been removed, so check in the game before you spend anything.`,
+        ]
+      : d.state === "newer-data"
+        ? ["Newer Game Data Is Out", `Path of Building is on ${d.latestPob}, and this PathTune uses ${d.pobVersion}. Some gems or numbers here may be old.`]
+        : ["The Game Had a Small Update", `PathTune's data was made for patch ${d.dataPatch}, before that update. Some numbers may have changed.`];
+  return `
+    <div class="warn-strip" id="data-notice" role="status" style="margin-bottom:12px">
+      <strong>${esc(title)}</strong>
+      <span>${esc(text)} ${state.updateInfo?.updateAvailable ? "Update PathTune with the button at the top." : "There is no PathTune update for it yet."}</span>
+      <button type="button" id="btn-data-notice-close" class="btn btn-xs" style="align-self:flex-start">OK</button>
+    </div>`;
 }
 
 function renderTabBody(s: BuildSnapshot): string {
@@ -2990,6 +3020,11 @@ function bindEvents(s: BuildSnapshot): void {
   document.getElementById("btn-lib-browse-guides")?.addEventListener("click", () => {
     (document.getElementById("dlg-library") as HTMLDialogElement | null)?.close();
     void openGuidesModal();
+  });
+  document.getElementById("btn-data-notice-close")?.addEventListener("click", () => {
+    const d = state.updateInfo?.dataStatus;
+    if (d) localStorage.setItem(DATA_NOTICE_SEEN, dataNoticeKey(d));
+    render();
   });
   document.getElementById("btn-app-update")?.addEventListener("click", () => {
     const url = state.updateInfo?.downloadUrl;
@@ -4789,7 +4824,8 @@ async function bootstrap(): Promise<void> {
     void api
       .checkAppUpdate()
       .then((info) => {
-        if (info?.updateAvailable && info.downloadUrl) {
+        const notice = info?.dataStatus && dataNoticeKey(info.dataStatus);
+        if ((info?.updateAvailable && info.downloadUrl) || notice) {
           state.updateInfo = info;
           if (!document.querySelector("dialog[open]")) render();
         }

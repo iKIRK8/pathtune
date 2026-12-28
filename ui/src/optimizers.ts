@@ -1,5 +1,5 @@
 import { api } from "./api";
-import type { BudgetPlan, BuildSnapshot, SupportSwaps, TreePlan, TreePlans, UpgradeMeasure } from "./types";
+import type { BudgetPlan, BuildSnapshot, SupportChange, SupportSwaps, TreePlan, TreePlans, UpgradeMeasure } from "./types";
 
 /** Support Swap Optimizer (F07) and Spend My Points (F08). */
 export interface OptimizerCtx {
@@ -19,6 +19,9 @@ const view = {
   busy: "" as "" | "swaps" | "tree" | "apply",
   swaps: null as SupportSwaps | null,
   lineage: false,
+  replaceUnseen: false,
+  /** 0 = the main skill */
+  group: 0,
   tree: null as TreePlans | null,
   treeOpen: false,
   goal: "balanced" as BudgetPlan["goal"],
@@ -32,10 +35,13 @@ function syncSnapshot(s: BuildSnapshot): void {
   if (view.snapshot === s) return;
   view.snapshot = s;
   view.swaps = null;
+  if (!skillChoices(s).some((g) => g.index === view.group)) view.group = 0;
   view.tree = null;
   view.points = "";
   view.error = "";
 }
+
+const skillChoices = (s: BuildSnapshot) => s.skills.groups.filter((g) => g.enabled && g.gems.some((m) => !m.isSupport && m.enabled));
 
 type Measured = { before: UpgradeMeasure; after: UpgradeMeasure; dpsPct: number; ehpPct: number; hitPct: number };
 
@@ -51,56 +57,144 @@ function numbers(ctx: OptimizerCtx, m: Measured): string {
 
 const errorLine = (ctx: OptimizerCtx) => (view.error ? `<p class="warn-strip" role="alert">${ctx.esc(view.error)}</p>` : "");
 
+const changeTitle = (ctx: OptimizerCtx, x: SupportChange) =>
+  x.changes.map((c) => (c.from ? `Swap ${ctx.esc(c.from)} for ${ctx.esc(c.to)}` : `Add ${ctx.esc(c.to)}`)).join(", and ");
+
+/** The gem's own words, so nothing it asks for is hidden behind a number. */
+function changeNotes(ctx: OptimizerCtx, x: SupportChange): string {
+  const { esc } = ctx;
+  return `
+    ${x.changes.map((c) => `<div class="plan-detail"><strong>${esc(c.to)}:</strong> ${c.text.map(esc).join(". ")}.</div>`).join("")}
+    ${x.changes
+      .filter((c) => c.fromUnseen?.length)
+      .map((c) => `<div class="plan-detail text-caution">The DPS number does not show what ${esc(c.from)} does: ${(c.fromUnseen || []).map(esc).join(". ")}. Decide if you need it.</div>`)
+      .join("")}
+    ${x.changes.some((c) => c.lineage) ? `<div class="plan-detail">Includes a Lineage gem. These are rare, so check the price first.</div>` : ""}`;
+}
+
+const amount = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: Math.abs(n) < 100 ? 1 : 0 });
+
+function renderSwapResult(ctx: OptimizerCtx, r: SupportSwaps): string {
+  const { esc, fmtSignedPct, deltaClass } = ctx;
+  if (r.emptyReason) return `<p class="text-muted" id="support-swaps">${esc(r.emptyReason)}</p>`;
+  const off = view.busy ? "disabled" : "";
+  const now = r.current.map((g) => `<li>${esc(g.name)}</li>`).join("");
+  const button = (list: string, i: number, label: string) =>
+    `<button type="button" class="btn btn-xs btn-primary" data-swap-apply="${i}" data-swap-list="${list}" ${off}>${label}</button>`;
+  const swaps = r.swaps.map((sw, i) => {
+    const incoming = new Map(sw.apply.gems.map((g, n) => [g.gemIndex, sw.changes[n]]));
+    const next = r.current.map((g) => {
+      const c = incoming.get(g.gemIndex);
+      incoming.delete(g.gemIndex);
+      return c ? `<li><strong class="text-pos">${esc(c.to)}</strong></li>` : `<li>${esc(g.name)}</li>`;
+    });
+    for (const c of incoming.values()) next.push(`<li><strong class="text-pos">${esc(c.to)}</strong></li>`);
+    return `
+      <div class="gem-advisor-row plan-step" data-support-swap="${sw.changes.length}">
+        <div>
+          <strong>${changeTitle(ctx, sw)}</strong>
+          ${numbers(ctx, sw)}
+          ${changeNotes(ctx, sw)}
+          <div class="swap-sets">
+            <div><span class="rail-label">Now</span><ul>${now || "<li>No supports</li>"}</ul></div>
+            <div><span class="rail-label">After</span><ul>${next.join("")}</ul></div>
+          </div>
+        </div>
+        ${button("swaps", i, "Use This")}
+      </div>`;
+  });
+  const aspects = r.aspects.map(
+    (a, i) => `
+      <div class="gem-advisor-row plan-step" data-support-aspect="${esc(a.id)}">
+        <div>
+          <strong>${esc(a.label)}:</strong> ${changeTitle(ctx, a)}
+          <div class="plan-numbers tabular">
+            <span>${amount(a.before)} &rarr; <strong class="text-pos">${amount(a.after)}</strong>${esc(a.unit)}</span>
+            ${a.ownPct === undefined ? "" : `<span>This skill's DPS <strong class="${deltaClass(a.ownPct)}">${fmtSignedPct(a.ownPct)}</strong></span>`}
+          </div>
+          ${changeNotes(ctx, a)}
+        </div>
+        ${button("aspects", i, "Use This")}
+      </div>`
+  );
+  const setups = r.setups.map(
+    (s, i) => `
+      <div class="gem-advisor-row plan-step" data-support-setup="${esc(s.needs.map((n) => n.id).join(" "))}">
+        <div>
+          <strong>${changeTitle(ctx, s)}</strong>
+          <div class="plan-detail text-caution"><strong>${s.needs.map((n) => esc(n.text)).join(" ")}</strong></div>
+          ${s.now.length ? `<div class="plan-detail"><strong>Your build now:</strong> ${s.now.map(esc).join(" ")}</div>` : ""}
+          ${s.helps.length ? `<div class="plan-detail"><strong>What could help:</strong><ul style="margin:2px 0 0;padding-left:16px">${s.helps.map((h) => `<li>${esc(h)}</li>`).join("")}</ul></div>` : ""}
+          <div class="plan-detail">DPS if you could use it non-stop: ${amount(s.before.dps)} &rarr; ${amount(s.after.dps)} (${fmtSignedPct(s.dpsPct)})</div>
+          ${changeNotes(ctx, s)}
+        </div>
+        ${button("setups", i, "Try It Anyway")}
+      </div>`
+  );
+  const ideas = r.ideas.map(
+    (d) => `<li data-support-idea="${esc(d.gemId)}"><strong>${esc(d.name)}.</strong> ${esc(d.why)} <span class="text-muted">${d.text.map(esc).join(". ")}.</span></li>`
+  );
+  const part = (title: string, note: string, rows: string) => `
+    <div>
+      <h4 style="margin:10px 0 2px;font-size:13px">${title}</h4>
+      ${note ? `<p class="text-muted plan-detail">${note}</p>` : ""}
+      ${rows}
+    </div>`;
+  const stays = (id: string, title: string, gems: SupportSwaps["kept"]) =>
+    gems.length
+      ? `<div class="plan-detail" id="${id}"><strong>${title}:</strong><ul style="margin:2px 0 0;padding-left:16px">${gems.map((k) => `<li><strong>${esc(k.name)}.</strong> ${esc(k.text)}</li>`).join("")}</ul></div>`
+      : "";
+  const list = (rows: string[]) => `<div class="stack-gap" style="gap:6px">${rows.join("")}</div>`;
+  return `
+    <div id="support-swaps">
+      ${r.part ? `<p class="text-muted plan-detail">Damage is measured on the &ldquo;${esc(r.part)}&rdquo; part of ${esc(r.skillName)}.</p>` : ""}
+      ${stays("support-kept", "Kept, because your other skills need them", r.kept)}
+      ${stays("support-left", "Left in place, because the DPS number does not show what they do", r.left)}
+      ${
+        !r.deals
+          ? `<p class="text-muted plan-detail">${esc(r.skillName)} has no damage of its own in Path of Building, so supports are compared on what else they do.</p>`
+          : swaps.length
+            ? part("Most Damage", "", list(swaps))
+            : `<p class="text-muted">No support adds damage without breaking your attributes, Spirit or mana${r.left.length || r.kept.length ? ", as long as the supports above stay in place" : ""}.</p>`
+      }
+      ${aspects.length ? part("Good for Something Else", "The best single support for each goal.", list(aspects)) : ""}
+      ${setups.length ? part("Strong, but Need a Different Setup", "These add a cost or a rule that the DPS number does not show. They can weaken your build if it is not made for them.", list(setups)) : ""}
+      ${ideas.length ? part("The Numbers Cannot Judge These", "They fit how your skills work together. Try them in the game.", `<ul class="plan-detail" style="padding-left:16px;margin:0">${ideas.join("")}</ul>`) : ""}
+      ${!swaps.length && !aspects.length && !setups.length && !ideas.length ? `<p class="text-muted">Nothing better found.</p>` : ""}
+      <p class="text-muted plan-detail">Checked ${r.checkedGems} supports that fit${r.checkedPairs ? `, and ${r.checkedPairs} pairs made from the 12 strongest` : ""}. A new support needs a free socket on your skill gem.</p>
+    </div>`;
+}
+
 export function renderSupportSwaps(ctx: OptimizerCtx): string {
   const { esc, snapshot: s } = ctx;
   syncSnapshot(s);
-  const r = view.swaps;
   const off = view.busy ? "disabled" : "";
-  let body = "";
-  if (view.busy === "swaps") {
-    body = `<p class="text-muted" role="status">Testing every support that fits. This takes about 10 seconds.</p>`;
-  } else if (r) {
-    const now = r.current.map((g) => `<li>${esc(g.name)}</li>`).join("");
-    body = r.swaps.length
-      ? `<div class="stack-gap" style="gap:6px" id="support-swaps">
-          ${r.swaps
-            .map((sw, i) => {
-              const incoming = new Map(sw.apply.gems.map((g, n) => [g.gemIndex, sw.changes[n]]));
-              const next = r.current.map((g) => {
-                const c = incoming.get(g.gemIndex);
-                incoming.delete(g.gemIndex);
-                return c ? `<li><strong class="text-pos">${esc(c.to)}</strong></li>` : `<li>${esc(g.name)}</li>`;
-              });
-              for (const c of incoming.values()) next.push(`<li><strong class="text-pos">${esc(c.to)}</strong></li>`);
-              return `
-                <div class="gem-advisor-row plan-step" data-support-swap="${sw.changes.length}">
-                  <div>
-                    <strong>${sw.changes.map((c) => (c.from ? `Swap ${esc(c.from)} for ${esc(c.to)}` : `Add ${esc(c.to)}`)).join(", and ")}</strong>
-                    ${numbers(ctx, sw)}
-                    <div class="swap-sets">
-                      <div><span class="rail-label">Now</span><ul>${now || "<li>No supports</li>"}</ul></div>
-                      <div><span class="rail-label">After</span><ul>${next.join("")}</ul></div>
-                    </div>
-                    ${sw.changes.some((c) => c.lineage) ? `<div class="plan-detail">Includes a Lineage gem. These are rare, so check the price first.</div>` : ""}
-                  </div>
-                  <button type="button" class="btn btn-xs btn-primary" data-swap-apply="${i}" ${off}>Use This</button>
-                </div>`;
-            })
-            .join("")}
-        </div>
-        <p class="text-muted plan-detail">Checked all ${r.checkedGems} supports that fit, and ${r.checkedPairs} pairs made from the 12 strongest. A new support needs a free socket on your skill gem.</p>`
-      : `<p class="text-muted" id="support-swaps">${esc(r.emptyReason || `Checked all ${r.checkedGems} supports that fit. None beats what you have without breaking your attributes, Spirit or mana.`)}</p>`;
-  }
+  const main = s.skills.mainSocketGroup;
+  const chosen = view.group || main;
+  const body =
+    view.busy === "swaps"
+      ? `<p class="text-muted" role="status">Testing every support that fits. This takes about 10 seconds.</p>`
+      : view.swaps
+        ? renderSwapResult(ctx, view.swaps)
+        : `<p class="text-muted plan-detail" style="margin:0">Pick any skill. It looks at damage, other uses, and what your other skills need. New gems are counted at a level you can use and 0% quality.</p>`;
   return `
     <section class="card" id="support-optimizer" style="margin-bottom:12px">
       <div class="panel-header-row" style="margin-bottom:4px">
-        <strong>Better Supports for My Main Skill</strong>
+        <strong>Better Supports</strong>
         <div class="btn-row">
+          <label class="checkbox-inline"><span class="small-label">Skill</span>
+            <select id="swap-skill" class="field-input field-xs" ${off}>
+              ${skillChoices(s)
+                .map((g) => `<option value="${g.index}" ${g.index === chosen ? "selected" : ""}>${esc(g.gems.find((m) => !m.isSupport && m.enabled)?.name)}${g.index === main ? " (main)" : ""}</option>`)
+                .join("")}
+            </select>
+          </label>
           <label class="checkbox-inline"><input type="checkbox" id="swap-lineage" ${view.lineage ? "checked" : ""} ${off} /> <span class="small-label">Include rare Lineage gems</span></label>
+          <label class="checkbox-inline"><input type="checkbox" id="swap-unseen" ${view.replaceUnseen ? "checked" : ""} ${off} /> <span class="small-label">Also replace supports DPS does not show</span></label>
           <button type="button" id="btn-find-swaps" class="btn btn-sm btn-primary" ${off}>Find Better Supports</button>
         </div>
       </div>
-      ${body || `<p class="text-muted plan-detail" style="margin:0">Finds the best one-gem and two-gem changes. New gems are counted at a level you can use and 0% quality.</p>`}
+      ${body}
       ${errorLine(ctx)}
     </section>`;
 }
@@ -194,16 +288,30 @@ export function bindOptimizers(ctx: OptimizerCtx): void {
     view.swaps = null;
     ctx.rerender();
   });
+  on("swap-skill", "change", (el) => {
+    view.group = Number(el.value);
+    view.swaps = null;
+    ctx.rerender();
+  });
+  on("swap-unseen", "change", (el) => {
+    view.replaceUnseen = el.checked;
+    view.swaps = null;
+    ctx.rerender();
+  });
   on("btn-find-swaps", "click", () => {
     const asked = view.snapshot;
     void run("swaps", async () => {
-      const res = await api.supportSwaps(view.lineage);
+      const res = await api.supportSwaps({
+        lineage: view.lineage,
+        groupIndex: view.group || ctx.snapshot.skills.mainSocketGroup,
+        replaceUnseen: view.replaceUnseen,
+      });
       if (view.snapshot === asked) view.swaps = res;
     });
   });
   document.querySelectorAll<HTMLButtonElement>("[data-swap-apply]").forEach((btn) =>
     btn.addEventListener("click", () => {
-      const sw = view.swaps?.swaps[Number(btn.dataset.swapApply)];
+      const sw: SupportChange | undefined = view.swaps?.[btn.dataset.swapList as "swaps" | "aspects" | "setups"][Number(btn.dataset.swapApply)];
       if (sw) {
         void run("apply", async () =>
           ctx.onApplied(await api.skillAction({ op: "apply_supports", ...sw.apply }), sw.changes.map((c) => c.to).join(" and "))

@@ -120,12 +120,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.0.0-beta)
+      - name: Publish GitHub Release (v2.0.1-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.0.0-beta"
+          $tag = "v2.0.1-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -135,19 +135,20 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Start a New Build From Nothing)**"
+              "**PathTune $tag - Windows Installer (Smarter Support Advice)**"
               ""
-              "What's new in ``v2.0.0-beta``:"
-              "- **Start a New Build** - Eight short steps take you from nothing to a finished plan: play style, class, main skill, supports, passive tree, gear targets, leveling stages and export. You can go back or skip at any step."
-              "- **Nothing you cannot use** - Every new build and every leveling stage is checked against its level, attributes and passive points."
-              "- **Make Leveling Stages** - Turns any build into earlier versions for levels such as 15, 30 and 45. Find it under Stages."
-              "- **One file for the in-game planner** - The Build Planner export now holds all your stages, the order to take passives in, and what to look for on each gear slot."
-              "- **Fixes** - PathTune no longer suggests gem levels above the normal maximum."
+              "What's new in ``v2.0.1-beta``:"
+              "- **Better Supports works for every skill** - Pick any skill in your build, not only your main one. Skills such as Sandblast, whose first part deals no damage, now work too."
+              "- **Hidden costs are shown** - Supports that ask for something extra (Glory, Combo, moving first, paying with Life) are listed apart, with what they need, what your build has now, and what could help."
+              "- **It looks at how your skills work together** - Supports that feed another skill are kept. Supports whose worth the DPS number does not show are left in place and explained."
+              "- **More than DPS** - Also shows supports for cost, area, speed, duration and more, and ideas the numbers cannot judge."
+              "- **No more removed gems** - Supports that are no longer in the game are never offered. If your build still has one, it is marked."
+              "- **Out-of-date notice** - PathTune tells you when the game has a newer patch than its data."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.0.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.0.1_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.0.0`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.0.1`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }
