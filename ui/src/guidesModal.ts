@@ -63,7 +63,7 @@ export function renderGuidesDialog(ctx: GuidesModalCtx): string {
         <div>
           <h1 id="dlg-guides-title">Browse Meta &amp; Community Guides</h1>
           <div class="text-muted" style="font-size:11.5px;margin-top:2px">
-            Live cloud catalog (${esc(guidesState?.source || "loading")}) · Patch-gated against Tree ${esc(latest.replace("_", "."))}
+            ${allCurated.length > 0 ? `Catalog (${esc(guidesState?.source || "local")}) · ` : ""}Checked against Tree ${esc(latest.replace("_", "."))}
           </div>
         </div>
         <div class="btn-row">
@@ -85,7 +85,7 @@ export function renderGuidesDialog(ctx: GuidesModalCtx): string {
       </div>
 
       ${
-        gmState.filterMode === "all"
+        gmState.filterMode === "all" && uniqueClasses.length > 0
           ? `<div class="btn-row" style="flex-wrap:wrap">
               <button type="button" class="chip ${gmState.classFilter === "All" ? "chip-active" : ""}" data-gm-cls="All">All</button>
               ${uniqueClasses.map((c) => `<button type="button" class="chip ${gmState.classFilter === c ? "chip-active" : ""}" data-gm-cls="${esc(c)}">${esc(c)}</button>`).join("")}
@@ -94,7 +94,7 @@ export function renderGuidesDialog(ctx: GuidesModalCtx): string {
       }
 
       ${
-        gmState.filterMode === "pinned"
+        gmState.filterMode === "pinned" || allCurated.length === 0
           ? `<div class="guides-pin-box">
               <input id="guides-pin-url" type="url" class="field-input field-xs" style="flex:1 1 240px" placeholder="Paste maxroll.gg/poe2/pob/…, pobb.in/…, or poe.ninja/poe2/pob/…" value="${esc(gmState.pinUrl)}" />
               <input id="guides-pin-title" type="text" class="field-input field-xs" style="width:180px" placeholder="Label (optional)" value="${esc(gmState.pinTitle)}" />
@@ -109,10 +109,19 @@ export function renderGuidesDialog(ctx: GuidesModalCtx): string {
         ${
           list.length === 0
             ? `<div class="section-card" style="grid-column:1/-1;text-align:center;padding:24px">
-                <p class="text-muted" style="margin:0;font-size:13px">${
+                <strong style="display:block;margin-bottom:6px;font-size:13.5px">${
                   gmState.filterMode === "pinned"
-                    ? "No creator links pinned yet. Paste a maxroll.gg, pobb.in, or poe.ninja link above to keep it fresh with 1-click updates."
-                    : "No guides match this filter. Try switching to All Classes or unchecking Current Patch Only."
+                    ? "No creator links pinned yet"
+                    : allCurated.length === 0
+                      ? "No curated full endgame guides loaded yet"
+                      : "No guides match this filter"
+                }</strong>
+                <p class="text-muted" style="margin:0;font-size:12.5px">${
+                  gmState.filterMode === "pinned"
+                    ? "Paste a creator's pobb.in, maxroll.gg, or poe.ninja link above to compare it against your build and refresh it anytime."
+                    : allCurated.length === 0
+                      ? "Incomplete sample builds were removed so new players aren't misled. Curated guides only appear after passing full tree, ascendancy, gear, and skill checks. Paste any creator's pobb.in or maxroll.gg link above to pin and compare it live."
+                      : "Try switching to All Classes or unchecking Current Patch Only."
                 }</p>
               </div>`
             : list
@@ -125,11 +134,11 @@ export function renderGuidesDialog(ctx: GuidesModalCtx): string {
                       <div class="small-label muted">${esc(g.ascendClassName || g.className)} (${esc(g.className)}) · ${esc(g.mainSkill)}</div>
                     </div>
                     <span class="badge ${g.isCurrentPatch ? "badge-ok" : "badge-caution"}">
-                      ${g.isCurrentPatch ? `✓ Patch Verified (Tree ${esc(g.treeVersion.replace("_", "."))})` : `Outdated (Tree ${esc(g.treeVersion.replace("_", "."))})`}
+                      ${g.isCurrentPatch ? `Tree version matches (${esc(g.treeVersion.replace("_", "."))})` : `Older tree (${esc(g.treeVersion.replace("_", "."))})`}
                     </span>
                   </div>
                   <div class="small-label muted">
-                    ${esc(g.playstyle || g.author)}${g.verifiedAt ? ` · Verified ${esc(g.verifiedAt)}` : ""}
+                    ${esc(g.playstyle || g.author)}${g.verifiedAt ? ` · Checked ${esc(g.verifiedAt)}` : ""}
                   </div>
                   <div class="btn-row" style="margin-top:6px;flex-wrap:wrap">
                     <button type="button" class="btn btn-xs btn-primary btn-guide-compare" data-guide-id="${esc(g.id)}">Compare With My Build</button>

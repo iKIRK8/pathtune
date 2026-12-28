@@ -285,7 +285,16 @@ export const api = {
   },
 
   async treePowerReport(
-    stat: "CombinedDPS" | "TotalEHP" | "Life" = "CombinedDPS",
+    stat:
+      | "CombinedDPS"
+      | "TotalEHP"
+      | "Life"
+      | "PhysicalMaximumHitTaken"
+      | "FireMaximumHitTaken"
+      | "ColdMaximumHitTaken"
+      | "LightningMaximumHitTaken"
+      | "ChaosMaximumHitTaken"
+      | "LowestMaxHit" = "CombinedDPS",
     maxDepth = 4,
     limit = 15
   ): Promise<CachedResponse<import("./types").TreePowerReport>> {
@@ -536,24 +545,29 @@ export const api = {
   async compareLoad(
     source: string,
     value: string,
-    name?: string
+    name?: string,
+    mode?: "normalized" | "as_saved"
   ): Promise<import("./types").CompareReport> {
     const t = tauriInvoke<import("./types").CompareReport>("compare_load", {
       source,
       value,
       name: name ?? null,
+      mode: mode ?? "normalized",
     });
     if (t) return t;
     return httpJson<import("./types").CompareReport>("/api/compare/load", {
       method: "POST",
-      body: JSON.stringify({ source, value, name }),
+      body: JSON.stringify({ source, value, name, mode: mode ?? "normalized" }),
     });
   },
 
-  async compareCurrent(): Promise<import("./types").CompareReport> {
-    const t = tauriInvoke<import("./types").CompareReport>("compare_current");
+  async compareCurrent(mode?: "normalized" | "as_saved"): Promise<import("./types").CompareReport> {
+    const t = tauriInvoke<import("./types").CompareReport>("compare_current", {
+      mode: mode ?? null,
+    });
     if (t) return t;
-    return httpJson<import("./types").CompareReport>("/api/compare/current");
+    const qs = mode ? `?mode=${encodeURIComponent(mode)}` : "";
+    return httpJson<import("./types").CompareReport>(`/api/compare/current${qs}`);
   },
 
   async compareClear(): Promise<void> {
@@ -563,6 +577,15 @@ export const api = {
       return;
     }
     await httpJson("/api/compare/clear", { method: "POST" });
+  },
+
+  async tradeSuggestSlot(params: Record<string, unknown>): Promise<import("./types").TradeSlotSuggestion> {
+    const t = tauriInvoke<import("./types").TradeSlotSuggestion>("trade_suggest_slot", { params });
+    if (t) return t;
+    return httpJson<import("./types").TradeSlotSuggestion>("/api/trade/suggest", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
   },
 
   async tradeGenerateQuery(params: Record<string, unknown>): Promise<import("./types").TradeQueryResult> {

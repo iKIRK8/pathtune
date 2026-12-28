@@ -472,11 +472,12 @@ async fn compare_load(
     source: String,
     value: String,
     name: Option<String>,
+    mode: Option<String>,
 ) -> Result<Value, String> {
     let eng = st.engine.clone();
     let cmp = st.compare.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        cmp.load_reference(&eng, &source, &value, name.as_deref())
+        cmp.load_reference_with_mode(&eng, &source, &value, name.as_deref(), mode.as_deref())
             .map_err(err_str)
     })
     .await
@@ -484,18 +485,26 @@ async fn compare_load(
 }
 
 #[tauri::command]
-async fn compare_current(st: State<'_, AppState>) -> Result<Value, String> {
+async fn compare_current(st: State<'_, AppState>, mode: Option<String>) -> Result<Value, String> {
     let eng = st.engine.clone();
     let cmp = st.compare.clone();
-    tauri::async_runtime::spawn_blocking(move || cmp.compare_current(&eng).map_err(err_str))
-        .await
-        .map_err(|e| format!("task join error: {}", e))?
+    tauri::async_runtime::spawn_blocking(move || {
+        cmp.compare_current_with_mode(&eng, mode.as_deref())
+            .map_err(err_str)
+    })
+    .await
+    .map_err(|e| format!("task join error: {}", e))?
 }
 
 #[tauri::command]
 async fn compare_clear(st: State<'_, AppState>) -> Result<Value, String> {
     st.compare.clear();
     Ok(serde_json::json!({ "ok": true }))
+}
+
+#[tauri::command]
+async fn trade_suggest_slot(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.trade_suggest_slot(params).map_err(err_str)).await
 }
 
 #[tauri::command]
@@ -793,6 +802,7 @@ pub fn run() {
             compare_load,
             compare_current,
             compare_clear,
+            trade_suggest_slot,
             trade_generate_query,
             trade_buy_similar,
             party_action,

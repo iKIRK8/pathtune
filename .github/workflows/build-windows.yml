@@ -116,12 +116,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v1.4.0-beta)
+      - name: Publish GitHub Release (v1.5.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.4.0-beta"
+          $tag = "v1.5.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -131,18 +131,19 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Inline Side-by-Side Compare & Replace Slot Workspace)**"
+              "**PathTune $tag - Windows Installer (Trusted Rankings, Base-Filtered Crafter & Guided Trade)**"
               ""
-              "What's new in ``v1.4.0-beta``:"
-              "- **Inline Side-by-Side Compare & Replace Slot Workspace** — Clicking any equipped gear slot (e.g. ``Helmet``) now keeps **Currently Wearing** pinned on the left (with local Armour/Evasion/ES/Weapon DPS, socket count, requirements, and categorized modifiers) alongside a **Compare Replacement** panel on the right."
-              "- **Paste Bare Trade2 Marketplace Stat Lines or In-Game Items** — Paste ``Ctrl+C`` / ``Alt+Ctrl+C`` in-game items, Trade2 ``Copy Item``, **or** bare stat lines copied straight off ``pathofexile.com/trade2`` (auto-wrapped onto your slot's base), plus **Clone & Tweak Stats** and **+ Test Rune** 1-click simulation."
-              "- **Inline Slot Crafter, Slot-Filtered Bench & Unique Try-Out** — Switch between **Paste / Marketplace**, **Craft Replacement**, **Saved Bench**, and **Try Unique** without ever hiding your equipped item."
-              "- **Buy / Sell / Equip Verdict (Attack · Defence · Resistances & Requirement Safety)** — Instant side-by-side ``Before -> After`` comparison across Attack, Defence, and Resistances/Spirit/Attributes, flagging newly uncapped resistances (while honoring locked unique resistances like *The Leviathan*) and unmet level/attribute or collateral gear requirement drops before you buy or equip."
+              "What's new in ``v1.5.0-beta``:"
+              "- **Audit Truth & Safety Fixes (P0)** — Fixed passive tree refund previews (``removeNodes``), hardened XML/share-code imports with health check & rollback, removed placeholder sample guides behind a real quality gate, defaulted Build Compare to **Same test conditions** with normalized gear diffs, switched Saved/Unsaved state to content hashing with atomic ``.tmp``/``.bak`` saves & ``.trash`` soft-delete, and protected skill group deletion, gem toggles, and class changes."
+              "- **PoE 2 Character Jewel Import & Tree Rendering** — Preserved socketed Passive Tree jewels across tree initialization with colored faceted-gem fallback artwork and hover tooltips."
+              "- **Trusted Full-Scan Rankings & Biggest Hit Survived** — Scored all compatible supports (swap-aware, 6-gem cap), all matching uniques (current patch variant by default), and all recipe-verified Distilled Emotion anoints deterministically, with ``Checked N of N`` counts, ``Biggest Phys Hit`` / ``Weakest Max Hit`` ranking, smart travel attributes, and leech/Spirit-aware weakest-slot checks."
+              "- **Base-Filtered Type-to-Search Crafter & Guided Trade Filter Builder** — Filtered prefixes/suffixes/runes/corruptions strictly to your chosen base & item level with instant search, tier pickers, meta badges, and a Fantasy toggle; added build/meta Guided Trade filters with ``+5%`` weapon DPS floor, max req level, resist/Spirit guards, and weighted vs. manual modes."
+              "- **Negative Spirit Guard, Assumptions Strip & Scroll UX** — Red warning guard blocks calling Spirit/requirement-breaking items an upgrade; added clickable ``Assumes:`` strip, plain-English wording, tab scroll reset, sticky **Equipped Slots**, ``600px`` side-by-side layout, and scroll-triggered **Floating Vitals HUD**."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_1.4.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_1.5.0_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v1.4`` badge in top-left)."
+              "3. Launch **PathTune** (``v1.5`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

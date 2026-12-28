@@ -1065,8 +1065,58 @@ export class TreeCanvasController {
           const drewSocketFrame = this.drawFrameSprite(frameName, sx, sy, ovPx, ovPx, n.alloc || isHovered ? 1 : 0.72);
           const jw = this.jewelSockets.get(n.id);
           if (jw && jw.itemId > 0) {
-            const jKey = jw.title || jw.baseName || "";
-            this.drawIconSprite(jKey, sx, sy, ovPx * 0.72, 1, false);
+            const stripped = (jw.baseName || "").replace(/^Time-Lost\s+/i, "");
+            const candidates = [jw.title, jw.baseName, stripped].filter(Boolean) as string[];
+            let drewGem = false;
+            for (const key of candidates) {
+              if (this.drawIconSprite(key, sx, sy, ovPx * 0.72, 1, false)) {
+                drewGem = true;
+                break;
+              }
+            }
+            if (!drewGem) {
+              // Crisp faceted-gem diamond fallback colored by jewel type / rarity
+              const bLower = (jw.baseName || "").toLowerCase();
+              const rLower = (jw.rarity || "").toLowerCase();
+              const gemColor =
+                rLower === "unique"
+                  ? "#e08b44"
+                  : bLower.includes("ruby")
+                    ? "#e04848"
+                    : bLower.includes("emerald")
+                      ? "#2ec47a"
+                      : bLower.includes("sapphire")
+                        ? "#3b9eff"
+                        : bLower.includes("time-lost")
+                          ? "#7c5cff"
+                          : "#a8d8ff";
+              const r = Math.max(3.5, ovPx * 0.3);
+              ctx.save();
+              ctx.beginPath();
+              ctx.moveTo(sx, sy - r);
+              ctx.lineTo(sx + r * 0.85, sy);
+              ctx.lineTo(sx, sy + r);
+              ctx.lineTo(sx - r * 0.85, sy);
+              ctx.closePath();
+              ctx.fillStyle = gemColor;
+              ctx.shadowColor = gemColor;
+              ctx.shadowBlur = Math.max(4, r * 0.8);
+              ctx.fill();
+              ctx.shadowBlur = 0;
+              ctx.strokeStyle = "rgba(255,255,255,0.75)";
+              ctx.lineWidth = Math.max(0.8, r * 0.16);
+              ctx.stroke();
+              // Inner specular facet
+              ctx.beginPath();
+              ctx.moveTo(sx, sy - r * 0.55);
+              ctx.lineTo(sx + r * 0.35, sy - r * 0.05);
+              ctx.lineTo(sx, sy + r * 0.2);
+              ctx.lineTo(sx - r * 0.35, sy - r * 0.05);
+              ctx.closePath();
+              ctx.fillStyle = "rgba(255,255,255,0.42)";
+              ctx.fill();
+              ctx.restore();
+            }
           }
           drewSprites = drewSocketFrame;
         } else if (n.isQuestReward) {

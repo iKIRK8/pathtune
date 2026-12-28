@@ -237,7 +237,7 @@ pub fn answer_question(query: &str, snapshot: &Value) -> AskResponse {
                 format!("Your {} slot is currently empty — equipping any solid item here yields the highest immediate upgrade.", slot)
             } else {
                 format!(
-                    "PoB 2 removed-slot simulation ranks {} ({}) as your lowest-impact equipped slot, contributing {:.1}% DPS and {:.1}% eHP. Test a replacement with Check Item (Ctrl+V).",
+                    "Slot impact analysis ranks {} ({}) as your lowest-impact equipped slot, contributing {:.1}% DPS and {:.1}% eHP. Test a replacement with Check Item (Ctrl+V).",
                     slot, item, dps_pct, ehp_pct
                 )
             };

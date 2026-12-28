@@ -21,6 +21,7 @@ export interface CompareViewCtx {
 
 const cmpState = {
   source: "library" as "library" | "loadout" | "code" | "url",
+  mode: "normalized" as "normalized" | "as_saved",
   loading: false,
   error: "",
   textInput: "",
@@ -39,15 +40,16 @@ export function renderCompareView(ctx: CompareViewCtx): string {
   const { report, library, snapshot, esc, fmtSignedPct, deltaClass } = ctx;
   const libBuilds = library?.builds || [];
   const loadouts = snapshot.sets.loadouts || [];
+  const activeMode = cmpState.mode || report?.mode || "normalized";
 
   return `
     <section class="panel-header-row">
       <div>
         <h2>Side-by-Side Build Compare</h2>
-        <p class="muted">Compare your current build against a saved profile, another stage/loadout, a meta guide, or a PoB 2 share code.</p>
+        <p class="muted">Compare your current build against a saved profile, another stage/loadout, a guide link, or a PoB 2 share code.</p>
       </div>
       <div class="btn-row">
-        <button type="button" id="btn-cmp-guides" class="btn btn-sm btn-primary">Browse Meta Guides</button>
+        <button type="button" id="btn-cmp-guides" class="btn btn-sm btn-primary">Browse Guides</button>
         ${report ? `<button type="button" id="btn-cmp-clear" class="btn btn-sm">Clear Comparison</button>` : ""}
       </div>
     </section>
@@ -73,23 +75,52 @@ export function renderCompareView(ctx: CompareViewCtx): string {
               : `<input id="cmp-text" type="text" class="field-input field-xs" value="${esc(cmpState.textInput)}" placeholder="${cmpState.source === "url" ? "https://pobb.in/..." : "Paste PoB 2 share code..."}" style="flex:1;min-width:220px;" />`
         }
 
-        <button type="button" id="btn-cmp-load" class="btn btn-sm btn-primary" ${cmpState.loading ? "disabled" : ""}>${cmpState.loading ? "Loading…" : "Compare"}</button>
+        <div class="btn-row" role="group" aria-label="Comparison conditions mode">
+          <button type="button" class="btn btn-xs ${activeMode === "normalized" ? "btn-primary" : ""}" data-cmp-mode="normalized" title="Sync boss, weapon set, config options, and matching main skill onto a temporary copy of the reference">Same test conditions</button>
+          <button type="button" class="btn btn-xs ${activeMode === "as_saved" ? "btn-primary" : ""}" data-cmp-mode="as_saved" title="Compare each build using its own saved skill and config toggles">As saved</button>
+        </div>
+
+        <button type="button" id="btn-cmp-load" class="btn btn-sm btn-primary" ${cmpState.loading ? "disabled" : ""}>${cmpState.loading ? "Comparing…" : "Compare"}</button>
       </div>
       ${cmpState.error ? `<p class="warn-strip" style="margin-top:8px;">${esc(cmpState.error)}</p>` : ""}
     </article>
 
+    <div class="cmp-results-wrap ${cmpState.loading ? "is-loading" : ""}" style="position:relative;">
+    ${
+      cmpState.loading
+        ? `<div class="cmp-loading-overlay" aria-live="polite"><span>Comparing builds…</span></div>`
+        : ""
+    }
     ${
       !report
         ? `<article class="card"><p class="muted">Pick a saved build, stage, or guide link above and click <strong>Compare</strong> to see plain-English differences, vitals deltas, gear swaps, and a green/red passive tree overlay.</p></article>`
         : `
         <article class="card" style="margin-bottom:14px;">
           <div class="panel-header-row" style="margin-bottom:8px;">
-            <h3>Plain-English Summary</h3>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h3>Plain-English Summary</h3>
+              <span class="badge badge-neutral">${report.mode === "as_saved" ? "As saved" : "Same test conditions"}</span>
+            </div>
             <button type="button" id="btn-cmp-tree-diff" class="btn btn-sm btn-primary">View Green/Red Diff on Passive Tree</button>
           </div>
+          ${
+            report.skillsComparable === false && report.skillMismatchNote
+              ? `<div class="warn-strip" style="margin-bottom:8px;"><span>${esc(report.skillMismatchNote)}</span></div>`
+              : ""
+          }
           <ul class="summary-bullets" id="cmp-summary-list">
             ${report.summary.map((b) => `<li>${esc(b)}</li>`).join("")}
           </ul>
+          <div class="cmp-assumptions-row" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:11.5px;">
+            <div>
+              <span class="muted"><strong>Yours assumes:</strong></span>
+              ${(report.mineAssumptions || []).map((a) => `<span class="badge badge-neutral" style="margin-left:4px;">${esc(a)}</span>`).join("") || `<span class="muted">Default</span>`}
+            </div>
+            <div>
+              <span class="muted"><strong>Reference assumes:</strong></span>
+              ${(report.refAssumptions || []).map((a) => `<span class="badge badge-neutral" style="margin-left:4px;">${esc(a)}</span>`).join("") || `<span class="muted">Default</span>`}
+            </div>
+          </div>
           <p class="small-label muted" style="margin-top:8px;">
             Comparing <strong>${esc(report.mineMeta.name)}</strong> (Lv${report.mineMeta.level} ${esc(report.mineMeta.ascendClassName || report.mineMeta.className)})
             vs <strong>${esc(report.refMeta.name)}</strong> (Lv${report.refMeta.level} ${esc(report.refMeta.ascendClassName || report.refMeta.className)})
@@ -127,16 +158,20 @@ export function renderCompareView(ctx: CompareViewCtx): string {
             <h3>Gear Differences</h3>
             <div class="table-wrap" style="max-height:420px;overflow:auto;">
               <table class="data-table">
-                <thead><tr><th>Slot</th><th>Mine</th><th>Reference</th><th>Test</th></tr></thead>
+                <thead><tr><th>Slot</th><th>Mine</th><th>Reference</th><th>Change</th><th>Test</th></tr></thead>
                 <tbody>
-                  ${report.gearDiff
-                    .filter((g) => !g.same)
-                    .map(
-                      (g, idx) => `
+                  ${
+                    report.gearDiff.filter((g) => !g.same).length === 0
+                      ? `<tr><td colspan="5" class="muted" style="text-align:center;padding:12px;">All equipped gear slots match.</td></tr>`
+                      : report.gearDiff
+                          .filter((g) => !g.same)
+                          .map(
+                            (g, idx) => `
                     <tr>
                       <td><strong>${esc(g.slotName)}</strong></td>
                       <td class="rarity-${esc(g.mineRarity.toLowerCase())}">${esc(g.mineName)}</td>
                       <td class="rarity-${esc(g.refRarity.toLowerCase())}">${esc(g.refName)}</td>
+                      <td class="small-label muted">${esc(g.changeNote || "Different")}</td>
                       <td>
                         ${
                           g.refRaw
@@ -146,8 +181,9 @@ export function renderCompareView(ctx: CompareViewCtx): string {
                       </td>
                     </tr>
                   `
-                    )
-                    .join("")}
+                          )
+                          .join("")
+                  }
                 </tbody>
               </table>
             </div>
@@ -175,6 +211,7 @@ export function renderCompareView(ctx: CompareViewCtx): string {
         </details>
       `
     }
+    </div>
   `;
 }
 
@@ -193,6 +230,28 @@ export function bindCompareView(ctx: CompareViewCtx): void {
     cmpState.textInput = (e.target as HTMLInputElement).value;
   });
 
+  document.querySelectorAll<HTMLButtonElement>("[data-cmp-mode]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const mode = (btn.dataset.cmpMode as "normalized" | "as_saved") || "normalized";
+      if (cmpState.mode === mode && ctx.report?.mode === mode) return;
+      cmpState.mode = mode;
+      if (ctx.report) {
+        cmpState.loading = true;
+        cmpState.error = "";
+        ctx.rerender();
+        try {
+          const rep = await api.compareCurrent(mode);
+          ctx.onReport(rep);
+        } catch (e) {
+          cmpState.error = (e as Error).message;
+        } finally {
+          cmpState.loading = false;
+        }
+      }
+      ctx.rerender();
+    });
+  });
+
   document.getElementById("btn-cmp-load")?.addEventListener("click", async () => {
     let val = "";
     if (cmpState.source === "library") val = (document.getElementById("cmp-lib") as HTMLSelectElement)?.value || cmpState.selectedLib;
@@ -207,10 +266,10 @@ export function bindCompareView(ctx: CompareViewCtx): void {
     cmpState.error = "";
     ctx.rerender();
     try {
-      const rep = await api.compareLoad(cmpState.source, val);
+      const rep = await api.compareLoad(cmpState.source, val, undefined, cmpState.mode);
       const dpsRow = rep.vitalsDiff.find((r) => r.label.toLowerCase().includes("dps"));
       const ehpRow = rep.vitalsDiff.find((r) => r.label.toLowerCase().includes("ehp"));
-      const mineAhead = (dpsRow ? dpsRow.diff >= 0 : true) && (ehpRow ? ehpRow.diff >= 0 : true);
+      const mineAhead = (rep.skillsComparable === false ? true : dpsRow ? dpsRow.diff >= 0 : true) && (ehpRow ? ehpRow.diff >= 0 : true);
       playVerdict(mineAhead);
       ctx.onReport(rep);
       ctx.showToast(`Loaded comparison: ${rep.refMeta.name}`);

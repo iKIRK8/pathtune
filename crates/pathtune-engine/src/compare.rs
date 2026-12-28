@@ -10,7 +10,9 @@ pub struct CompareManager {
     root_dir: PathBuf,
     ref_engine: Mutex<Option<EngineSupervisor>>,
     last_ref_snapshot: Mutex<Option<Value>>,
+    last_ref_source: Mutex<Option<(String, String)>>,
     last_ref_label: Mutex<String>,
+    last_mode: Mutex<String>,
 }
 
 impl CompareManager {
@@ -19,7 +21,9 @@ impl CompareManager {
             root_dir,
             ref_engine: Mutex::new(None),
             last_ref_snapshot: Mutex::new(None),
+            last_ref_source: Mutex::new(None),
             last_ref_label: Mutex::new(String::new()),
+            last_mode: Mutex::new("normalized".to_string()),
         }
     }
 
@@ -31,6 +35,168 @@ impl CompareManager {
         Ok(())
     }
 
+    fn active_skill_name(snap: &Value) -> String {
+        let main_idx = snap
+            .get("skills")
+            .and_then(|s| s.get("mainSocketGroup"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1);
+        if let Some(groups) = snap
+            .get("skills")
+            .and_then(|s| s.get("groups"))
+            .and_then(|g| g.as_array())
+        {
+            if let Some(grp) = groups.iter().find(|g| {
+                g.get("index").and_then(|v| v.as_u64()).unwrap_or(0) == main_idx
+            }) {
+                if let Some(act) = grp.get("activeContext").and_then(|a| a.as_array()).and_then(|a| a.first()) {
+                    if let Some(n) = act.get("name").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                        return n.to_string();
+                    }
+                }
+                if let Some(d) = grp.get("displaySkills").and_then(|a| a.as_array()).and_then(|a| a.first()).and_then(|v| v.as_str()) {
+                    if !d.is_empty() {
+                        return d.to_string();
+                    }
+                }
+                if let Some(d) = grp.get("displayName").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+                    return d.to_string();
+                }
+            }
+        }
+        String::new()
+    }
+
+    fn apply_normalized_conditions(
+        ref_eng: &EngineSupervisor,
+        mine: &Value,
+        raw_ref_xml: &str,
+        label: &str,
+    ) -> Result<(Value, bool, Option<String>), EngineError> {
+        let mut ref_snap = ref_eng.load_xml(raw_ref_xml, label)?;
+
+        // Match weapon set if present
+        let mine_ws = mine
+            .get("meta")
+            .and_then(|m| m.get("weaponSet"))
+            .and_then(|v| v.as_u64())
+            .unwrap_or(1) as u32;
+        if let Ok(next) = ref_eng.set_weapon_set(mine_ws) {
+            ref_snap = next;
+        }
+
+        // Match boss preset and shared config options
+        let mut cfg_updates = serde_json::Map::new();
+        if let Some(boss) = mine.get("config").and_then(|c| c.get("enemyIsBoss")).and_then(|v| v.as_str()) {
+            cfg_updates.insert("enemyIsBoss".into(), Value::String(boss.to_string()));
+        }
+        let mine_opts: BTreeMap<String, Value> = mine
+            .get("config")
+            .and_then(|c| c.get("options"))
+            .and_then(|o| o.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|o| {
+                        let k = o.get("var")?.as_str()?.to_string();
+                        let v = o.get("value")?.clone();
+                        Some((k, v))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(ref_opts) = ref_snap
+            .get("config")
+            .and_then(|c| c.get("options"))
+            .and_then(|o| o.as_array())
+        {
+            for ro in ref_opts {
+                if let Some(k) = ro.get("var").and_then(|x| x.as_str()) {
+                    if let Some(mv) = mine_opts.get(k) {
+                        if ro.get("value") != Some(mv) {
+                            cfg_updates.insert(k.to_string(), mv.clone());
+                        }
+                    }
+                }
+            }
+        }
+        if !cfg_updates.is_empty() {
+            let mut payload = serde_json::Map::new();
+            if let Some(b) = cfg_updates.remove("enemyIsBoss") {
+                payload.insert("enemyIsBoss".into(), b);
+            }
+            if !cfg_updates.is_empty() {
+                payload.insert("options".into(), Value::Object(cfg_updates));
+            }
+            if let Ok(next) = ref_eng.set_config(Value::Object(payload)) {
+                ref_snap = next;
+            }
+        }
+
+        // Match active main skill by name when present on both builds
+        let mine_skill = Self::active_skill_name(mine);
+        let ref_skill = Self::active_skill_name(&ref_snap);
+        let mut skills_comparable = true;
+        let mut mismatch_note = None;
+        if !mine_skill.is_empty() {
+            let want = mine_skill.to_lowercase();
+            let found_idx = ref_snap
+                .get("skills")
+                .and_then(|s| s.get("groups"))
+                .and_then(|g| g.as_array())
+                .and_then(|groups| {
+                    groups.iter().find_map(|grp| {
+                        let gi = grp.get("index")?.as_u64()?;
+                        let act_match = grp
+                            .get("activeContext")
+                            .and_then(|a| a.as_array())
+                            .map(|arr| {
+                                arr.iter().any(|ac| {
+                                    ac.get("name")
+                                        .and_then(|v| v.as_str())
+                                        .map(|n| n.to_lowercase() == want)
+                                        .unwrap_or(false)
+                                })
+                            })
+                            .unwrap_or(false);
+                        let disp_match = grp
+                            .get("displayName")
+                            .and_then(|v| v.as_str())
+                            .map(|n| n.to_lowercase() == want)
+                            .unwrap_or(false);
+                        let list_match = grp
+                            .get("displaySkills")
+                            .and_then(|a| a.as_array())
+                            .map(|arr| {
+                                arr.iter().any(|d| {
+                                    d.as_str()
+                                        .map(|n| n.to_lowercase() == want)
+                                        .unwrap_or(false)
+                                })
+                            })
+                            .unwrap_or(false);
+                        if act_match || disp_match || list_match {
+                            Some(gi)
+                        } else {
+                            None
+                        }
+                    })
+                });
+            if let Some(gi) = found_idx {
+                if let Ok(next) = ref_eng.skill_action(json!({ "op": "select_main", "groupIndex": gi })) {
+                    ref_snap = next;
+                }
+            } else if !ref_skill.is_empty() && ref_skill.to_lowercase() != want {
+                skills_comparable = false;
+                mismatch_note = Some(format!(
+                    "Main skills differ ({} vs {}) — DPS is not directly comparable",
+                    mine_skill, ref_skill
+                ));
+            }
+        }
+
+        Ok((ref_snap, skills_comparable, mismatch_note))
+    }
+
     pub fn load_reference(
         &self,
         main_engine: &EngineSupervisor,
@@ -38,6 +204,22 @@ impl CompareManager {
         value: &str,
         name: Option<&str>,
     ) -> Result<Value, EngineError> {
+        let mode = self.last_mode.lock().unwrap().clone();
+        self.load_reference_with_mode(main_engine, source, value, name, Some(&mode))
+    }
+
+    pub fn load_reference_with_mode(
+        &self,
+        main_engine: &EngineSupervisor,
+        source: &str,
+        value: &str,
+        name: Option<&str>,
+        mode: Option<&str>,
+    ) -> Result<Value, EngineError> {
+        let chosen_mode = match mode.unwrap_or("normalized") {
+            "as_saved" => "as_saved",
+            _ => "normalized",
+        };
         self.ensure_ref()?;
         let guard = self.ref_engine.lock().unwrap();
         let ref_eng = guard.as_ref().unwrap();
@@ -50,7 +232,7 @@ impl CompareManager {
                 _ => value.to_string(),
             });
 
-        let snap = match source {
+        let raw_snap = match source {
             "golden" => ref_eng.load_golden(value)?,
             "xml" => ref_eng.load_xml(value, &label)?,
             "code" => ref_eng.load_share_code(value, &label)?,
@@ -83,33 +265,78 @@ impl CompareManager {
             }
         };
 
-        let resolved_label = snap
+        let resolved_label = raw_snap
             .get("meta")
             .and_then(|m| m.get("name"))
             .and_then(|x| x.as_str())
             .unwrap_or(&label)
             .to_string();
+        let ref_xml = ref_eng.export_xml()?;
 
-        *self.last_ref_snapshot.lock().unwrap() = Some(snap.clone());
-        *self.last_ref_label.lock().unwrap() = resolved_label;
+        *self.last_ref_source.lock().unwrap() = Some((resolved_label.clone(), ref_xml.clone()));
+        *self.last_ref_label.lock().unwrap() = resolved_label.clone();
+        *self.last_mode.lock().unwrap() = chosen_mode.to_string();
 
         let mine = main_engine.get_snapshot()?;
-        Ok(build_compare_report(&mine, &snap))
+        let (final_ref, skills_ok, mismatch) = if chosen_mode == "normalized" {
+            Self::apply_normalized_conditions(ref_eng, &mine, &ref_xml, &resolved_label)?
+        } else {
+            (raw_snap, true, None)
+        };
+        *self.last_ref_snapshot.lock().unwrap() = Some(final_ref.clone());
+
+        Ok(build_compare_report_with_mode(&mine, &final_ref, chosen_mode, skills_ok, mismatch.as_deref()))
     }
 
     pub fn compare_current(&self, main_engine: &EngineSupervisor) -> Result<Value, EngineError> {
+        let mode = self.last_mode.lock().unwrap().clone();
+        self.compare_current_with_mode(main_engine, Some(&mode))
+    }
+
+    pub fn compare_current_with_mode(
+        &self,
+        main_engine: &EngineSupervisor,
+        mode: Option<&str>,
+    ) -> Result<Value, EngineError> {
+        let chosen_mode = match mode.unwrap_or("normalized") {
+            "as_saved" => "as_saved",
+            _ => "normalized",
+        };
+        let src = self.last_ref_source.lock().unwrap().clone();
+        let mine = main_engine.get_snapshot()?;
+        *self.last_mode.lock().unwrap() = chosen_mode.to_string();
+
+        if let Some((label, ref_xml)) = src {
+            self.ensure_ref()?;
+            let guard = self.ref_engine.lock().unwrap();
+            let ref_eng = guard.as_ref().unwrap();
+            let (final_ref, skills_ok, mismatch) = if chosen_mode == "normalized" {
+                Self::apply_normalized_conditions(ref_eng, &mine, &ref_xml, &label)?
+            } else {
+                (ref_eng.load_xml(&ref_xml, &label)?, true, None)
+            };
+            *self.last_ref_snapshot.lock().unwrap() = Some(final_ref.clone());
+            return Ok(build_compare_report_with_mode(
+                &mine,
+                &final_ref,
+                chosen_mode,
+                skills_ok,
+                mismatch.as_deref(),
+            ));
+        }
+
         let ref_snap = self
             .last_ref_snapshot
             .lock()
             .unwrap()
             .clone()
             .ok_or_else(|| EngineError::Lua("Load a reference build first to compare.".into()))?;
-        let mine = main_engine.get_snapshot()?;
-        Ok(build_compare_report(&mine, &ref_snap))
+        Ok(build_compare_report_with_mode(&mine, &ref_snap, chosen_mode, true, None))
     }
 
     pub fn clear(&self) {
         *self.last_ref_snapshot.lock().unwrap() = None;
+        *self.last_ref_source.lock().unwrap() = None;
         *self.last_ref_label.lock().unwrap() = String::new();
     }
 }
@@ -156,8 +383,100 @@ fn fmt_num(v: f64) -> String {
     }
 }
 
+fn normalized_item_key(item: Option<&Value>) -> (String, String, String, u64, u64, u64, Vec<String>, Vec<String>, Vec<String>, Vec<String>) {
+    let Some(it) = item else {
+        return ("EMPTY".into(), String::new(), String::new(), 0, 0, 0, vec![], vec![], vec![], vec![]);
+    };
+    let str_at = |k: &str| it.get(k).and_then(|v| v.as_str()).unwrap_or("").trim().to_lowercase();
+    let u64_at = |k: &str| it.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    let mods_of = |k: &str| -> Vec<String> {
+        let mut out: Vec<String> = it
+            .get(k)
+            .and_then(|v| v.as_array())
+            .map(|arr| {
+                arr.iter()
+                    .filter_map(|x| x.as_str())
+                    .map(|s| s.trim().to_lowercase())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        out.sort();
+        out
+    };
+    let mut implicit = mods_of("implicitMods");
+    let mut explicit = mods_of("explicitMods");
+    let mut enchant = mods_of("enchantMods");
+    let mut runes = mods_of("runeMods");
+    // Fallback if snapshot gear entry only has `mods`
+    if implicit.is_empty() && explicit.is_empty() && enchant.is_empty() {
+        explicit = mods_of("mods");
+    }
+    // Strip volatile Unique ID lines if present in raw-derived fallback
+    explicit.retain(|l| !l.starts_with("unique id:"));
+    implicit.retain(|l| !l.starts_with("unique id:"));
+    enchant.retain(|l| !l.starts_with("unique id:"));
+    runes.retain(|l| !l.starts_with("unique id:"));
+    (
+        str_at("rarity"),
+        str_at("name"),
+        str_at("baseName"),
+        u64_at("quality"),
+        u64_at("sockets"),
+        u64_at("usedRunes"),
+        implicit,
+        explicit,
+        enchant,
+        runes,
+    )
+}
+
+fn summarize_assumptions(snap: &Value) -> Vec<String> {
+    let mut chips = Vec::new();
+    let boss = snap
+        .get("config")
+        .and_then(|c| c.get("enemyIsBoss"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("None");
+    let boss_label = match boss {
+        "Boss" => "Boss",
+        "Pinnacle" => "Pinnacle Boss",
+        "Uber" => "Uber Pinnacle",
+        _ => "Standard Enemy",
+    };
+    chips.push(boss_label.to_string());
+    if let Some(opts) = snap.get("config").and_then(|c| c.get("options")).and_then(|o| o.as_array()) {
+        for o in opts {
+            let Some(var) = o.get("var").and_then(|x| x.as_str()) else { continue };
+            let label = o.get("label").and_then(|x| x.as_str()).unwrap_or(var);
+            let val = o.get("value");
+            if let Some(b) = val.and_then(|v| v.as_bool()) {
+                if b && (var.contains("Moving") || var.contains("Leech") || var.contains("Charge") || var.contains("LowLife") || var.contains("FullLife") || var.contains("Onslaught")) {
+                    chips.push(label.to_string());
+                }
+            } else if let Some(n) = val.and_then(|v| v.as_f64()) {
+                if var.to_lowercase().contains("rage") || var.contains("Leviathan") || (n > 0.0 && var.starts_with("multiplier")) {
+                    chips.push(format!("{}: {:.0}", label, n));
+                }
+            }
+        }
+    }
+    chips.truncate(6);
+    chips
+}
+
 /// Computes a plain-English + full structured comparison between two PathTune snapshots.
 pub fn build_compare_report(mine: &Value, ref_snap: &Value) -> Value {
+    build_compare_report_with_mode(mine, ref_snap, "normalized", true, None)
+}
+
+pub fn build_compare_report_with_mode(
+    mine: &Value,
+    ref_snap: &Value,
+    mode: &str,
+    skills_comparable: bool,
+    skill_mismatch_note: Option<&str>,
+) -> Value {
     let mine_dps = dps_of(mine);
     let ref_dps = dps_of(ref_snap);
     let dps_diff = mine_dps - ref_dps;
@@ -232,7 +551,7 @@ pub fn build_compare_report(mine: &Value, ref_snap: &Value) -> Value {
     let only_in_ref: Vec<u64> = ref_nodes.difference(&mine_nodes).copied().collect();
     let shared_count = mine_nodes.intersection(&ref_nodes).count();
 
-    // Gear diff
+    // Normalized Gear diff (ignores Unique ID / whitespace / formatting differences)
     let extract_gear = |s: &Value| -> BTreeMap<String, Value> {
         s.get("gear")
             .and_then(|g| g.as_array())
@@ -259,19 +578,57 @@ pub fn build_compare_report(mine: &Value, ref_snap: &Value) -> Value {
     for slot in gear_slots {
         let m = mine_gear.get(&slot);
         let r = ref_gear.get(&slot);
-        let m_name = m.and_then(|x| x.get("name")).and_then(|v| v.as_str()).unwrap_or("(Empty)");
-        let r_name = r.and_then(|x| x.get("name")).and_then(|v| v.as_str()).unwrap_or("(Empty)");
+        let m_name = m.and_then(|x| x.get("name")).and_then(|v| v.as_str()).unwrap_or("");
+        let r_name = r.and_then(|x| x.get("name")).and_then(|v| v.as_str()).unwrap_or("");
         let m_raw = m.and_then(|x| x.get("raw")).and_then(|v| v.as_str()).unwrap_or("");
         let r_raw = r.and_then(|x| x.get("raw")).and_then(|v| v.as_str()).unwrap_or("");
         let m_rar = m.and_then(|x| x.get("rarity")).and_then(|v| v.as_str()).unwrap_or("EMPTY");
         let r_rar = r.and_then(|x| x.get("rarity")).and_then(|v| v.as_str()).unwrap_or("EMPTY");
-        let same = m_name == r_name && m_raw == r_raw;
+
+        let mk = normalized_item_key(m);
+        let rk = normalized_item_key(r);
+        let same = mk == rk;
+        let change_note = if same {
+            String::new()
+        } else if m_name.is_empty() && !r_name.is_empty() {
+            "Empty vs Equipped".into()
+        } else if !m_name.is_empty() && r_name.is_empty() {
+            "Equipped vs Empty".into()
+        } else if mk.1 == rk.1 && mk.2 == rk.2 {
+            let mut parts = Vec::new();
+            if mk.8 != rk.8 {
+                let is_anoint = slot.eq_ignore_ascii_case("Amulet")
+                    && (mk.8.iter().any(|l| l.contains("allocates "))
+                        || rk.8.iter().any(|l| l.contains("allocates ")));
+                parts.push(if is_anoint { "Anoint changed" } else { "Enchant changed" });
+            }
+            if mk.9 != rk.9 || mk.5 != rk.5 {
+                parts.push("Runes changed");
+            }
+            if mk.3 != rk.3 {
+                parts.push("Quality changed");
+            }
+            if mk.6 != rk.6 || mk.7 != rk.7 {
+                parts.push("Modifiers differ");
+            }
+            if parts.is_empty() {
+                "Same item, minor difference".into()
+            } else {
+                parts.join(", ")
+            }
+        } else if !mk.2.is_empty() && mk.2 == rk.2 {
+            "Same base, different item".into()
+        } else {
+            "Different item".into()
+        };
+
         if !same {
             different_slots += 1;
         }
         gear_diff.push(json!({
             "slotName": slot,
             "same": same,
+            "changeNote": change_note,
             "mineName": if m_name.is_empty() { "(Empty)" } else { m_name },
             "mineRarity": m_rar,
             "mineRaw": m_raw,
@@ -332,7 +689,13 @@ pub fn build_compare_report(mine: &Value, ref_snap: &Value) -> Value {
 
     // Plain-English top differences summary
     let mut bullets = Vec::new();
-    if dps_diff.abs() > 1.0 {
+    if !skills_comparable {
+        if let Some(note) = skill_mismatch_note {
+            bullets.push(note.to_string());
+        } else {
+            bullets.push("Main skills differ — DPS is not directly comparable.".into());
+        }
+    } else if dps_diff.abs() > 1.0 {
         let verb = if dps_diff > 0.0 { "more" } else { "less" };
         bullets.push(format!(
             "Your build deals {:.1}% {} Combined DPS ({}{} DPS vs reference).",
@@ -368,6 +731,8 @@ pub fn build_compare_report(mine: &Value, ref_snap: &Value) -> Value {
             different_slots,
             if different_slots == 1 { "" } else { "s" }
         ));
+    } else {
+        bullets.push("All equipped gear slots match.".into());
     }
     if !gems_only_ref.is_empty() {
         bullets.push(format!(
@@ -381,6 +746,11 @@ pub fn build_compare_report(mine: &Value, ref_snap: &Value) -> Value {
     let ref_meta = ref_snap.get("meta").cloned().unwrap_or(json!({}));
 
     json!({
+        "mode": mode,
+        "skillsComparable": skills_comparable,
+        "skillMismatchNote": skill_mismatch_note,
+        "mineAssumptions": summarize_assumptions(mine),
+        "refAssumptions": summarize_assumptions(ref_snap),
         "mineMeta": mine_meta,
         "refMeta": ref_meta,
         "summary": bullets,

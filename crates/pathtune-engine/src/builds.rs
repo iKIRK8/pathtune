@@ -1,8 +1,32 @@
 use crate::worker::EngineError;
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::Write;
 use std::path::{Component, Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Computes a deterministic 64-bit FNV-1a hex hash over normalized PoB 2 XML,
+/// ignoring CRLF differences and volatile calculated stat lines.
+pub fn normalized_xml_hash(xml: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for raw_line in xml.replace("\r\n", "\n").lines() {
+        let trimmed = raw_line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("<PlayerStat ")
+            || trimmed.starts_with("<MinionStat ")
+            || trimmed.starts_with("<FullDPSSkill ")
+        {
+            continue;
+        }
+        for b in trimmed.as_bytes() {
+            hash ^= *b as u64;
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        hash ^= b'\n' as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{:016x}", hash)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -20,6 +44,7 @@ pub struct SavedBuildMeta {
     pub class_name: String,
     pub ascend_class_name: String,
     pub modified_epoch_s: u64,
+    pub xml_hash: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -223,11 +248,13 @@ fn parse_build_meta(root: &Path, full_path: &Path) -> Option<SavedBuildMeta> {
         .map(|d| d.as_secs())
         .unwrap_or(0);
 
-    // Read only first 2 KB for fast header parsing
+    // Read file for header metadata + normalized content hash
     let mut level = 1u32;
     let mut class_name = String::new();
     let mut ascend_class_name = String::new();
+    let mut xml_hash = String::new();
     if let Ok(raw) = fs::read_to_string(full_path) {
+        xml_hash = normalized_xml_hash(&raw);
         let head = &raw[..raw.len().min(2048)];
         if let Some(build_pos) = head.find("<Build") {
             let slice = &head[build_pos..];
@@ -253,6 +280,7 @@ fn parse_build_meta(root: &Path, full_path: &Path) -> Option<SavedBuildMeta> {
         class_name,
         ascend_class_name,
         modified_epoch_s,
+        xml_hash,
     })
 }
 
@@ -262,6 +290,11 @@ fn walk_builds(root: &Path, dir: &Path, folders: &mut Vec<String>, builds: &mut 
     };
     for entry in entries.flatten() {
         let p = entry.path();
+        if let Some(fname) = p.file_name().and_then(|n| n.to_str()) {
+            if fname.starts_with('.') {
+                continue;
+            }
+        }
         if p.is_dir() {
             if let Ok(rel) = p.strip_prefix(root) {
                 let s = rel.to_string_lossy().replace('\\', "/");
@@ -342,7 +375,27 @@ pub fn save_build_to(root: &Path, rel_path: &str, xml: &str) -> Result<SavedBuil
     if let Some(parent) = full.parent() {
         fs::create_dir_all(parent)?;
     }
-    fs::write(&full, xml)?;
+    // Backup previous version before replacing
+    if full.is_file() {
+        let bak_name = format!(
+            "{}.bak",
+            full.file_name().unwrap_or_default().to_string_lossy()
+        );
+        let bak = full.with_file_name(bak_name);
+        let _ = fs::copy(&full, &bak);
+    }
+    // Atomic write via temp file + sync_all + rename
+    let tmp_name = format!(
+        "{}.tmp",
+        full.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let tmp = full.with_file_name(tmp_name);
+    {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(xml.as_bytes())?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp, &full)?;
     parse_build_meta(root, &full)
         .ok_or_else(|| EngineError::Lua("Saved build could not be indexed.".into()))
 }
@@ -365,7 +418,18 @@ pub fn delete_build_from(root: &Path, rel_path: &str) -> Result<(), EngineError>
     let safe_rel = sanitize_rel_path(rel_path, true)?;
     let full = root.join(&safe_rel);
     if full.is_file() {
-        fs::remove_file(full)?;
+        let trash_dir = root.join(".trash");
+        fs::create_dir_all(&trash_dir)?;
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let fname = full.file_name().unwrap_or_default().to_string_lossy();
+        let dest = trash_dir.join(format!("{}_{}", ts, fname));
+        if fs::rename(&full, &dest).is_err() {
+            fs::copy(&full, &dest)?;
+            fs::remove_file(&full)?;
+        }
     }
     Ok(())
 }

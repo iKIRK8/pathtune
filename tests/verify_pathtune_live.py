@@ -378,19 +378,19 @@ def main():
         assert api_json("/api/build/snapshot")["meta"]["name"] == orig_name, "Cancel must keep active build"
         print("OK: v1.3 Unsaved-Changes Guard verified")
 
-        # 10d. Browse Meta Guides modal (from My Builds) + non-destructive Compare With My Build
+        # 10d. Browse Meta Guides modal (B03: honest empty state with paste link option, no fake Patch Verified placeholder guides)
         page.click("#btn-my-builds")
         page.wait_for_selector("#dlg-library[open]", timeout=10000)
         with page.expect_response(lambda r: "/api/guides" in r.url and r.status == 200):
             page.click("#btn-lib-browse-guides")
-        page.wait_for_selector("#dlg-guides[open] .guide-card", timeout=15000)
-        assert "Patch Verified" in page.inner_text("#dlg-guides"), "Expected Patch Verified badges in Guides modal"
-        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v13_guides_modal.png"), full_page=False)
-        with page.expect_response(lambda r: "/api/compare/load" in r.url and r.status == 200):
-            page.locator(".btn-guide-compare").first.click()
-        page.wait_for_selector("#cmp-summary-list li", timeout=20000)
-        assert api_json("/api/build/snapshot")["meta"]["name"] == orig_name, "Compare must not mutate Current Build"
-        print("OK: v1.3 Browse Meta Guides modal & non-destructive Compare verified")
+        page.wait_for_selector("#dlg-guides[open]", timeout=15000)
+        guides_txt = page.inner_text("#dlg-guides")
+        assert "Patch Verified" not in guides_txt, f"B03 fake 'Patch Verified' badge must be removed: {guides_txt}"
+        assert "pobb.in" in guides_txt or "paste" in guides_txt.lower(), f"B03 expected honest empty state inviting pasted link: {guides_txt}"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v15_guides_modal.png"), full_page=False)
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(150)
+        print("OK: v1.5 Browse Meta Guides honest empty state verified (B03)")
 
         # 10e. Multi-term Tree Search + Prev/Next + Jewel Socket Preview API
         api_json("/api/build/load-golden", "POST", {"id": "invoker_monk"})
@@ -403,14 +403,14 @@ def main():
         assert cnt_txt != "", "Expected live search match counter for multi-term query"
         page.click("#tree-search-next")
         page.wait_for_timeout(200)
-        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v13_tree_search.png"), full_page=False)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v15_tree_search.png"), full_page=False)
         jewels = api_json("/api/build/snapshot")["tree"]["jewels"]
         if jewels:
             jp = api_json("/api/tree/jewel-preview", "POST", {"nodeId": jewels[0]["nodeId"]})
             assert jp["nodeId"] == jewels[0]["nodeId"] and "candidates" in jp, jp
-        print(f"OK: v1.3 Multi-term Tree Search ({cnt_txt}) & Jewel Preview API verified")
+        print(f"OK: v1.5 Multi-term Tree Search ({cnt_txt}) & Jewel Preview API verified")
 
-        # 11. PathTune v1.4.0 Inline Side-by-Side "Compare & Replace" Slot Workspace
+        # 11. PathTune Inline Side-by-Side "Compare & Replace" Slot Workspace + B10 Verdict Guard
         page.click('[data-tab="gear"]')
         page.wait_for_selector('.slot-pick-btn[data-slot="Helmet"]', timeout=10000)
         page.click('.slot-pick-btn[data-slot="Helmet"]')
@@ -419,7 +419,6 @@ def main():
         equipped_before = page.locator("#slot-equipped-pane h3").inner_text().strip()
         assert equipped_before != "" and equipped_before != "Empty Slot", f"Expected equipped Helmet on left pane, got: {equipped_before}"
 
-        # 11a. Paste bare Trade2 marketplace stat lines (no Item Class / Rarity header) -> Side-by-Side Verdict
         bare_stats = (
             "Requires: Level 95, 250 (unmet) Str\n"
             "[rune] +12% to Cold Resistance\n"
@@ -434,48 +433,110 @@ def main():
         verdict_txt = page.inner_text("#slot-compare-verdict")
         verdict_up = verdict_txt.upper()
         assert "ATTACK" in verdict_up and "DEFENCE" in verdict_up and "RESISTANCES" in verdict_up, verdict_txt
-        assert "Requirement Alert" in verdict_txt and "Requires Level 95" in verdict_txt, f"Expected requirement alert in verdict: {verdict_txt}"
-        # Equipped item must remain visible alongside the candidate & verdict!
+        assert "Warning:" in verdict_txt and "Requires Level 95" in verdict_txt, f"Expected warning in verdict: {verdict_txt}"
+        assert "Worth Buying / Equipping" not in verdict_txt, f"B10 must never headline a broken-req item as Worth Buying: {verdict_txt}"
         assert page.locator("#slot-equipped-pane").is_visible()
         assert equipped_before in page.inner_text("#slot-equipped-pane")
-        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v14_slot_compare_paste.png"), full_page=False)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v15_slot_compare_paste.png"), full_page=False)
 
-        # 11b. Bookmark candidate to Bench without unequipping, then inspect from Saved (N) tab
         with page.expect_response(lambda r: "/api/items/bench" in r.url and r.status == 200):
             page.click("#btn-verdict-save-bench")
         page.wait_for_timeout(150)
-        assert equipped_before in page.inner_text("#slot-equipped-pane"), "Save to Bench must not unequip current Helmet"
+        assert equipped_before in page.inner_text("#slot-equipped-pane")
         page.click("#cand-tab-bench")
         page.wait_for_selector(".btn-slot-bench-compare", timeout=10000)
         page.locator(".btn-slot-bench-compare").first.click()
         page.wait_for_selector("#slot-compare-verdict", timeout=10000)
 
-        # 11c. Switch to Inline Craft Replacement tab -> Currently Wearing stays visible on the left!
+        # 11c. Inline Type-to-Search Craft Replacement
         with page.expect_response(lambda r: "/api/items/crafter-catalog" in r.url and r.status == 200):
             page.click("#cand-tab-craft")
-        page.wait_for_selector("#inline-craft-base", timeout=10000)
+        page.wait_for_selector("#inline-craft-prefix-search", timeout=10000)
         assert page.locator("#slot-equipped-pane").is_visible()
         assert equipped_before in page.inner_text("#slot-equipped-pane")
-        first_prefix = page.evaluate("document.querySelectorAll('#inline-craft-prefix option')[1]?.value || ''")
-        assert first_prefix != "", "Expected inline crafter prefixes for Helmet"
+        page.fill("#inline-craft-prefix-search", "Life")
+        page.wait_for_timeout(120)
         with page.expect_response(lambda r: "/api/items/crafter-build" in r.url and r.status == 200):
-            page.select_option("#inline-craft-prefix", first_prefix)
+            page.locator("#inline-craft-prefix-list button[data-craft-add-group]:not([disabled])").first.click()
         page.wait_for_selector("#slot-compare-verdict", timeout=10000)
-        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v14_slot_compare_craft.png"), full_page=False)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v15_slot_compare_craft.png"), full_page=False)
 
-        # 11d. 1-click Equip Replacement from the side-by-side verdict
         with page.expect_response(lambda r: "/api/item/equip" in r.url and r.status == 200):
             page.click("#btn-verdict-equip")
         page.wait_for_timeout(200)
         equipped_after = page.locator("#slot-equipped-pane h3").inner_text().strip()
-        assert "Crafted Upgrade" in equipped_after, f"Expected Equipped Helmet to update to Crafted Upgrade, got: {equipped_after}"
-        print("OK: v1.4 Side-by-Side Compare & Replace (bare Trade2 stats, requirement alert, Saved Bench, Inline Crafter & Equip) verified")
+        assert "Crafted Upgrade" in equipped_after, f"Expected Crafted Upgrade, got: {equipped_after}"
+        print("OK: v1.5 Side-by-Side Compare & Replace + B10 guard + searchable inline Crafter verified")
+
+        # 12. PathTune v1.5.0 Audit & UX verification sweep
+        page.set_viewport_size({"width": 1360, "height": 900})
+        page.wait_for_timeout(150)
+
+        # 12a. Zero banned developer jargon across all player-facing tabs (B20)
+        banned = ["GetMiscCalculator", "MAINOUTPUT KEY", "varControls", "Worker PID", "0.00% Verified", "removed-slot"]
+        for tab_id in ["overview", "skills", "gear", "tree", "config", "calcs", "compare"]:
+            page.click(f'[data-tab="{tab_id}"]')
+            page.wait_for_timeout(180)
+            body_txt = page.inner_text("body")
+            for b in banned:
+                assert b.lower() not in body_txt.lower(), f"B20 banned jargon '{b}' visible on tab '{tab_id}'"
+        print("OK: B20 zero developer jargon across all 7 player tabs verified")
+
+        # 12b. Assumptions strip (F04) + tab scroll-to-top reset (B23)
+        page.click('[data-tab="overview"]')
+        page.wait_for_selector("#assumptions-strip .assumption-chip", timeout=10000)
+        page.evaluate("window.scrollTo(0, 520)")
+        page.wait_for_timeout(250)
+        page.click('[data-tab="gear"]')
+        page.wait_for_timeout(200)
+        sy = page.evaluate("window.scrollY")
+        assert sy < 10, f"B23 switching tab must reset scrollY to 0, got {sy}"
+
+        # 12c. Sticky Equipped Slots + 2-column side-by-side compare grid
+        sticky_pos = page.evaluate("getComputedStyle(document.querySelector('.gear-slots-card')).position")
+        assert sticky_pos == "sticky", f"Expected sticky .gear-slots-card, got {sticky_pos}"
+        col_count = page.evaluate("getComputedStyle(document.querySelector('.slot-compare-grid')).gridTemplateColumns.split(' ').length")
+        assert col_count == 2, f"Expected 2-column .slot-compare-grid at 1360px, got {col_count}"
+
+        # 12d. Guided Trade Filter Builder (#guided-trade-card) + Floating Vitals HUD on scroll
+        page.wait_for_selector("#guided-trade-card", timeout=15000)
+        page.wait_for_selector(".trade-chip-row", timeout=15000)
+        page.evaluate("window.scrollTo(0, 620)")
+        page.wait_for_timeout(300)
+        assert page.locator("#floating-vitals-hud.is-visible").count() == 1, "Expected #floating-vitals-hud.is-visible after scrolling past top vitals"
+        assert page.locator("#fhud-undo").is_visible(), "Expected Undo button inside Floating Vitals HUD"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v15_guided_trade_hud.png"), full_page=False)
+
+        # Manual filter mode toggle + link generation
+        page.select_option("#trade-filter-mode", "manual")
+        page.wait_for_timeout(120)
+        page.locator('.trade-state-pill[data-tf-state="require"]').first.click()
+        with page.expect_response(lambda r: "/api/trade/query" in r.url and r.status == 200):
+            page.click("#btn-trade-gen")
+        page.wait_for_selector("#trade-result-box", timeout=10000)
+
+        # 12e. Full-Page Crafter base filtering (B21): Two Hand Sword excludes Minion/Spell; Boots includes Movement Speed
+        page.click('[data-gsub="crafter"]')
+        page.wait_for_selector("#craft-slot", timeout=10000)
+        with page.expect_response(lambda r: "/api/items/crafter-catalog" in r.url and r.status == 200):
+            page.select_option("#craft-slot", "Two Hand Sword")
+        page.wait_for_selector("#craft-prefix-list", timeout=10000)
+        sw_txt = page.inner_text("#craft-prefix-list") + " " + page.inner_text("#craft-suffix-list")
+        assert "Minion Skills" not in sw_txt and "Spell Skills" not in sw_txt, "B21 Greatsword crafter must exclude Minion/Spell skills"
+        with page.expect_response(lambda r: "/api/items/crafter-catalog" in r.url and r.status == 200):
+            page.select_option("#craft-slot", "Boots")
+        page.wait_for_selector("#craft-prefix-search", timeout=10000)
+        page.fill("#craft-prefix-search", "Movement")
+        page.wait_for_timeout(120)
+        assert "Movement Speed" in page.inner_text("#craft-prefix-list"), "B21 Boots crafter must find Movement Speed"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v15_crafter_boots.png"), full_page=False)
+        print("OK: v1.5.0 B20/B21/B23/F04, Guided Trade, Sticky Slots & Floating Vitals HUD verified")
 
         browser.close()
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v1.4.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v1.5.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

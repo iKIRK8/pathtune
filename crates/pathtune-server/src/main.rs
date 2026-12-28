@@ -713,21 +713,29 @@ struct CompareLoadReq {
     source: String,
     value: String,
     name: Option<String>,
+    mode: Option<String>,
 }
 
 async fn compare_load(State(st): State<Arc<AppState>>, Json(req): Json<CompareLoadReq>) -> ApiResult {
     let eng = st.engine.clone();
     let cmp = st.compare.clone();
-    let data = tokio::task::spawn_blocking(move || cmp.load_reference(&eng, &req.source, &req.value, req.name.as_deref()))
-        .await
-        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    let data = tokio::task::spawn_blocking(move || {
+        cmp.load_reference_with_mode(&eng, &req.source, &req.value, req.name.as_deref(), req.mode.as_deref())
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
     Ok(Json(data))
 }
 
-async fn compare_current(State(st): State<Arc<AppState>>) -> ApiResult {
+#[derive(Deserialize)]
+struct CompareCurrentQuery {
+    mode: Option<String>,
+}
+
+async fn compare_current(State(st): State<Arc<AppState>>, Query(q): Query<CompareCurrentQuery>) -> ApiResult {
     let eng = st.engine.clone();
     let cmp = st.compare.clone();
-    let data = tokio::task::spawn_blocking(move || cmp.compare_current(&eng))
+    let data = tokio::task::spawn_blocking(move || cmp.compare_current_with_mode(&eng, q.mode.as_deref()))
         .await
         .map_err(|e| EngineError::Ipc(e.to_string()))??;
     Ok(Json(data))
@@ -736,6 +744,14 @@ async fn compare_current(State(st): State<Arc<AppState>>) -> ApiResult {
 async fn compare_clear(State(st): State<Arc<AppState>>) -> ApiResult {
     st.compare.clear();
     Ok(Json(json!({ "ok": true })))
+}
+
+async fn trade_suggest_slot(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.trade_suggest_slot(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
 }
 
 async fn trade_generate_query(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
@@ -1067,6 +1083,7 @@ async fn main() {
         .route("/api/compare/load", post(compare_load))
         .route("/api/compare/current", get(compare_current))
         .route("/api/compare/clear", post(compare_clear))
+        .route("/api/trade/suggest", post(trade_suggest_slot))
         .route("/api/trade/query", post(trade_generate_query))
         .route("/api/trade/buy-similar", post(trade_buy_similar))
         .route("/api/party", post(party_action))

@@ -14,13 +14,14 @@ pub use ask::AskResponse;
 pub use builds::{
     active_builds_dir, create_folder_in, default_builds_dir, delete_build_from,
     detect_classic_pob2_builds_dir, duplicate_build_in, import_classic_pob2_builds, list_library,
-    list_library_in, read_build_from, rename_build_in, safe_copy_import_from, save_build_to,
-    set_custom_builds_dir, LibrarySettings, LibraryState, Pob2ImportResult, SavedBuildMeta,
+    list_library_in, normalized_xml_hash, read_build_from, rename_build_in, safe_copy_import_from,
+    save_build_to, set_custom_builds_dir, LibrarySettings, LibraryState, Pob2ImportResult,
+    SavedBuildMeta,
 };
 pub use cache::{CacheStats, CalcCache};
 pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher};
-pub use compare::{build_compare_report, CompareManager};
-pub use guides::{GuideCatalog, GuideEntry, GuidesState};
+pub use compare::{build_compare_report, build_compare_report_with_mode, CompareManager};
+pub use guides::{validate_guide_xml, GuideCatalog, GuideEntry, GuidesState};
 pub use import_url::{fetch_share_code, resolve_build_url, upload_to_pobbin};
 pub use oauth::{
     build_authorization_request, build_pkce_challenge, is_allowed_external_url, open_external_url,
@@ -29,7 +30,10 @@ pub use oauth::{
 };
 pub use share_code::{decode_share_code, encode_share_code, ShareCodeError};
 pub use updater::{check_app_update, UpdateCheckResult};
-pub use worker::{CachedResult, EngineError, EngineSupervisor, GoldenBuildMeta, HealthStatus, GOLDEN_BUILDS};
+pub use worker::{
+    sanitize_lua_error, validate_pob_xml, CachedResult, EngineError, EngineSupervisor,
+    GoldenBuildMeta, HealthStatus, GOLDEN_BUILDS,
+};
 
 #[cfg(test)]
 mod tests {
@@ -615,20 +619,29 @@ You have no Lightning Resistance";
             .find(|g| g.id == "old_patch_test")
             .expect("old guide merged from cache");
         assert!(!old.is_current_patch, "0_4 guide must be flagged not current patch on 1_0");
-        let maa = state
-            .guides
-            .iter()
-            .find(|g| g.id == "duelist-master-at-arms-cyclone")
-            .expect("bundled duelist-master-at-arms-cyclone archetype should merge in");
-        assert!(maa.is_current_patch, "bundled 1_0 master_at_arms must be current patch");
+        assert_eq!(
+            state.guides.iter().filter(|g| g.is_current_patch).count(),
+            0,
+            "B03: placeholder bundled guides must be removed from guides/catalog.json"
+        );
 
-        let sup = EngineSupervisor::discover(&root).expect("main worker");
-        sup.load_golden("invoker_monk").expect("load invoker_monk");
-        let cmp = CompareManager::new(root);
-        let report = cmp
-            .load_reference(&sup, "guide", "duelist-master-at-arms-cyclone", Some("Master at Arms"))
-            .expect("compare guide duelist-master-at-arms-cyclone");
-        assert!(!report["summary"].as_array().unwrap().is_empty());
+        // Verify all 6 old placeholder fixture XMLs fail validate_guide_xml
+        let fixtures = [
+            ("deadeye_la.xml", "Lightning Arrow"),
+            ("invoker_monk.xml", "Tempest Flurry"),
+            ("master_at_arms.xml", "Cyclone"),
+            ("stormweaver_spark.xml", "Spark"),
+            ("titan_warrior.xml", "Rolling Slam"),
+            ("witchhunter_xbow.xml", "Galvanic Shards"),
+        ];
+        for (file, skill) in fixtures {
+            let xml = std::fs::read_to_string(root.join("guides/archetypes").join(file))
+                .expect("archetype fixture readable");
+            assert!(
+                validate_guide_xml(&xml, skill, "1_0").is_err(),
+                "B03: placeholder fixture {file} must fail validate_guide_xml"
+            );
+        }
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
@@ -638,7 +651,6 @@ You have no Lightning Resistance";
         let sup = EngineSupervisor::discover(repo_root()).expect("worker should start");
         sup.load_golden("invoker_monk").expect("load invoker_monk");
 
-        // 1. Bare marketplace stat lines (no Item Class: / Rarity: header) with tier range & requirement check
         let bare_marketplace_stats = "\
 Requires: Level 99, 280 (unmet) Str
 [rune] +12% to Cold Resistance
@@ -652,16 +664,8 @@ Requires: Level 99, 280 (unmet) Str
         let data = &prev.data;
         assert_eq!(data["slotName"].as_str(), Some("Helmet"));
         assert_eq!(data["item"]["wrappedStats"].as_bool(), Some(true));
-        assert!(
-            data["equippedItem"].is_object(),
-            "expected equippedItem summary for Helmet, got {}",
-            data
-        );
-        assert!(
-            data["deltas"]["lifeDiff"].as_f64().unwrap_or(0.0) > 50.0,
-            "expected positive Life delta from +215 Life, got {}",
-            data["deltas"]
-        );
+        assert!(data["equippedItem"].is_object());
+        assert!(data["deltas"]["lifeDiff"].as_f64().unwrap_or(0.0) > 50.0);
         let req_warns: Vec<&str> = data["reqWarnings"]
             .as_array()
             .expect("reqWarnings array")
@@ -675,13 +679,11 @@ Requires: Level 99, 280 (unmet) Str
             req_warns
         );
 
-        // 2. Gibberish text without modifiers or base name must still return an error
         assert!(
             sup.preview_item("definitely not a poe2 item", Some("Helmet")).is_err(),
             "gibberish non-item text must fail cleanly"
         );
 
-        // 3. Save bare marketplace candidate to Build Item Bench without unequipping current Helmet
         let helmet_before = sup.get_snapshot().expect("snap")["gear"]
             .as_array()
             .unwrap()
@@ -705,14 +707,621 @@ Requires: Level 99, 280 (unmet) Str
             .find(|g| g["slotName"].as_str() == Some("Helmet"))
             .and_then(|g| g["name"].as_str())
             .unwrap_or("");
-        assert_eq!(helmet_after, helmet_before, "save_raw must keep current Helmet equipped");
+        assert_eq!(helmet_after, helmet_before);
+        assert!(after_bench["benchItems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["name"].as_str().unwrap_or("").contains("Marketplace Candidate")));
+    }
+
+    // === META-INVARIANT SUITE 1: Promise == Result (Alloc, Refund B01, Item, Support B08, Anoint) ===
+    #[test]
+    fn test_invariant_promise_equals_result() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        let snap0 = sup.load_golden("invoker_monk").expect("load invoker_monk");
+        let dps0 = snap0["vitals"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+        let ehp0 = snap0["vitals"]["TotalEHP"].as_f64().unwrap_or(0.0);
+
+        // (a) Allocate notable from heatmap
+        let pr = sup
+            .tree_power_report("CombinedDPS", 6, 5)
+            .expect("power report")
+            .data;
+        let top_list = pr["top"].as_array().expect("power report top array");
+        assert!(!top_list.is_empty(), "power report must return at least one notable");
+        let top = top_list
+            .iter()
+            .find(|n| n["points"].as_u64() == Some(1))
+            .unwrap_or(&top_list[0]);
+        let pts = top["points"].as_u64().unwrap_or(1);
+        let nid = top["nodeId"].as_u64().expect("nodeId");
+        let prev = sup.preview_tree_node(nid).expect("alloc preview").data;
+        let promised_dps = prev["preview"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+        let after_alloc = sup.toggle_tree_node(nid).expect("alloc toggle");
+        let actual_dps = after_alloc["vitals"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+        let actual_ehp = after_alloc["vitals"]["TotalEHP"].as_f64().unwrap_or(0.0);
+        let alloc_tol = if pts == 1 { 1.0 } else { 50.0 };
         assert!(
-            after_bench["benchItems"]
+            (promised_dps - actual_dps).abs() < alloc_tol,
+            "alloc preview promised {promised_dps}, actual {actual_dps} (pts={pts})"
+        );
+
+        // (b) B01 Refund preview == actual refund result and is not stuck at "no change"
+        let ref_prev = sup.preview_tree_node(nid).expect("refund preview").data;
+        assert_eq!(ref_prev["action"].as_str(), Some("refund"));
+        let ref_promised_dps = ref_prev["preview"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+        let ref_promised_ehp = ref_prev["preview"]["TotalEHP"].as_f64().unwrap_or(0.0);
+        let after_ref = sup.toggle_tree_node(nid).expect("refund toggle");
+        let ref_actual_dps = after_ref["vitals"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+        let ref_actual_ehp = after_ref["vitals"]["TotalEHP"].as_f64().unwrap_or(0.0);
+        assert!(
+            (ref_promised_dps - ref_actual_dps).abs() < 1.0
+                && (ref_promised_ehp - ref_actual_ehp).abs() < 1.0,
+            "B01 refund preview ({ref_promised_dps}/{ref_promised_ehp}) != actual ({ref_actual_dps}/{ref_actual_ehp})"
+        );
+        assert!(
+            (ref_promised_dps - actual_dps).abs() > 0.01 || (ref_promised_ehp - actual_ehp).abs() > 0.01,
+            "B01 refund preview must not report no change when refunding node {nid}"
+        );
+        let _ = (dps0, ehp0);
+        sup.load_golden("invoker_monk").expect("reload clean invoker_monk");
+
+        // (c) Item preview == equip result
+        let cand = "+120 to maximum Life\n+35% to Fire Resistance";
+        let ip = sup.preview_item(cand, Some("Ring 1")).expect("preview item").data;
+        let promised_life = ip["preview"]["Life"].as_f64().unwrap_or(0.0);
+        let after_eq = sup.equip_item(cand, Some("Ring 1")).expect("equip item");
+        let actual_life = after_eq["vitals"]["Life"].as_f64().unwrap_or(0.0);
+        assert!(
+            (promised_life - actual_life).abs() < 1.0,
+            "item preview life {promised_life} != actual {actual_life}"
+        );
+        sup.undo().expect("undo ring equip");
+
+        // (d) Support gem ranked promise == add/swap result (B08)
+        let grp_idx = sup.get_snapshot().unwrap()["skills"]["mainSocketGroup"].as_u64().unwrap_or(1);
+        let ranked = sup
+            .list_gems_ranked(serde_json::json!({
+                "groupIndex": grp_idx,
+                "mode": "support",
+                "limit": 5
+            }))
+            .expect("list_gems_ranked");
+        if let Some(best) = ranked["gems"].as_array().and_then(|a| a.first()) {
+            let base_dps = sup.get_snapshot().unwrap()["vitals"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+            let promised_diff = best["dpsDiff"].as_f64().unwrap_or(0.0);
+            let gid = best["gemId"].as_str().unwrap();
+            let gname = best["name"].as_str().unwrap();
+            let glevel = best["defaultLevel"].as_u64().unwrap_or(1);
+            let after_gem = if best["actionMode"].as_str() == Some("swap") {
+                let r_idx = best["replaceGemIndex"].as_u64().unwrap();
+                sup.skill_action(serde_json::json!({
+                    "op": "replace_gem",
+                    "groupIndex": grp_idx,
+                    "gemIndex": r_idx,
+                    "gemId": gid,
+                    "gemName": gname,
+                    "level": glevel,
+                    "quality": 0
+                }))
+                .expect("swap gem")
+            } else {
+                sup.skill_action(serde_json::json!({
+                    "op": "add_gem",
+                    "groupIndex": grp_idx,
+                    "gemId": gid,
+                    "gemName": gname,
+                    "level": glevel,
+                    "quality": 0
+                }))
+                .expect("add gem")
+            };
+            let actual_diff = after_gem["vitals"]["CombinedDPS"].as_f64().unwrap_or(0.0) - base_dps;
+            assert!(
+                (promised_diff - actual_diff).abs() < 2.0,
+                "support promise {promised_diff} != actual {actual_diff} for {gname}"
+            );
+            sup.undo().expect("undo gem change");
+        }
+
+        // (e) Anoint promise == equipped amulet anoint result
+        let acat = sup
+            .crafter_catalog(serde_json::json!({
+                "slotName": "Amulet",
+                "rankAnoints": true,
+                "anointSortBy": "dps"
+            }))
+            .expect("anoint catalog");
+        if let Some(top_a) = acat["anoints"].as_array().and_then(|a| a.first()) {
+            let aname = top_a["name"].as_str().unwrap();
+            let am_base = acat["selectedBase"]["name"].as_str().unwrap();
+            let prev_a = sup
+                .crafter_build_item(serde_json::json!({
+                    "action": "preview",
+                    "slotName": "Amulet",
+                    "name": "Test Amulet",
+                    "baseName": am_base,
+                    "anointName": aname
+                }))
+                .expect("preview anoint");
+            let promised = prev_a["preview"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+            let eq_a = sup
+                .crafter_build_item(serde_json::json!({
+                    "action": "equip",
+                    "slotName": "Amulet",
+                    "name": "Test Amulet",
+                    "baseName": am_base,
+                    "anointName": aname
+                }))
+                .expect("equip anoint");
+            let actual = eq_a["snapshot"]["vitals"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+            assert!(
+                (promised - actual).abs() < 1.0,
+                "anoint preview {promised} != actual {actual}"
+            );
+        }
+    }
+
+    // === META-INVARIANT SUITE 2: Full Scan == Ranked List (B06, B07, B18) ===
+    #[test]
+    fn test_invariant_full_scan_equals_ranked_list() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        let snap = sup.load_golden("invoker_monk").expect("load invoker_monk");
+        let grp_idx = snap["skills"]["mainSocketGroup"].as_u64().unwrap_or(1);
+
+        // Supports (B06): full scan, no 35 cap
+        let sres = sup
+            .list_gems_ranked(serde_json::json!({
+                "groupIndex": grp_idx,
+                "mode": "support",
+                "limit": 10
+            }))
+            .expect("supports");
+        let s_checked = sres["checkedCount"].as_u64().unwrap_or(0);
+        let s_total = sres["totalCompatible"].as_u64().unwrap_or(0);
+        assert!(s_total > 35 && s_checked == s_total, "B06 expected full support scan: {s_checked}/{s_total}");
+        let sgems = sres["gems"].as_array().unwrap();
+        for w in sgems.windows(2) {
+            assert!(
+                w[0]["dpsPct"].as_f64().unwrap_or(0.0) + 1e-6 >= w[1]["dpsPct"].as_f64().unwrap_or(0.0),
+                "supports must be sorted descending"
+            );
+        }
+
+        // Uniques (B07 / B18): full scan for Body Armour, no duplicate variant lines
+        let ures = sup
+            .search_uniques_ranked(serde_json::json!({
+                "slotName": "Body Armour",
+                "rollPct": 50,
+                "sortBy": "dps",
+                "limit": 20
+            }))
+            .expect("body armour uniques");
+        let u_checked = ures["checkedCount"].as_u64().unwrap_or(0);
+        let u_total = ures["totalMatches"].as_u64().unwrap_or(0);
+        assert!(u_total > 25 && u_checked == u_total, "B07 expected full unique scan: {u_checked}/{u_total}");
+        for u in ures["uniques"].as_array().unwrap() {
+            let vlen = u["variants"].as_array().map(|a| a.len()).unwrap_or(0);
+            if vlen > 1 {
+                assert_eq!(
+                    u["selectedVariant"].as_u64(),
+                    Some(vlen as u64),
+                    "B18 multi-variant unique must default to latest/current variant: {}",
+                    u["name"]
+                );
+                for m in u["mods"].as_array().unwrap_or(&vec![]) {
+                    let ms = m.as_str().unwrap_or("");
+                    assert!(
+                        !ms.starts_with("Variant:") && !ms.contains("{variant:"),
+                        "B18 displayed mod line must be resolved to active variant: {ms}"
+                    );
+                }
+            }
+        }
+
+        // Anoints (B07): full recipe-valid scan, no 75 cap, every anoint has non-empty recipe
+        let acat = sup
+            .crafter_catalog(serde_json::json!({
+                "slotName": "Amulet",
+                "rankAnoints": true,
+                "anointSortBy": "dps"
+            }))
+            .expect("anoints");
+        let a_checked = acat["anointCheckedCount"].as_u64().unwrap_or(0);
+        let a_total = acat["anointTotalCount"].as_u64().unwrap_or(0);
+        assert!(a_total > 75 && a_checked == a_total, "B07 expected full anoint scan: {a_checked}/{a_total}");
+        for a in acat["anoints"].as_array().unwrap() {
+            let rec = a["recipe"].as_array().expect("recipe array");
+            assert!(!rec.is_empty(), "B07 every listed anoint must have a Distilled Emotion recipe: {}", a);
+        }
+    }
+
+    // === META-INVARIANT SUITE 3: Deterministic Across Restarts ===
+    #[test]
+    fn test_invariant_deterministic_across_restarts() {
+        let s1 = EngineSupervisor::discover(repo_root()).expect("worker 1");
+        let s2 = EngineSupervisor::discover(repo_root()).expect("worker 2");
+        let snap1 = s1.load_golden("invoker_monk").unwrap();
+        let _ = s2.load_golden("invoker_monk").unwrap();
+        let gi = snap1["skills"]["mainSocketGroup"].as_u64().unwrap_or(1);
+
+        let u1 = s1.search_uniques_ranked(serde_json::json!({ "slotName": "Helmet", "limit": 10 })).unwrap();
+        let u2 = s2.search_uniques_ranked(serde_json::json!({ "slotName": "Helmet", "limit": 10 })).unwrap();
+        let unames = |v: &serde_json::Value| -> Vec<String> {
+            v["uniques"].as_array().unwrap().iter().map(|x| x["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(unames(&u1), unames(&u2), "unique rankings must be deterministic across restarts");
+
+        let g1 = s1.list_gems_ranked(serde_json::json!({ "groupIndex": gi, "mode": "support", "limit": 10 })).unwrap();
+        let g2 = s2.list_gems_ranked(serde_json::json!({ "groupIndex": gi, "mode": "support", "limit": 10 })).unwrap();
+        let gnames = |v: &serde_json::Value| -> Vec<String> {
+            v["gems"].as_array().unwrap().iter().map(|x| x["gemId"].as_str().unwrap().to_string()).collect()
+        };
+        assert_eq!(gnames(&g1), gnames(&g2), "support rankings must be deterministic across restarts");
+
+        let c1 = s1.crafter_catalog(serde_json::json!({ "slotName": "Boots", "itemLevel": 82 })).unwrap();
+        let c2 = s2.crafter_catalog(serde_json::json!({ "slotName": "Boots", "itemLevel": 82 })).unwrap();
+        assert_eq!(c1["prefixes"], c2["prefixes"], "crafter prefixes must be deterministic");
+        assert_eq!(c1["suffixes"], c2["suffixes"], "crafter suffixes must be deterministic");
+
+        let t1 = s1.trade_suggest_slot(serde_json::json!({ "slotName": "Ring 1", "mode": "balanced" })).unwrap();
+        let t2 = s2.trade_suggest_slot(serde_json::json!({ "slotName": "Ring 1", "mode": "balanced" })).unwrap();
+        assert_eq!(t1["suggestions"], t2["suggestions"], "trade suggestions must be deterministic");
+    }
+
+    // === META-INVARIANT SUITE 4: Bad XML / Share Code Harmless (B02) ===
+    #[test]
+    fn test_invariant_bad_xml_harmless() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        let base = sup.load_golden("invoker_monk").expect("load invoker_monk");
+        let dps0 = base["vitals"]["CombinedDPS"].as_f64().unwrap_or(0.0);
+        let ehp0 = base["vitals"]["TotalEHP"].as_f64().unwrap_or(0.0);
+
+        for bad in ["hello", "<PathOfBuilding2><Build", "<NotPoB><Foo/></NotPoB>", ""] {
+            let err = sup.load_xml(bad, "bad").expect_err("invalid XML must fail");
+            let msg = err.to_string();
+            assert!(
+                !msg.contains("stack traceback:") && !msg.contains("Modules/Common.lua"),
+                "B02/B22 error must be plain English, got: {msg}"
+            );
+            let after = sup.get_snapshot().expect("snapshot intact");
+            assert_eq!(after["vitals"]["CombinedDPS"].as_f64().unwrap_or(0.0), dps0);
+            assert_eq!(after["vitals"]["TotalEHP"].as_f64().unwrap_or(0.0), ehp0);
+            assert!(sup.export_xml().expect("export_xml still works").contains("</PathOfBuilding"));
+        }
+        assert!(sup.load_share_code("hello", "bad").is_err());
+    }
+
+    // === META-INVARIANT SUITE 5: Compare With Self Normalized (B04) ===
+    #[test]
+    fn test_invariant_compare_self_normalized() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        let orig = sup.load_golden("invoker_monk").expect("load invoker_monk");
+        let orig_xml = sup.export_xml().expect("export original xml");
+
+        // Change config option on active build so raw snapshots differ
+        let _ = sup.set_config(serde_json::json!({ "key": "enemyIsBoss", "value": "Pinnacle" }));
+        let cmp = CompareManager::new(repo_root());
+        let report = cmp
+            .load_reference_with_mode(&sup, "xml", &orig_xml, Some("Self Copy"), Some("normalized"))
+            .expect("normalized self compare");
+        assert_eq!(report["skillsComparable"].as_bool(), Some(true));
+        let dps_row = report["vitalsDiff"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["key"].as_str() == Some("CombinedDPS"))
+            .expect("CombinedDPS diff row");
+        assert!(
+            dps_row["pct"].as_f64().unwrap_or(99.0).abs() < 0.01,
+            "B04 normalized self compare must show 0% DPS diff, got {}",
+            dps_row
+        );
+        let diffs: Vec<_> = report["gearDiff"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g["same"].as_bool() == Some(false))
+            .collect();
+        assert!(diffs.is_empty(), "B04 self compare must show 0 gear diffs, got {:?}", diffs);
+
+        // Equip an amulet with an anoint -> exactly 1 gear diff (Amulet)
+        let _ = orig;
+        let am_cat = sup.crafter_catalog(serde_json::json!({ "slotName": "Amulet" })).unwrap();
+        let am_base = am_cat["selectedBase"]["name"].as_str().unwrap();
+        let an_name = am_cat["anoints"][0]["name"].as_str().unwrap();
+        sup.crafter_build_item(serde_json::json!({
+            "action": "equip",
+            "slotName": "Amulet",
+            "name": "Anoint Test",
+            "baseName": am_base,
+            "anointName": an_name
+        }))
+        .expect("equip anodized amulet");
+        let rep2 = cmp.compare_current_with_mode(&sup, Some("normalized")).expect("recompare");
+        let diffs2: Vec<&str> = rep2["gearDiff"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g["same"].as_bool() == Some(false))
+            .filter_map(|g| g["slotName"].as_str())
+            .collect();
+        assert_eq!(diffs2, vec!["Amulet"], "B04 single amulet change must produce 1 diff");
+    }
+
+    // === Feature Regression Tests: Jewels, Base-Filtered Crafter, Runes B16, Guided Trade B09, Spirit B10, B11/B12/B17/F01 ===
+    #[test]
+    fn test_character_json_imports_passive_tree_jewels() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        // Verified connected Monk path to jewelSlots[52] == 32671 (x: 51) so BuildAllDependsAndPaths keeps it allocated
+        let socket_nid: u64 = 32671;
+
+        let char_json = serde_json::json!({
+            "character": {
+                "name": "JewelTestHero",
+                "class": "Monk",
+                "level": 75,
+                "league": "Standard",
+                "passives": {
+                    "hashes": [32671, 34300, 31888, 29408, 11604, 56045, 61196, 8975, 53960, 17248, 55342, 10364],
+                    "jewels": [{
+                        "id": "test-jewel-1",
+                        "ilvl": 75,
+                        "name": "Sol Scar",
+                        "baseType": "Ruby",
+                        "typeLine": "Ruby",
+                        "frameType": 2,
+                        "inventoryId": "PassiveJewels",
+                        "x": 51,
+                        "explicitMods": ["10% increased maximum Life", "12% increased Fire Damage"]
+                    }]
+                },
+                "equipment": []
+            }
+        });
+        let snap = sup
+            .load_character_json(&char_json.to_string(), "JewelTestHero")
+            .expect("load_character_json with jewel");
+        let j_arr = snap["tree"]["jewels"].as_array().expect("tree.jewels");
+        let j_slots = snap["jewelSlots"].as_array().expect("jewelSlots");
+        assert!(
+            j_arr.iter().any(|j| j["nodeId"].as_u64() == Some(socket_nid) && j["itemName"].as_str().unwrap_or("").contains("Sol Scar")),
+            "expected Sol Scar in tree.jewels at node {socket_nid}, got: {j_arr:?}"
+        );
+        assert!(
+            j_slots.iter().any(|j| j["nodeId"].as_u64() == Some(socket_nid) && j["empty"].as_bool() == Some(false)),
+            "expected non-empty jewelSlots entry at node {socket_nid}, got: {j_slots:?}"
+        );
+    }
+
+    #[test]
+    fn test_crafter_catalog_filters_by_chosen_base() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        sup.load_golden("titan_warrior").expect("load titan_warrior");
+
+        // Two Hand Sword must NOT offer Spell Skills, Minion Skills, or Spell Damage
+        let sw_cat = sup
+            .crafter_catalog(serde_json::json!({
+                "slotName": "Two Hand Sword",
+                "itemLevel": 82
+            }))
+            .expect("2h sword catalog");
+        for m in sw_cat["prefixes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(sw_cat["suffixes"].as_array().unwrap().iter())
+        {
+            let prev = m["preview"].as_str().unwrap_or("");
+            assert!(
+                !prev.contains("Minion Skills") && !prev.contains("Spell Skills") && !prev.contains("Spell Damage"),
+                "B21 Greatsword must not offer caster/minion mod: {prev}"
+            );
+        }
+
+        // Boots must include Movement Speed and reject impossible 6-socket / +5 Melee items unless allowFantasy
+        let bt_cat = sup
+            .crafter_catalog(serde_json::json!({
+                "slotName": "Boots",
+                "baseName": "Tasalian Greaves",
+                "itemLevel": 82
+            }))
+            .expect("boots catalog");
+        assert!(
+            bt_cat["prefixes"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .any(|b| b["name"].as_str().unwrap_or("").contains("Marketplace Candidate")),
-            "saved marketplace candidate must appear in benchItems"
+                .any(|m| m["preview"].as_str().unwrap_or("").contains("Movement Speed")),
+            "B21 Tasalian Greaves must offer Movement Speed"
+        );
+        let base_name = bt_cat["selectedBase"]["name"].as_str().unwrap();
+        assert!(
+            sup.crafter_build_item(serde_json::json!({
+                "action": "preview",
+                "slotName": "Boots",
+                "baseName": base_name,
+                "sockets": 6,
+                "itemLevel": 82
+            }))
+            .is_err(),
+            "B21 6-socket boots must be rejected when allowFantasy=false"
+        );
+        assert!(
+            sup.crafter_build_item(serde_json::json!({
+                "action": "preview",
+                "slotName": "Boots",
+                "baseName": base_name,
+                "prefixes": ["+5 to Level of all Melee Skills"],
+                "itemLevel": 82,
+                "allowFantasy": false
+            }))
+            .is_err(),
+            "B21 impossible Melee level prefix on boots must be rejected when allowFantasy=false"
+        );
+        assert!(
+            sup.crafter_build_item(serde_json::json!({
+                "action": "preview",
+                "slotName": "Boots",
+                "baseName": base_name,
+                "prefixes": ["+5 to Level of all Melee Skills"],
+                "sockets": 6,
+                "itemLevel": 82,
+                "allowFantasy": true
+            }))
+            .is_ok(),
+            "B21 allowFantasy=true should allow theorycraft override"
+        );
+    }
+
+    #[test]
+    fn test_rune_socket_counting_b16() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        sup.load_golden("titan_warrior").expect("load titan_warrior");
+
+        let two_same = "Rarity: RARE\nTest Boots\nIron Greaves\nSockets: S S\nImplicits: 2\n{rune}20% increased Armour, Evasion and Energy Shield\n{rune}20% increased Armour, Evasion and Energy Shield\nRune: Iron Rune\nRune: Iron Rune";
+        let prev1 = sup.preview_item(two_same, Some("Boots")).expect("preview 2 same runes").data;
+        assert_eq!(prev1["item"]["sockets"].as_u64(), Some(2));
+        assert_eq!(prev1["item"]["usedRunes"].as_u64(), Some(2), "B16 two identical runes must count as 2");
+
+        let one_empty = "Rarity: RARE\nTest Helm\nIron Crown\nSockets: S S\nImplicits: 1\n{rune}20% increased Armour, Evasion and Energy Shield\nRune: Iron Rune\nRune: None";
+        let prev2 = sup.preview_item(one_empty, Some("Helmet")).expect("preview 1 rune + None").data;
+        assert_eq!(prev2["item"]["sockets"].as_u64(), Some(2));
+        assert_eq!(prev2["item"]["usedRunes"].as_u64(), Some(1), "B16 Rune: None must count as empty");
+    }
+
+    #[test]
+    fn test_guided_trade_slot_valid_affixes_meta_and_weapon_dps_floor() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        // Empty weapon slot on Spark Sorceress (B09 findFirstBaseOfType fix)
+        sup.load_golden("stormweaver_spark").expect("load stormweaver_spark");
+        let _ = sup.item_bench_action(serde_json::json!({ "op": "unequip", "slotName": "Weapon 1" }));
+        let wand_sugg = sup
+            .trade_suggest_slot(serde_json::json!({ "slotName": "Weapon 1", "mode": "dps" }))
+            .expect("empty weapon trade suggest");
+        assert!(
+            !wand_sugg["suggestions"].as_array().unwrap().is_empty(),
+            "B09 empty caster weapon slot must yield non-empty trade suggestions"
+        );
+
+        // Body Armour must NOT emit Attack Speed (explicit.stat_681332047 / 210067635)
+        let ba_sugg = sup
+            .trade_suggest_slot(serde_json::json!({ "slotName": "Body Armour", "mode": "balanced" }))
+            .expect("body armour suggest");
+        for s in ba_sugg["suggestions"].as_array().unwrap() {
+            let sid = s["id"].as_str().unwrap_or("");
+            assert!(
+                sid != "explicit.stat_681332047" && sid != "explicit.stat_210067635",
+                "B09 Body Armour must never suggest Attack Speed: {s}"
+            );
+        }
+
+        // Equipped weapon build has +5% Beat-Equipped Weapon DPS floor in queryJson
+        sup.load_golden("titan_warrior").expect("load titan_warrior");
+        let w_sugg = sup
+            .trade_suggest_slot(serde_json::json!({ "slotName": "Weapon 1", "mode": "dps" }))
+            .expect("titan weapon suggest");
+        let eq_dps = w_sugg["equippedWeaponDps"].as_u64().unwrap_or(0);
+        let min_dps = w_sugg["suggestedMinWeaponDps"].as_u64().unwrap_or(0);
+        assert!(eq_dps > 0 && min_dps > eq_dps, "expected suggestedMinWeaponDps ({min_dps}) > eq_dps ({eq_dps})");
+        let q = sup
+            .trade_generate_query(serde_json::json!({
+                "slotName": "Weapon 1",
+                "mode": "dps",
+                "minWeaponDps": min_dps
+            }))
+            .expect("weapon trade query");
+        let qjson: serde_json::Value = serde_json::from_str(q["queryJson"].as_str().unwrap()).unwrap();
+        assert_eq!(qjson["filters"]["equipment_filters"]["filters"]["dps"]["min"].as_u64(), Some(min_dps));
+
+        // Flask returns unsupported cleanly
+        let fl = sup
+            .trade_suggest_slot(serde_json::json!({ "slotName": "Flask 1" }))
+            .expect("flask suggest");
+        assert_eq!(fl["unsupported"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn test_negative_spirit_verdict_warning() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        sup.load_golden("invoker_monk").expect("load invoker_monk");
+        // Equip a chest granting +100 Spirit? Even simpler: check Body Armour slot preview with a synthetic -Spirit modifier
+        let drain_item = "Rarity: RARE\nSpirit Drain\nGold Ring\nImplicits: 0\n-200 to Spirit";
+        let prev = sup.preview_item(drain_item, Some("Ring 1")).expect("preview -200 spirit").data;
+        let warns: Vec<&str> = prev["reqWarnings"]
+            .as_array()
+            .expect("reqWarnings")
+            .iter()
+            .filter_map(|w| w.as_str())
+            .collect();
+        assert!(
+            warns.iter().any(|w| w.contains("Spirit would be")),
+            "B10 negative Spirit must trigger explicit red warning, got {:?}",
+            warns
+        );
+    }
+
+    #[test]
+    fn test_b11_b12_b13_b17_f01_regressions() {
+        let sup = EngineSupervisor::discover(repo_root()).expect("worker");
+        // B11: Adding Spark on Lv 30 character picks a legal level < 18
+        sup.new_blank_build(3, "Lv30Sorc").expect("blank sorc");
+        sup.set_character(serde_json::json!({ "level": 30 })).expect("set level 30");
+        let after_g = sup
+            .skill_action(serde_json::json!({ "op": "create_group", "label": "Main" }))
+            .expect("new group");
+        let gi = after_g["skills"]["groups"].as_array().unwrap().last().unwrap()["index"].as_u64().unwrap();
+        let after_spark = sup
+            .skill_action(serde_json::json!({ "op": "add_gem", "groupIndex": gi, "gemName": "Spark" }))
+            .expect("add spark at lv 30");
+        let spark_lvl = after_spark["skills"]["groups"]
+            .as_array()
+            .unwrap()
+            .last()
+            .unwrap()["gems"][0]["level"]
+            .as_u64()
+            .unwrap_or(99);
+        assert!(spark_lvl < 18, "B11 Spark added at Lv 30 must not default to Lv 18, got {spark_lvl}");
+
+        // B12: Active skill picker deduplicates Spark
+        let active_spark = sup
+            .list_gems_ranked(serde_json::json!({ "groupIndex": gi, "mode": "active", "search": "spark", "showAll": false, "limit": 20 }))
+            .expect("active spark list");
+        let spark_count = active_spark["gems"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|g| g["name"].as_str().map(|n| n.eq_ignore_ascii_case("Spark")).unwrap_or(false))
+            .count();
+        assert_eq!(spark_count, 1, "B12 searching 'spark' must yield exactly 1 Spark gem");
+
+        // B17: Deleting skill group 1 while mainSocketGroup == 2 keeps mainSocketGroup pointing at the same skill (index 1)
+        let after_g2 = sup
+            .skill_action(serde_json::json!({ "op": "create_group", "label": "KeepMain" }))
+            .expect("new group 2");
+        let g2_idx = after_g2["skills"]["groups"].as_array().unwrap().last().unwrap()["index"].as_u64().unwrap();
+        sup.skill_action(serde_json::json!({ "op": "select_main", "groupIndex": g2_idx }))
+            .expect("select main group 2");
+        let after_del = sup
+            .skill_action(serde_json::json!({ "op": "delete_group", "groupIndex": 1 }))
+            .expect("delete group 1");
+        assert_eq!(
+            after_del["skills"]["mainSocketGroup"].as_u64(),
+            Some(g2_idx - 1),
+            "B17 deleting group above main must decrement mainSocketGroup"
+        );
+
+        // F01 & B20: LowestMaxHit works, unknown stat returns Err
+        sup.load_golden("titan_warrior").expect("load titan_warrior");
+        let mh = sup.tree_power_report("LowestMaxHit", 6, 5).expect("LowestMaxHit report");
+        assert!(
+            !mh.data["top"].as_array().expect("LowestMaxHit top array").is_empty(),
+            "F01 LowestMaxHit report must return ranked notables"
+        );
+        assert!(
+            sup.tree_power_report("UnknownFakeStat", 4, 5).is_err(),
+            "B20 unknown power_report stat must error explicitly"
         );
     }
 }

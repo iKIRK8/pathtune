@@ -157,6 +157,7 @@ export interface WeakestSlot {
   empty: boolean;
   dpsContributionPct: number;
   ehpContributionPct: number;
+  sustainWarnings?: string[];
   score: number;
 }
 
@@ -483,6 +484,7 @@ export interface ItemPreviewPayload {
     validSlots: string[];
   };
   rawText?: string;
+  unrecognizedLines?: string[];
   equippedItem?: BenchItem | null;
   reqWarnings?: string[];
   slotName: string;
@@ -519,6 +521,7 @@ export interface HealthStatus {
   buildRev: number;
   canUndo: boolean;
   canRedo: boolean;
+  xmlHash?: string;
   cache: {
     capacity: number;
     len: number;
@@ -545,6 +548,7 @@ export interface SavedBuildMeta {
   className: string;
   ascendClassName: string;
   modifiedEpochS: number;
+  xmlHash?: string;
 }
 
 export interface LibraryState {
@@ -638,18 +642,27 @@ export interface RankedGemEntry {
   gemId: string;
   name: string;
   isSupport: boolean;
+  defaultLevel?: number;
   dpsDiff: number;
   dpsPct: number;
   ehpDiff: number;
   spiritDelta: number;
-  alreadyIn: "" | "same_group" | "other_group";
+  alreadyIn: "" | "same_group" | "other_group" | "same_slot";
+  actionMode?: "add" | "swap";
+  replaceGemIndex?: number | null;
+  replaceGemName?: string | null;
   rank: number;
 }
 
 export interface RankedGemsResponse {
   groupIndex: number;
   mode: "support" | "active";
+  checkedCount?: number;
   totalCompatible: number;
+  hiddenCount?: number;
+  actionMode?: "add" | "swap";
+  replaceGemIndex?: number | null;
+  replaceGemName?: string | null;
   gems: RankedGemEntry[];
 }
 
@@ -661,15 +674,22 @@ export interface RankedUniqueEntry {
   rarity: string;
   raw: string;
   mods: string[];
+  variants?: string[];
+  selectedVariant?: number;
   dpsDiff: number;
   dpsPct: number;
   ehpDiff: number;
   ehpPct: number;
+  physHitPct?: number;
+  weakestHitPct?: number;
 }
 
 export interface RankedUniquesResponse {
+  checkedCount?: number;
+  totalMatches?: number;
   totalScanned: number;
   rollPct: number;
+  sortBy?: string;
   uniques: RankedUniqueEntry[];
 }
 
@@ -678,8 +698,22 @@ export interface CrafterBase {
   type: string;
   subType: string;
   reqLevel: number;
+  reqStr?: number;
+  reqDex?: number;
+  reqInt?: number;
   socketLimit: number;
   implicit: string;
+  weaponStats?: string;
+  armourStats?: string;
+}
+
+export interface CrafterModTier {
+  id: string;
+  tier: number;
+  level: number;
+  affix: string;
+  line: string;
+  preview: string;
 }
 
 export interface CrafterMod {
@@ -690,6 +724,8 @@ export interface CrafterMod {
   level: number;
   line: string;
   preview: string;
+  metaTier?: "core" | "popular" | "";
+  tiers?: CrafterModTier[];
 }
 
 export interface CrafterRune {
@@ -702,19 +738,39 @@ export interface CrafterAnoint {
   nodeId: number;
   name: string;
   stats: string;
+  recipe?: string[];
   dpsPct: number;
   ehpPct: number;
+  physHitPct?: number;
+  weakestHitPct?: number;
+}
+
+export interface BuildArchetype {
+  primaryKind: string;
+  damageStyle: string;
+  defenseStyle: string;
+  usesCrit: boolean;
+  skillName: string;
+  weaponType: string;
+  label: string;
 }
 
 export interface CrafterCatalog {
   slotName: string;
   resolvedSlot?: string;
+  itemLevel?: number;
+  allowFantasy?: boolean;
+  archetype?: BuildArchetype;
+  selectedBase?: CrafterBase | null;
   bases: CrafterBase[];
   prefixes: CrafterMod[];
   suffixes: CrafterMod[];
   runes: CrafterRune[];
   corruptions: Array<{ id: string; line: string }>;
   anoints: CrafterAnoint[];
+  anointCheckedCount?: number;
+  anointTotalCount?: number;
+  anointSortBy?: string;
 }
 
 export interface CalcsRow {
@@ -752,6 +808,11 @@ export interface StatBreakdown {
 }
 
 export interface CompareReport {
+  mode?: "normalized" | "as_saved";
+  skillsComparable?: boolean;
+  skillMismatchNote?: string | null;
+  mineAssumptions?: string[];
+  refAssumptions?: string[];
   mineMeta: BuildMeta;
   refMeta: BuildMeta;
   summary: string[];
@@ -772,6 +833,7 @@ export interface CompareReport {
   gearDiff: Array<{
     slotName: string;
     same: boolean;
+    changeNote?: string;
     mineName: string;
     mineRarity: string;
     mineRaw: string;
@@ -794,15 +856,63 @@ export interface TradeWeightEntry {
   ehpPct: number;
 }
 
+export interface TradeSuggestedStat {
+  id: string;
+  hash?: number;
+  label: string;
+  affixType: string;
+  metaTag: "core" | "meta" | "";
+  weight: number;
+  dpsPct: number;
+  ehpPct: number;
+  physHitPct: number;
+  weakestHitPct: number;
+  onCurrent: boolean;
+  currentLine: string;
+  defaultState: "weight" | "require" | "off";
+}
+
+export interface TradeSlotSuggestion {
+  slotName: string;
+  unsupported: boolean;
+  unsupportedReason?: string;
+  league: string;
+  leagueKnown: boolean;
+  mode?: string;
+  category?: string;
+  archetype?: BuildArchetype;
+  equippedName?: string;
+  equippedBase?: string;
+  equippedWeaponDps?: number;
+  suggestedMinWeaponDps?: number;
+  maxReqLevel?: number;
+  baseOptions: string[];
+  ilvlPresets: number[];
+  resistDeficits: Array<{ key: string; id: string; label: string; needed: number }>;
+  spiritNeeded: number;
+  suggestions: TradeSuggestedStat[];
+}
+
 export interface TradeQueryResult {
   slotName: string;
   league: string;
+  leagueKnown?: boolean;
   mode: string;
+  filterMode?: "weighted" | "manual";
   category?: string;
   status?: string;
   url: string;
   queryJson: string;
   weights: TradeWeightEntry[];
+  requiredFilters?: Array<{ id: string; label: string; min?: number }>;
+  floors?: {
+    minIlvl?: number;
+    maxReqLevel?: number;
+    minWeaponDps?: number;
+    maxPrice?: number;
+    currency?: string;
+    baseType?: string;
+  };
 }
 
 export interface PartyState {

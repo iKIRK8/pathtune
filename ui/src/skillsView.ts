@@ -23,6 +23,7 @@ const uiState: {
     mode: "support" | "active";
     replaceGemIndex: number | null;
     search: string;
+    showAll: boolean;
     loading: boolean;
     result: RankedGemsResponse | null;
     error: string;
@@ -56,23 +57,39 @@ function renderInlineGemPicker(ctx: SkillsViewCtx): string {
   const { esc, fmtSignedPct, deltaClass } = ctx;
   const p = uiState.picker;
   if (!p) return "";
+  const isAutoSwap = Boolean(!p.replaceGemIndex && p.result?.actionMode === "swap" && p.result?.replaceGemName);
+  const checkedTxt = p.result
+    ? p.mode === "support"
+      ? `Checked ${p.result.checkedCount ?? p.result.totalCompatible} of ${p.result.totalCompatible} compatible supports`
+      : `${p.result.totalCompatible} skill gem${p.result.totalCompatible === 1 ? "" : "s"}${!p.showAll && p.result.hiddenCount ? ` (${p.result.hiddenCount} hidden non-player)` : ""}`
+    : "";
   return `
     <div class="card picker-drawer inline-gem-picker" id="gem-picker-panel">
       <div class="panel-header-row" style="margin-bottom:8px;">
         <div>
-          <strong>${p.replaceGemIndex ? `Replace Gem #${p.replaceGemIndex}` : p.mode === "support" ? "Add DPS-Ranked Support Gem" : "Add Active Skill Gem"}</strong>
-          <span class="muted"> &middot; Group #${p.groupIndex}${p.result ? ` (${p.result.totalCompatible} compatible)` : ""}</span>
+          <strong>${p.replaceGemIndex ? `Replace Gem #${p.replaceGemIndex}` : isAutoSwap ? `Swap Weakest Support (${esc(p.result?.replaceGemName)})` : p.mode === "support" ? "Add DPS-Ranked Support Gem" : "Add Active Skill Gem"}</strong>
+          <span class="muted"> &middot; Group #${p.groupIndex}${checkedTxt ? ` &middot; ${esc(checkedTxt)}` : ""}</span>
         </div>
         <button type="button" id="btn-picker-close" class="btn btn-xs">Close</button>
       </div>
-      <div class="btn-row" style="margin-bottom:8px;">
+      ${
+        isAutoSwap && p.result?.replaceGemName
+          ? `<div class="small-label muted" style="margin-bottom:6px;">Group has all 5 support sockets filled. Each score below shows the real net change from replacing <strong>${esc(p.result.replaceGemName)}</strong>.</div>`
+          : ""
+      }
+      <div class="btn-row" style="margin-bottom:8px;flex-wrap:wrap;">
         <input id="gem-picker-search" type="search" value="${esc(p.search)}" placeholder="Search PoE 2 gems..." class="field-input field-xs" style="flex:1;min-width:180px;" />
         <button type="button" id="btn-picker-run" class="btn btn-xs btn-primary">Filter &amp; Rank</button>
         <button type="button" id="btn-picker-mode" class="btn btn-xs">${p.mode === "support" ? "Switch to Active" : "Switch to Supports"}</button>
+        ${
+          p.mode === "active"
+            ? `<label class="checkbox-inline" style="font-size:11.5px;"><input type="checkbox" id="chk-picker-show-all" ${p.showAll ? "checked" : ""} /> Show all skills (incl. item/triggered)</label>`
+            : ""
+        }
       </div>
       ${
         p.loading
-          ? `<p class="muted small-label" style="margin:4px 0;">Calculating exact PoB 2 DPS impact for compatible gems…</p>`
+          ? `<p class="muted small-label" style="margin:4px 0;">Scoring every compatible gem…</p>`
           : p.error
             ? `<p class="warn-strip">${esc(p.error)}</p>`
             : !p.result || p.result.gems.length === 0
@@ -104,8 +121,8 @@ function renderInlineGemPicker(ctx: SkillsViewCtx): string {
                         <td class="num tabular ${deltaClass(g.ehpDiff)}">${p.mode === "support" ? `${Math.round(g.ehpDiff)}` : "—"}</td>
                         <td class="num tabular ${g.spiritDelta < 0 ? "text-neg" : ""}">${g.spiritDelta !== 0 ? Math.round(g.spiritDelta) : "0"}</td>
                         <td>
-                          <button type="button" class="btn btn-xs btn-primary btn-pick-gem" data-gem-name="${esc(g.name)}" data-gem-id="${esc(g.gemId)}">
-                            ${p.replaceGemIndex ? "Replace" : "Add"}
+                          <button type="button" class="btn btn-xs btn-primary btn-pick-gem" data-gem-name="${esc(g.name)}" data-gem-id="${esc(g.gemId)}" data-replace-idx="${g.replaceGemIndex ?? p.replaceGemIndex ?? ""}">
+                            ${p.replaceGemIndex ? "Replace" : g.actionMode === "swap" && g.replaceGemName ? `Swap (${esc(g.replaceGemName)})` : "Add"}
                           </button>
                         </td>
                       </tr>
@@ -400,7 +417,9 @@ async function runGemPicker(ctx: SkillsViewCtx): Promise<void> {
       groupIndex: uiState.picker.groupIndex,
       mode: uiState.picker.mode,
       search: uiState.picker.search,
-      limit: 35,
+      showAll: uiState.picker.showAll,
+      replaceGemIndex: uiState.picker.replaceGemIndex ?? undefined,
+      limit: 40,
     });
     if (uiState.picker) {
       uiState.picker.result = res;
@@ -610,7 +629,7 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
       ctx.rerender();
       return;
     }
-    uiState.picker = { groupIndex, mode, replaceGemIndex, search: "", loading: true, result: null, error: "" };
+    uiState.picker = { groupIndex, mode, replaceGemIndex, search: "", showAll: false, loading: true, result: null, error: "" };
     void runGemPicker(ctx);
   };
   document.querySelectorAll<HTMLButtonElement>(".btn-sk-add-support").forEach((el) => {
@@ -633,6 +652,11 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
     uiState.picker.mode = uiState.picker.mode === "support" ? "active" : "support";
     void runGemPicker(ctx);
   });
+  document.getElementById("chk-picker-show-all")?.addEventListener("change", (e) => {
+    if (!uiState.picker) return;
+    uiState.picker.showAll = (e.target as HTMLInputElement).checked;
+    void runGemPicker(ctx);
+  });
   document.getElementById("btn-picker-run")?.addEventListener("click", () => {
     if (!uiState.picker) return;
     uiState.picker.search = (document.getElementById("gem-picker-search") as HTMLInputElement)?.value.trim() || "";
@@ -651,11 +675,13 @@ export function bindSkillsView(ctx: SkillsViewCtx): void {
       const p = uiState.picker;
       const gemName = el.dataset.gemName || "";
       const gemId = el.dataset.gemId || "";
+      const repIdxRaw = el.dataset.replaceIdx || "";
+      const repIdx = repIdxRaw ? Number(repIdxRaw) : p.replaceGemIndex;
       uiState.picker = null;
       playGemSocket();
-      if (p.replaceGemIndex) {
+      if (repIdx && repIdx >= 1) {
         await safeAction(
-          { op: "replace_gem", groupIndex: p.groupIndex, gemIndex: p.replaceGemIndex, gemName, gemId },
+          { op: "replace_gem", groupIndex: p.groupIndex, gemIndex: repIdx, gemName, gemId },
           `Replaced with ${gemName}`
         );
       } else {

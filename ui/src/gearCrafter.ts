@@ -4,6 +4,8 @@ import type {
   BenchItem,
   BuildSnapshot,
   CrafterCatalog,
+  CrafterMod,
+  CrafterModTier,
   Deltas,
   GearSlot,
   ItemArmourData,
@@ -13,8 +15,19 @@ import type {
   RankedUniquesResponse,
   ResistElemState,
   TradeQueryResult,
+  TradeSlotSuggestion,
   Vitals,
 } from "./types";
+
+interface SelectedCraftMod {
+  group: string;
+  id: string;
+  line: string;
+  affix: string;
+  tier: number;
+  level: number;
+  tiers: CrafterModTier[];
+}
 
 export interface GearViewCtx {
   snapshot: BuildSnapshot;
@@ -33,6 +46,8 @@ export interface GearViewCtx {
 }
 
 type CandSourceMode = "paste" | "craft" | "bench" | "unique";
+type SortStat = "dps" | "ehp" | "physHit" | "weakestHit";
+type TradeMode = "dps" | "ehp" | "balanced" | "physHit" | "weakestHit";
 
 const gearState: {
   subTab: "equipped" | "uniques" | "crafter";
@@ -52,48 +67,75 @@ const gearState: {
   inlineCraftLoading: boolean;
   inlineCraftName: string;
   inlineCraftBase: string;
+  inlineCraftItemLevel: number;
+  inlineCraftAllowFantasy: boolean;
   inlineCraftQuality: number;
   inlineCraftSockets: number;
   inlineCraftRollPct: number;
-  inlineCraftPrefixes: string[];
-  inlineCraftSuffixes: string[];
+  inlineCraftPrefixSearch: string;
+  inlineCraftSuffixSearch: string;
+  inlineCraftPrefixes: SelectedCraftMod[];
+  inlineCraftSuffixes: SelectedCraftMod[];
   inlineCraftRuneLine: string;
   inlineCraftAnoint: string;
+  inlineCraftAnointSort: SortStat;
   inlineCraftCorruption: string;
   // Inline Unique quick-try state
   inlineUniqSearch: string;
+  inlineUniqSortBy: SortStat;
+  inlineUniqShowAllWeapons: boolean;
   inlineUniqLoading: boolean;
   inlineUniqResult: RankedUniquesResponse | null;
   // Standalone Unique DB sub-tab state
   uniqSearch: string;
   uniqSlot: string;
   uniqRollPct: number;
+  uniqSortBy: SortStat;
+  uniqShowAllWeapons: boolean;
   uniqLoading: boolean;
   uniqResult: RankedUniquesResponse | null;
   // Standalone Visual Crafter sub-tab state
   craftSlot: string;
   craftBase: string;
   craftName: string;
+  craftItemLevel: number;
+  craftAllowFantasy: boolean;
   craftQuality: number;
   craftSockets: number;
   craftRollPct: number;
-  craftPrefixes: string[];
-  craftSuffixes: string[];
+  craftPrefixSearch: string;
+  craftSuffixSearch: string;
+  craftPrefixes: SelectedCraftMod[];
+  craftSuffixes: SelectedCraftMod[];
   craftRuneLine: string;
   craftAnoint: string;
+  craftAnointSort: SortStat;
   craftCorruption: string;
   craftRankAnoints: boolean;
   craftCatalog: CrafterCatalog | null;
   craftLoading: boolean;
   craftPreview: { rawText: string; deltas: Deltas } | null;
   craftErr: string;
-  // Official PoE 2 Trade Finder state
+  // Guided PoE 2 Trade Filter Builder state
   tradeLeague: string;
   tradeLeagueEdited: boolean;
   tradeStatus: "securable" | "online" | "any";
-  tradeMode: "dps" | "ehp" | "balanced";
+  tradeMode: TradeMode;
+  tradeFilterMode: "weighted" | "manual";
   tradeMaxPrice: string;
   tradeCurrency: string;
+  tradeSuggest: TradeSlotSuggestion | null;
+  tradeSuggestKey: string;
+  tradeSuggestLoading: boolean;
+  tradeMinWeaponDpsEnabled: boolean;
+  tradeMinWeaponDps: string;
+  tradeMaxReqLevelEnabled: boolean;
+  tradeMaxReqLevel: string;
+  tradeBaseType: string;
+  tradeMinIlvl: number;
+  tradeKeepResistsCapped: boolean;
+  tradeKeepSpiritNonNegative: boolean;
+  tradeFilterStates: Record<string, { state: "weight" | "require" | "off"; min: string }>;
   tradeResult: TradeQueryResult | null;
   tradeLoading: boolean;
   tradeErr: string;
@@ -113,44 +155,71 @@ const gearState: {
   inlineCraftLoading: false,
   inlineCraftName: "Crafted Upgrade",
   inlineCraftBase: "",
+  inlineCraftItemLevel: 82,
+  inlineCraftAllowFantasy: false,
   inlineCraftQuality: 20,
   inlineCraftSockets: 1,
   inlineCraftRollPct: 80,
+  inlineCraftPrefixSearch: "",
+  inlineCraftSuffixSearch: "",
   inlineCraftPrefixes: [],
   inlineCraftSuffixes: [],
   inlineCraftRuneLine: "",
   inlineCraftAnoint: "",
+  inlineCraftAnointSort: "dps",
   inlineCraftCorruption: "",
   inlineUniqSearch: "",
+  inlineUniqSortBy: "dps",
+  inlineUniqShowAllWeapons: false,
   inlineUniqLoading: false,
   inlineUniqResult: null,
   uniqSearch: "",
   uniqSlot: "Any",
   uniqRollPct: 50,
+  uniqSortBy: "dps",
+  uniqShowAllWeapons: false,
   uniqLoading: false,
   uniqResult: null,
   craftSlot: "Amulet",
   craftBase: "",
   craftName: "Forged Relic",
+  craftItemLevel: 82,
+  craftAllowFantasy: false,
   craftQuality: 20,
   craftSockets: 0,
   craftRollPct: 80,
+  craftPrefixSearch: "",
+  craftSuffixSearch: "",
   craftPrefixes: [],
   craftSuffixes: [],
   craftRuneLine: "",
   craftAnoint: "",
+  craftAnointSort: "dps",
   craftCorruption: "",
   craftRankAnoints: false,
   craftCatalog: null,
   craftLoading: false,
   craftPreview: null,
   craftErr: "",
-  tradeLeague: "Standard",
+  tradeLeague: "",
   tradeLeagueEdited: false,
   tradeStatus: "securable",
   tradeMode: "balanced",
+  tradeFilterMode: "weighted",
   tradeMaxPrice: "",
   tradeCurrency: "divine",
+  tradeSuggest: null,
+  tradeSuggestKey: "",
+  tradeSuggestLoading: false,
+  tradeMinWeaponDpsEnabled: true,
+  tradeMinWeaponDps: "",
+  tradeMaxReqLevelEnabled: true,
+  tradeMaxReqLevel: "",
+  tradeBaseType: "",
+  tradeMinIlvl: 0,
+  tradeKeepResistsCapped: true,
+  tradeKeepSpiritNonNegative: true,
+  tradeFilterStates: {},
   tradeResult: null,
   tradeLoading: false,
   tradeErr: "",
@@ -541,6 +610,10 @@ function renderVerdictPanel(ctx: GearViewCtx, sel: GearSlot | undefined): string
     }
   }
 
+  const hasCriticalReqWarning = reqWarnings.length > 0;
+  const uncapsResist = capNotes.some((n) => n.kind === "warn");
+  const unrecognizedLines = p.unrecognizedLines || [];
+
   const equippedLabel = sel && !sel.empty ? sel.name : "Empty Slot";
   const dpsUp = d.dpsPct > 0.35;
   const dpsDown = d.dpsPct < -0.35;
@@ -551,7 +624,18 @@ function renderVerdictPanel(ctx: GearViewCtx, sel: GearSlot | undefined): string
   let verdictTitle = `Sidegrade vs. ${equippedLabel}`;
   let verdictSummary = `Negligible change to overall DPS (${fmtSignedPct(d.dpsPct)}) and Survivability (${fmtSignedPct(d.ehpPct)}).`;
 
-  if ((dpsUp && !ehpDown) || (ehpUp && !dpsDown)) {
+  if (hasCriticalReqWarning || uncapsResist) {
+    const gainsAny = dpsUp || ehpUp;
+    verdictTone = gainsAny ? "tradeoff" : "downgrade";
+    const reasonLabel = hasCriticalReqWarning ? "Breaks Spirit / Requirements" : "Uncaps Resistance";
+    verdictTitle = gainsAny
+      ? `Upgrade Stats, But ${reasonLabel} (vs. ${equippedLabel})`
+      : `${reasonLabel} (vs. ${equippedLabel})`;
+    const parts: string[] = [];
+    if (Math.abs(d.dpsPct) >= 0.1) parts.push(`${fmtSignedPct(d.dpsPct)} Attack (${fmtSigned(Math.round(d.dpsDiff))} DPS)`);
+    if (Math.abs(d.ehpPct) >= 0.1) parts.push(`${fmtSignedPct(d.ehpPct)} Defence (${fmtSigned(Math.round(d.ehpDiff))} eHP)`);
+    verdictSummary = `${parts.length > 0 ? parts.join(", ") + " — " : ""}Resolve the red warning below before equipping or buying.`;
+  } else if ((dpsUp && !ehpDown) || (ehpUp && !dpsDown)) {
     verdictTone = "upgrade";
     verdictTitle = `Upgrade vs. ${equippedLabel} — Worth Buying / Equipping`;
     const parts: string[] = [];
@@ -617,16 +701,21 @@ function renderVerdictPanel(ctx: GearViewCtx, sel: GearSlot | undefined): string
       </div>
 
       ${
-        reqWarnings.length > 0 || capNotes.length > 0
+        reqWarnings.length > 0 || capNotes.length > 0 || unrecognizedLines.length > 0
           ? `<div class="verdict-alerts">
-              ${reqWarnings.map((w) => `<div class="verdict-alert verdict-alert-warn"><strong>Requirement Alert:</strong> ${esc(w)}</div>`).join("")}
+              ${reqWarnings.map((w) => `<div class="verdict-alert verdict-alert-danger"><strong>Warning:</strong> ${esc(w)}</div>`).join("")}
               ${capNotes
                 .map((n) =>
                   n.kind === "warn"
-                    ? `<div class="verdict-alert verdict-alert-warn"><strong>Resistance Alert:</strong> ${esc(n.text)}</div>`
+                    ? `<div class="verdict-alert verdict-alert-danger"><strong>Resistance Alert:</strong> ${esc(n.text)}</div>`
                     : `<div class="verdict-alert verdict-alert-good"><strong>Resistance Cap Reached:</strong> ${esc(n.text)}</div>`
                 )
                 .join("")}
+              ${
+                unrecognizedLines.length > 0
+                  ? `<div class="verdict-alert verdict-alert-warn"><strong>${unrecognizedLines.length} line(s) not understood:</strong> ${unrecognizedLines.map(esc).join(" · ")}</div>`
+                  : ""
+              }
             </div>`
           : ""
       }
@@ -732,20 +821,226 @@ export function renderGearCrafterView(ctx: GearViewCtx): string {
   `;
 }
 
+
+function toSelectedCraftMod(m: CrafterMod): SelectedCraftMod {
+  const tiers = m.tiers && m.tiers.length > 0
+    ? m.tiers
+    : [{ id: m.id, tier: 1, level: m.level, affix: m.affix, line: m.line, preview: m.preview }];
+  const top = tiers[0];
+  return {
+    group: m.group,
+    id: top.id,
+    line: top.line,
+    affix: top.affix,
+    tier: top.tier,
+    level: top.level,
+    tiers,
+  };
+}
+
+function pruneInvalidMods(selected: SelectedCraftMod[], catalogMods: CrafterMod[]): SelectedCraftMod[] {
+  const byGroup = new Map<string, CrafterMod>();
+  for (const m of catalogMods) byGroup.set(m.group, m);
+  const kept: SelectedCraftMod[] = [];
+  for (const s of selected) {
+    const cm = byGroup.get(s.group);
+    if (!cm) continue;
+    const tiers = cm.tiers && cm.tiers.length > 0 ? cm.tiers : [{ id: cm.id, tier: 1, level: cm.level, affix: cm.affix, line: cm.line, preview: cm.preview }];
+    const exact = tiers.find((t) => t.id === s.id) || tiers[0];
+    kept.push({ group: cm.group, id: exact.id, line: exact.line, affix: exact.affix, tier: exact.tier, level: exact.level, tiers });
+  }
+  return kept;
+}
+
+function renderMetaBadge(tier: string | undefined): string {
+  if (tier === "core") return `<span class="meta-badge-core">&starf; Meta Core</span>`;
+  if (tier === "popular" || tier === "meta") return `<span class="meta-badge-pop">Meta</span>`;
+  return "";
+}
+
+function filterCraftMods(list: CrafterMod[], query: string): CrafterMod[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(
+    (m) =>
+      m.preview.toLowerCase().includes(q) ||
+      m.affix.toLowerCase().includes(q) ||
+      m.group.toLowerCase().includes(q)
+  );
+}
+
+function renderCraftModRows(
+  scope: "inline" | "full",
+  kind: "pre" | "suf",
+  mods: CrafterMod[],
+  selected: SelectedCraftMod[],
+  query: string,
+  allowFantasy: boolean,
+  esc: (v: unknown) => string
+): string {
+  const filtered = filterCraftMods(mods, query);
+  const usedGroups = new Set(selected.map((s) => s.group));
+  const atLimit = selected.length >= 3 && !allowFantasy;
+  if (filtered.length === 0) {
+    return `<div class="craft-search-empty small-label muted">No matching modifiers for this base at the selected item level.</div>`;
+  }
+  return filtered
+    .slice(0, 120)
+    .map((m) => {
+      const taken = usedGroups.has(m.group);
+      const disabled = taken || (atLimit && !allowFantasy);
+      const tCount = m.tiers?.length || 1;
+      const topLvl = m.tiers?.[0]?.level ?? m.level;
+      return `
+        <button
+          type="button"
+          class="craft-mod-row ${taken ? "is-taken" : ""}"
+          data-craft-add-scope="${scope}"
+          data-craft-add-kind="${kind}"
+          data-craft-add-group="${esc(m.group)}"
+          ${disabled ? "disabled" : ""}
+        >
+          <span class="craft-mod-main">
+            ${renderMetaBadge(m.metaTier)}
+            <span class="craft-mod-preview">${esc(m.preview)}</span>
+          </span>
+          <span class="craft-mod-meta tabular">${taken ? "Added" : `T1${tCount > 1 ? `/${tCount}` : ""} &middot; iLvl ${topLvl}`}</span>
+        </button>
+      `;
+    })
+    .join("");
+}
+
+function renderSelectedModPills(
+  scope: "inline" | "full",
+  kind: "pre" | "suf",
+  selected: SelectedCraftMod[],
+  esc: (v: unknown) => string
+): string {
+  if (selected.length === 0) return "";
+  return `<ul class="pill-mod-list">
+    ${selected
+      .map(
+        (m, i) => `
+      <li class="pill-mod-item">
+        <span class="pill-mod-text">${esc(m.line.replace(/^\+/, "+"))}</span>
+        <span class="pill-mod-controls">
+          ${
+            m.tiers.length > 1
+              ? `<select class="field-select field-xs craft-tier-sel" data-tier-scope="${scope}" data-tier-kind="${kind}" data-tier-idx="${i}" aria-label="Select modifier tier">
+                  ${m.tiers
+                    .map(
+                      (t) =>
+                        `<option value="${esc(t.id)}" ${t.id === m.id ? "selected" : ""}>T${t.tier} (iLvl ${t.level})</option>`
+                    )
+                    .join("")}
+                 </select>`
+              : `<span class="small-label muted tabular">T${m.tier}</span>`
+          }
+          <button type="button" class="btn-rm-mod ${scope === "inline" ? "btn-inline-rm-mod" : ""}" data-kind="${kind}" data-idx="${i}" aria-label="Remove modifier">&times;</button>
+        </span>
+      </li>`
+      )
+      .join("")}
+  </ul>`;
+}
+
+function renderBaseSpecsSummary(cat: CrafterCatalog, esc: (v: unknown) => string): string {
+  const b = cat.selectedBase;
+  if (!b) return "";
+  const reqs: string[] = [`Lv ${b.reqLevel}`];
+  if (b.reqStr) reqs.push(`${b.reqStr} STR`);
+  if (b.reqDex) reqs.push(`${b.reqDex} DEX`);
+  if (b.reqInt) reqs.push(`${b.reqInt} INT`);
+  return `
+    <div class="craft-base-summary">
+      <span><strong>${esc(b.name)}</strong> &middot; ${reqs.join(", ")} &middot; Max ${b.socketLimit} sock</span>
+      ${b.weaponStats ? `<span class="muted tabular">${esc(b.weaponStats)}</span>` : ""}
+      ${b.armourStats ? `<span class="muted tabular">${esc(b.armourStats)}</span>` : ""}
+      ${b.implicit ? `<span class="muted">Implicit: ${esc(b.implicit)}</span>` : ""}
+    </div>
+  `;
+}
+
+function formatAnointMetric(
+  a: { dpsPct: number; ehpPct: number; physHitPct?: number; weakestHitPct?: number },
+  sortBy: SortStat,
+  fmtSignedPct: GearViewCtx["fmtSignedPct"]
+): string {
+  if (sortBy === "ehp") return `${fmtSignedPct(a.ehpPct)} eHP`;
+  if (sortBy === "physHit") return `${fmtSignedPct(a.physHitPct ?? 0)} Phys Hit`;
+  if (sortBy === "weakestHit") return `${fmtSignedPct(a.weakestHitPct ?? 0)} Weakest Hit`;
+  return `${fmtSignedPct(a.dpsPct)} DPS`;
+}
+
+function renderAnointBlock(
+  scope: "inline" | "full",
+  cat: CrafterCatalog,
+  selectedAnoint: string,
+  sortBy: SortStat,
+  fmtSignedPct: GearViewCtx["fmtSignedPct"],
+  esc: (v: unknown) => string
+): string {
+  if (cat.slotName !== "Amulet") return "";
+  const checked = cat.anointCheckedCount ?? 0;
+  const total = cat.anointTotalCount ?? cat.anoints.length;
+  const chosenObj = cat.anoints.find((a) => a.name === selectedAnoint);
+  const idPrefix = scope === "inline" ? "inline-craft" : "craft";
+  return `
+    <div class="craft-anoint-box">
+      <div class="btn-row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
+        <label class="field-label" for="${idPrefix}-anoint" style="margin:0;">Amulet Anointment</label>
+        <div class="btn-row" style="gap:4px;">
+          <select id="${idPrefix}-anoint-sort" class="field-select field-xs" aria-label="Sort anoints by">
+            <option value="dps" ${sortBy === "dps" ? "selected" : ""}>Sort: DPS</option>
+            <option value="ehp" ${sortBy === "ehp" ? "selected" : ""}>Sort: eHP</option>
+            <option value="physHit" ${sortBy === "physHit" ? "selected" : ""}>Sort: Phys Hit</option>
+            <option value="weakestHit" ${sortBy === "weakestHit" ? "selected" : ""}>Sort: Weakest Hit</option>
+          </select>
+          <button type="button" id="btn-${idPrefix}-rank-anoints" class="btn btn-xs">Rank All</button>
+        </div>
+      </div>
+      <div class="small-label muted" style="margin:2px 0 4px;">
+        ${checked > 0 ? `Checked ${checked} of ${total} anointable notables` : `${total} recipe-verified notables (click Rank All to score)`}
+      </div>
+      <select id="${idPrefix}-anoint" class="field-select field-xs" style="width:100%;">
+        <option value="">None</option>
+        ${cat.anoints
+          .map(
+            (a) =>
+              `<option value="${esc(a.name)}" ${selectedAnoint === a.name ? "selected" : ""}>${esc(a.name)}${
+                checked > 0 ? ` (${formatAnointMetric(a, sortBy, fmtSignedPct)})` : ""
+              }</option>`
+          )
+          .join("")}
+      </select>
+      ${
+        chosenObj && chosenObj.recipe && chosenObj.recipe.length > 0
+          ? `<div class="anoint-recipe-row">
+              <span class="small-label muted">Distilled Emotions:</span>
+              ${chosenObj.recipe.map((em) => `<span class="badge badge-neutral">${esc(em)}</span>`).join("")}
+             </div>`
+          : ""
+      }
+    </div>
+  `;
+}
+
 function renderInlineCraftPanel(ctx: GearViewCtx, selSlotName: string): string {
   const { esc, fmtSignedPct } = ctx;
   const cat = gearState.inlineCraftCatalog;
   if (gearState.inlineCraftLoading) {
-    return `<p class="muted small-label">Loading PoE 2 bases, affixes &amp; runes for ${esc(selSlotName)}…</p>`;
+    return `<p class="muted small-label">Loading PoE 2 bases, valid affixes &amp; runes for ${esc(selSlotName)}…</p>`;
   }
   if (!cat) {
     return `
       <div class="stack-gap" style="gap:8px;">
-        <p class="muted small-label">Craft a replacement directly alongside your equipped ${esc(selSlotName)}.</p>
-        <div><button type="button" id="btn-inline-craft-load" class="btn btn-xs btn-primary">Load ${esc(selSlotName)} Bases &amp; Affixes</button></div>
+        <p class="muted small-label">Craft a replacement directly alongside your equipped ${esc(selSlotName)} — filtered strictly to modifiers that can roll on your chosen base.</p>
+        <div><button type="button" id="btn-inline-craft-load" class="btn btn-xs btn-primary">Start Crafting ${esc(selSlotName)}</button></div>
       </div>
     `;
   }
+  const maxSock = cat.selectedBase?.socketLimit ?? 6;
   return `
     <div class="inline-craft-box">
       <div class="inline-craft-row">
@@ -755,35 +1050,37 @@ function renderInlineCraftPanel(ctx: GearViewCtx, selSlotName: string): string {
             ${cat.bases.map((b) => `<option value="${esc(b.name)}" ${gearState.inlineCraftBase === b.name ? "selected" : ""}>${esc(b.name)} (Lv${b.reqLevel})</option>`).join("")}
           </select>
         </div>
+        <label class="inline-mini"><span class="small-label muted">iLvl</span><input id="inline-craft-ilvl" type="number" min="1" max="100" value="${gearState.inlineCraftItemLevel}" class="field-num" /></label>
         <label class="inline-mini"><span class="small-label muted">Qual</span><input id="inline-craft-quality" type="number" min="0" max="30" value="${gearState.inlineCraftQuality}" class="field-num" /></label>
-        <label class="inline-mini"><span class="small-label muted">Sock</span><input id="inline-craft-sockets" type="number" min="0" max="6" value="${gearState.inlineCraftSockets}" class="field-num" /></label>
+        <label class="inline-mini"><span class="small-label muted">Sock</span><input id="inline-craft-sockets" type="number" min="0" max="${gearState.inlineCraftAllowFantasy ? 6 : maxSock}" value="${gearState.inlineCraftSockets}" class="field-num" /></label>
         <label class="inline-mini"><span class="small-label muted">Roll ${gearState.inlineCraftRollPct}%</span><input id="inline-craft-roll" type="range" min="0" max="100" value="${gearState.inlineCraftRollPct}" style="width:72px;" /></label>
+      </div>
+      ${renderBaseSpecsSummary(cat, esc)}
+
+      <div class="btn-row" style="justify-content:space-between;margin:6px 0 4px;">
+        ${cat.archetype ? `<span class="badge badge-neutral">${esc(cat.archetype.label)}</span>` : `<span></span>`}
+        <label class="checkbox-inline small-label" title="Allow mods outside this base's normal PoE 2 pool">
+          <input id="inline-craft-fantasy" type="checkbox" ${gearState.inlineCraftAllowFantasy ? "checked" : ""} />
+          <span>Fantasy / Theorycraft Mods</span>
+        </label>
       </div>
 
       <div class="inline-craft-affixes">
         <div>
-          <label class="field-label" for="inline-craft-prefix">Prefixes (${gearState.inlineCraftPrefixes.length}/3)</label>
-          <select id="inline-craft-prefix" class="field-select field-xs" style="width:100%;">
-            <option value="">+ Add prefix…</option>
-            ${cat.prefixes.map((m) => `<option value="${esc(m.line)}">${esc(m.preview)}</option>`).join("")}
-          </select>
-          <ul class="pill-mod-list">
-            ${gearState.inlineCraftPrefixes
-              .map((l, i) => `<li><span>${esc(l)}</span><button type="button" class="btn-rm-mod btn-inline-rm-mod" data-kind="pre" data-idx="${i}" aria-label="Remove prefix">&times;</button></li>`)
-              .join("")}
-          </ul>
+          <label class="field-label" for="inline-craft-prefix-search">Prefixes (${gearState.inlineCraftPrefixes.length}/3 &middot; ${cat.prefixes.length} valid)</label>
+          <input id="inline-craft-prefix-search" type="search" class="field-input field-xs craft-search-input" value="${esc(gearState.inlineCraftPrefixSearch)}" placeholder="Type to search prefixes…" autocorrect="off" autocapitalize="none" spellcheck="false" />
+          <div id="inline-craft-prefix-list" class="craft-search-list">
+            ${renderCraftModRows("inline", "pre", cat.prefixes, gearState.inlineCraftPrefixes, gearState.inlineCraftPrefixSearch, gearState.inlineCraftAllowFantasy, esc)}
+          </div>
+          ${renderSelectedModPills("inline", "pre", gearState.inlineCraftPrefixes, esc)}
         </div>
         <div>
-          <label class="field-label" for="inline-craft-suffix">Suffixes (${gearState.inlineCraftSuffixes.length}/3)</label>
-          <select id="inline-craft-suffix" class="field-select field-xs" style="width:100%;">
-            <option value="">+ Add suffix…</option>
-            ${cat.suffixes.map((m) => `<option value="${esc(m.line)}">${esc(m.preview)}</option>`).join("")}
-          </select>
-          <ul class="pill-mod-list">
-            ${gearState.inlineCraftSuffixes
-              .map((l, i) => `<li><span>${esc(l)}</span><button type="button" class="btn-rm-mod btn-inline-rm-mod" data-kind="suf" data-idx="${i}" aria-label="Remove suffix">&times;</button></li>`)
-              .join("")}
-          </ul>
+          <label class="field-label" for="inline-craft-suffix-search">Suffixes (${gearState.inlineCraftSuffixes.length}/3 &middot; ${cat.suffixes.length} valid)</label>
+          <input id="inline-craft-suffix-search" type="search" class="field-input field-xs craft-search-input" value="${esc(gearState.inlineCraftSuffixSearch)}" placeholder="Type to search suffixes…" autocorrect="off" autocapitalize="none" spellcheck="false" />
+          <div id="inline-craft-suffix-list" class="craft-search-list">
+            ${renderCraftModRows("inline", "suf", cat.suffixes, gearState.inlineCraftSuffixes, gearState.inlineCraftSuffixSearch, gearState.inlineCraftAllowFantasy, esc)}
+          </div>
+          ${renderSelectedModPills("inline", "suf", gearState.inlineCraftSuffixes, esc)}
         </div>
       </div>
 
@@ -791,7 +1088,7 @@ function renderInlineCraftPanel(ctx: GearViewCtx, selSlotName: string): string {
         ${
           cat.runes.length > 0
             ? `<div style="flex:1 1 160px;min-width:0;">
-                 <label class="field-label" for="inline-craft-rune" style="margin-top:0;">Socketed Rune / Soul Core</label>
+                 <label class="field-label" for="inline-craft-rune" style="margin-top:0;">Socketed Rune / Soul Core (${cat.runes.length})</label>
                  <select id="inline-craft-rune" class="field-select field-xs" style="width:100%;">
                    <option value="">None</option>
                    ${cat.runes.map((r) => `<option value="${esc(r.line)}" ${gearState.inlineCraftRuneLine === r.line ? "selected" : ""}>${esc(r.name)}: ${esc(r.line)}</option>`).join("")}
@@ -799,17 +1096,7 @@ function renderInlineCraftPanel(ctx: GearViewCtx, selSlotName: string): string {
                </div>`
             : ""
         }
-        ${
-          cat.anoints.length > 0
-            ? `<div style="flex:1 1 160px;min-width:0;">
-                 <label class="field-label" for="inline-craft-anoint" style="margin-top:0;">Amulet Anoint</label>
-                 <select id="inline-craft-anoint" class="field-select field-xs" style="width:100%;">
-                   <option value="">None</option>
-                   ${cat.anoints.map((a) => `<option value="${esc(a.name)}" ${gearState.inlineCraftAnoint === a.name ? "selected" : ""}>${esc(a.name)}${a.dpsPct !== 0 ? ` (${fmtSignedPct(a.dpsPct)})` : ""}</option>`).join("")}
-                 </select>
-               </div>`
-            : ""
-        }
+        ${renderAnointBlock("inline", cat, gearState.inlineCraftAnoint, gearState.inlineCraftAnointSort, fmtSignedPct, esc)}
       </div>
 
       <div class="btn-row" style="margin-top:8px;justify-content:space-between;">
@@ -817,6 +1104,209 @@ function renderInlineCraftPanel(ctx: GearViewCtx, selSlotName: string): string {
         <button type="button" id="btn-inline-craft-reset" class="btn btn-xs">Reset Affixes</button>
       </div>
     </div>
+  `;
+}
+
+function renderGuidedTradeCard(ctx: GearViewCtx, selSlotName: string): string {
+  const { esc, fmtSignedPct, deltaClass } = ctx;
+  const sugg = gearState.tradeSuggest;
+  const isWeapon = selSlotName.startsWith("Weapon 1");
+  const showLeaguePrompt = Boolean(sugg && !sugg.leagueKnown && !gearState.tradeLeagueEdited);
+  const leagueVal = gearState.tradeLeagueEdited
+    ? gearState.tradeLeague
+    : sugg?.leagueKnown
+      ? sugg.league
+      : ctx.defaultLeague || gearState.tradeLeague || "";
+
+  const prefixes = (sugg?.suggestions || []).filter((x) => x.affixType === "Prefix");
+  const suffixes = (sugg?.suggestions || []).filter((x) => x.affixType !== "Prefix");
+
+  const renderSuggestRow = (st: NonNullable<TradeSlotSuggestion["suggestions"]>[number]) => {
+    const cur = gearState.tradeFilterStates[st.id] || { state: st.defaultState, min: "" };
+    return `
+      <div class="trade-chip-row is-${cur.state}">
+        <div class="trade-chip-info">
+          <div class="trade-chip-title">
+            ${renderMetaBadge(st.metaTag)}
+            <span>${esc(st.label)}</span>
+            ${
+              st.onCurrent
+                ? `<span class="badge badge-neutral" title="${esc(st.currentLine)}">On Current</span>`
+                : `<span class="badge badge-accent">Missing Lane</span>`
+            }
+          </div>
+          <div class="small-label muted tabular">
+            DPS <span class="${deltaClass(st.dpsPct)}">${fmtSignedPct(st.dpsPct)}</span> &middot;
+            eHP <span class="${deltaClass(st.ehpPct)}">${fmtSignedPct(st.ehpPct)}</span> &middot;
+            Weight ${st.weight.toFixed(2)}
+          </div>
+        </div>
+        <div class="trade-chip-actions">
+          <div class="trade-state-group" role="group" aria-label="Filter mode for ${esc(st.label)}">
+            <button type="button" class="trade-state-pill ${cur.state === "weight" ? "active" : ""}" data-tf-id="${esc(st.id)}" data-tf-state="weight">Weight</button>
+            <button type="button" class="trade-state-pill ${cur.state === "require" ? "active" : ""}" data-tf-id="${esc(st.id)}" data-tf-state="require">Require</button>
+            <button type="button" class="trade-state-pill ${cur.state === "off" ? "active" : ""}" data-tf-id="${esc(st.id)}" data-tf-state="off">Off</button>
+          </div>
+          ${
+            cur.state === "require"
+              ? `<input type="number" min="1" class="field-num trade-min-inp" data-tf-min="${esc(st.id)}" value="${esc(cur.min)}" placeholder="min" aria-label="Minimum value for ${esc(st.label)}" />`
+              : ""
+          }
+        </div>
+      </div>
+    `;
+  };
+
+  return `
+    <article class="card" id="guided-trade-card">
+      <div class="panel-header-row" style="margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+        <div>
+          <h4 style="margin:0;">Guided PoE 2 Trade Upgrade Finder (${esc(selSlotName)})</h4>
+          <p class="small-label muted" style="margin:2px 0 0;">Build-aware &amp; slot-valid filters only — pick which affixes to weight or require, then copy any listing back into <strong>Compare Replacement</strong> above.</p>
+        </div>
+        ${sugg?.archetype ? `<span class="badge badge-neutral">${esc(sugg.archetype.label)}</span>` : ""}
+      </div>
+
+      ${
+        sugg?.unsupported
+          ? `<p class="muted small-label" style="margin:8px 0;">${esc(sugg.unsupportedReason || "Weighted search is not used for this slot.")}</p>`
+          : `
+        <div class="trade-controls-row">
+          <select id="trade-mode" class="field-select field-xs" aria-label="Upgrade priority">
+            <option value="dps" ${gearState.tradeMode === "dps" ? "selected" : ""}>Priority: DPS</option>
+            <option value="balanced" ${gearState.tradeMode === "balanced" ? "selected" : ""}>Priority: Balanced</option>
+            <option value="ehp" ${gearState.tradeMode === "ehp" ? "selected" : ""}>Priority: Survivability</option>
+            <option value="physHit" ${gearState.tradeMode === "physHit" ? "selected" : ""}>Priority: Biggest Phys Hit</option>
+            <option value="weakestHit" ${gearState.tradeMode === "weakestHit" ? "selected" : ""}>Priority: Weakest Max Hit</option>
+          </select>
+          <select id="trade-filter-mode" class="field-select field-xs" aria-label="Search strategy">
+            <option value="weighted" ${gearState.tradeFilterMode === "weighted" ? "selected" : ""}>App-Weighted + Floors</option>
+            <option value="manual" ${gearState.tradeFilterMode === "manual" ? "selected" : ""}>My Selected Filters Only</option>
+          </select>
+          <select id="trade-status" class="field-select field-xs" aria-label="Listing Availability">
+            <option value="securable" ${gearState.tradeStatus === "securable" ? "selected" : ""}>Instant Buyout</option>
+            <option value="online" ${gearState.tradeStatus === "online" ? "selected" : ""}>Online</option>
+            <option value="any" ${gearState.tradeStatus === "any" ? "selected" : ""}>Any</option>
+          </select>
+          <input id="trade-league" type="text" class="field-input field-xs ${showLeaguePrompt ? "field-needs-confirm" : ""}" value="${esc(leagueVal)}" placeholder="Confirm league" style="width:136px;" title="${showLeaguePrompt ? "Confirm your PoE 2 League" : "PoE 2 League"}" />
+          <input id="trade-max-price" type="number" min="0" class="field-input field-xs" value="${esc(gearState.tradeMaxPrice)}" placeholder="Max price" style="width:88px;" />
+          <select id="trade-currency" class="field-select field-xs">
+            <option value="divine" ${gearState.tradeCurrency === "divine" ? "selected" : ""}>divine</option>
+            <option value="exalted" ${gearState.tradeCurrency === "exalted" ? "selected" : ""}>exalted</option>
+            <option value="chaos" ${gearState.tradeCurrency === "chaos" ? "selected" : ""}>chaos</option>
+          </select>
+          <button type="button" id="btn-trade-gen" class="btn btn-xs btn-primary">${gearState.tradeLoading ? "Building…" : "Build PoE 2 Trade Link"}</button>
+          <button type="button" id="btn-trade-similar" class="btn btn-xs">Buy Similar</button>
+        </div>
+        ${showLeaguePrompt ? `<p class="small-label text-warn" style="margin:4px 0 0;">Confirm your PoE 2 League above before searching (defaults to Standard if left blank).</p>` : ""}
+
+        <div class="trade-floors-row">
+          ${
+            isWeapon
+              ? `<label class="checkbox-inline small-label" title="Beat currently equipped weapon DPS by at least 5%">
+                   <input id="trade-min-wdps-on" type="checkbox" ${gearState.tradeMinWeaponDpsEnabled ? "checked" : ""} />
+                   <span>Min Weapon DPS</span>
+                 </label>
+                 <input id="trade-min-wdps" type="number" min="0" class="field-num" style="width:74px;" value="${esc(gearState.tradeMinWeaponDps)}" placeholder="e.g. 520" />`
+              : ""
+          }
+          <label class="checkbox-inline small-label">
+            <input id="trade-max-reqlvl-on" type="checkbox" ${gearState.tradeMaxReqLevelEnabled ? "checked" : ""} />
+            <span>Max Req Lv</span>
+          </label>
+          <input id="trade-max-reqlvl" type="number" min="1" max="100" class="field-num" style="width:56px;" value="${esc(gearState.tradeMaxReqLevel)}" />
+          <select id="trade-base-type" class="field-select field-xs" aria-label="Filter by base type">
+            <option value="">Any Base Type</option>
+            ${(sugg?.baseOptions || []).map((bn) => `<option value="${esc(bn)}" ${gearState.tradeBaseType === bn ? "selected" : ""}>${esc(bn)}</option>`).join("")}
+          </select>
+          <div class="btn-row" style="gap:3px;" role="group" aria-label="Minimum item level">
+            ${(sugg?.ilvlPresets || [0, 75, 79, 82])
+              .map(
+                (il) =>
+                  `<button type="button" class="btn btn-xs ${gearState.tradeMinIlvl === il ? "btn-primary" : ""}" data-trade-ilvl="${il}">${il === 0 ? "Any iLvl" : `${il}+`}</button>`
+              )
+              .join("")}
+          </div>
+          <label class="checkbox-inline small-label" title="Add required resistance floors so replacing this slot won't uncap Fire, Cold, or Lightning">
+            <input id="trade-keep-res" type="checkbox" ${gearState.tradeKeepResistsCapped ? "checked" : ""} />
+            <span>Keep Resists Capped${sugg && sugg.resistDeficits.length > 0 ? ` (${sugg.resistDeficits.length})` : ""}</span>
+          </label>
+          <label class="checkbox-inline small-label" title="Require enough Spirit to keep unreserved Spirit >= 0">
+            <input id="trade-keep-spirit" type="checkbox" ${gearState.tradeKeepSpiritNonNegative ? "checked" : ""} />
+            <span>Keep Free Spirit &ge; 0${sugg && sugg.spiritNeeded > 0 ? ` (+${sugg.spiritNeeded})` : ""}</span>
+          </label>
+        </div>
+
+        ${
+          gearState.tradeSuggestLoading
+            ? `<p class="muted small-label" style="margin:8px 0;">Analyzing slot-valid PoE 2 modifiers for ${esc(selSlotName)}…</p>`
+            : sugg && sugg.suggestions.length > 0
+              ? `<div class="trade-chip-columns">
+                  <div>
+                    <div class="small-label muted" style="font-weight:600;margin-bottom:4px;">Suggested Prefixes (${prefixes.length})</div>
+                    <div class="trade-chip-grid">${prefixes.map(renderSuggestRow).join("") || `<span class="small-label muted">No prefix suggestions</span>`}</div>
+                  </div>
+                  <div>
+                    <div class="small-label muted" style="font-weight:600;margin-bottom:4px;">Suggested Suffixes (${suffixes.length})</div>
+                    <div class="trade-chip-grid">${suffixes.map(renderSuggestRow).join("") || `<span class="small-label muted">No suffix suggestions</span>`}</div>
+                  </div>
+                 </div>`
+              : `<div class="btn-row" style="margin-top:8px;"><button type="button" id="btn-trade-reload-suggest" class="btn btn-xs">Analyze Slot Modifiers</button></div>`
+        }
+      `
+      }
+      ${gearState.tradeErr ? `<p class="warn-strip" style="margin-top:8px;">${esc(gearState.tradeErr)}</p>` : ""}
+      ${
+        gearState.tradeResult
+          ? `
+        <div class="trade-result-box" id="trade-result-box">
+          <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;">
+            <div class="btn-row">
+              <strong>${
+                gearState.tradeResult.mode === "similar"
+                  ? "Similar Items Search Ready"
+                  : gearState.tradeResult.filterMode === "manual"
+                    ? "Selected Filters Search Ready"
+                    : "Weighted Search Ready"
+              } (${esc(gearState.tradeResult.slotName)})</strong>
+              ${gearState.tradeResult.category ? `<span class="badge badge-neutral">${esc(gearState.tradeResult.category)}</span>` : ""}
+              ${gearState.tradeResult.floors?.minWeaponDps ? `<span class="badge badge-accent">DPS &ge; ${gearState.tradeResult.floors.minWeaponDps}</span>` : ""}
+              ${gearState.tradeResult.floors?.maxReqLevel ? `<span class="badge badge-neutral">Req Lv &le; ${gearState.tradeResult.floors.maxReqLevel}</span>` : ""}
+            </div>
+            <div class="btn-row">
+              <button type="button" id="btn-trade-copy" class="btn btn-xs">Copy Link</button>
+              <button type="button" id="btn-trade-open" class="btn btn-xs btn-primary">Open Trade2 &nearr;</button>
+            </div>
+          </div>
+          ${
+            gearState.tradeResult.weights.length === 0 && (gearState.tradeResult.requiredFilters?.length || 0) === 0
+              ? `<p class="small-label muted" style="margin:4px 0">No stat filters selected yet. Mark at least one Prefix/Suffix as <strong>Weight</strong> or <strong>Require</strong>.</p>`
+              : `<div class="table-wrap" tabindex="0" role="region" aria-label="Trade stat weights">
+                  <table class="data-table">
+                    <thead><tr><th scope="col">${gearState.tradeResult.mode === "similar" ? "Matched Affix" : "Stat"}</th><th scope="col" class="num">${gearState.tradeResult.mode === "similar" ? "Min" : "Weight / Min"}</th>${gearState.tradeResult.mode === "similar" ? "" : `<th scope="col" class="num">DPS %</th><th scope="col" class="num">eHP %</th>`}</tr></thead>
+                    <tbody>
+                      ${(gearState.tradeResult.requiredFilters || [])
+                        .map(
+                          (rf) =>
+                            `<tr><td>${esc(rf.label)} <span class="badge badge-accent">Req</span></td><td class="num tabular">${rf.min ? `&ge; ${rf.min}` : "Any"}</td>${gearState.tradeResult!.mode === "similar" ? "" : `<td class="num muted">&mdash;</td><td class="num muted">&mdash;</td>`}</tr>`
+                        )
+                        .join("")}
+                      ${gearState.tradeResult.weights
+                        .map((w) =>
+                          gearState.tradeResult!.mode === "similar"
+                            ? `<tr><td>${esc(w.label)}</td><td class="num tabular">${w.weight.toFixed(0)}</td></tr>`
+                            : `<tr><td>${esc(w.label)}</td><td class="num tabular">${w.weight.toFixed(2)}</td><td class="num tabular">${w.dpsPct.toFixed(2)}%</td><td class="num tabular">${w.ehpPct.toFixed(2)}%</td></tr>`
+                        )
+                        .join("")}
+                    </tbody>
+                  </table>
+                </div>`
+          }
+        </div>
+      `
+          : ""
+      }
+    </article>
   `;
 }
 
@@ -834,9 +1324,15 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
     gearState.inlineCraftCatalog = null;
     gearState.inlineCraftPrefixes = [];
     gearState.inlineCraftSuffixes = [];
+    gearState.inlineCraftPrefixSearch = "";
+    gearState.inlineCraftSuffixSearch = "";
     gearState.inlineCraftRuneLine = "";
     gearState.inlineCraftAnoint = "";
     gearState.inlineCraftCorruption = "";
+    gearState.tradeBaseType = "";
+    gearState.tradeSuggest = null;
+    gearState.tradeSuggestKey = "";
+    gearState.tradeFilterStates = {};
   } else if (!gearState.lastActiveSlot) {
     gearState.lastActiveSlot = selSlotName;
   }
@@ -850,7 +1346,7 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
 
   return `
     <div class="gear-layout">
-      <div class="card">
+      <div class="card gear-slots-card">
         <h3>Equipped Slots</h3>
         <p class="small-label muted" style="margin:0 0 8px;">Click any slot to inspect, paste stats, or craft side-by-side.</p>
         <div class="slot-list">
@@ -887,11 +1383,7 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
             <section id="slot-equipped-pane" class="slot-pane slot-pane-equipped" aria-label="Currently equipped ${esc(selSlotName)}">
               <div class="slot-pane-kicker">
                 <span class="slot-kicker-badge">Currently Wearing &middot; ${esc(selSlotName)}</span>
-                ${
-                  !sel?.empty
-                    ? `<span class="badge badge-muted">${esc(sel?.rarity || "ITEM")}</span>`
-                    : ""
-                }
+                ${!sel?.empty ? `<span class="badge badge-muted">${esc(sel?.rarity || "ITEM")}</span>` : ""}
               </div>
               <div class="slot-item-header">
                 <h3 class="rarity-${esc((sel?.rarity || "EMPTY").toLowerCase())}">
@@ -940,7 +1432,6 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
                 <button type="button" role="tab" id="cand-tab-unique" class="cand-tab" data-cand-mode="unique" aria-selected="${gearState.candMode === "unique"}">Uniques</button>
               </div>
 
-              <!-- Panel 1: Paste Item or Bare Marketplace Stat Lines -->
               <div role="tabpanel" aria-labelledby="cand-tab-paste" ${gearState.candMode === "paste" ? "" : "hidden"}>
                 <div class="cand-panel-inner">
                   <div class="btn-row" style="justify-content:space-between;">
@@ -956,11 +1447,7 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
                           : ""
                       }
                     </div>
-                    ${
-                      gearState.candText.trim()
-                        ? `<button type="button" id="btn-cand-clear" class="btn btn-xs">Clear</button>`
-                        : ""
-                    }
+                    ${gearState.candText.trim() ? `<button type="button" id="btn-cand-clear" class="btn btn-xs">Clear</button>` : ""}
                   </div>
                   <label for="slot-cand-text" class="visually-hidden">Paste PoE 2 item or marketplace stat lines</label>
                   <textarea id="slot-cand-text" class="field-textarea cand-textarea" rows="6" placeholder="Paste PoE 2 item (Ctrl+C), Trade2 Copy Item, OR bare marketplace stat lines:&#10;+130 to maximum Life&#10;+42% to Cold Resistance&#10;+35% to Chaos Resistance">${esc(gearState.candText)}</textarea>
@@ -971,14 +1458,10 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
                 </div>
               </div>
 
-              <!-- Panel 2: Inline Crafter (Equipped item stays visible on the left!) -->
               <div role="tabpanel" aria-labelledby="cand-tab-craft" ${gearState.candMode === "craft" ? "" : "hidden"}>
-                <div class="cand-panel-inner">
-                  ${renderInlineCraftPanel(ctx, selSlotName)}
-                </div>
+                <div class="cand-panel-inner">${renderInlineCraftPanel(ctx, selSlotName)}</div>
               </div>
 
-              <!-- Panel 3: Saved Bench Items for This Slot -->
               <div role="tabpanel" aria-labelledby="cand-tab-bench" ${gearState.candMode === "bench" ? "" : "hidden"}>
                 <div class="cand-panel-inner">
                   ${
@@ -1005,28 +1488,35 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
                 </div>
               </div>
 
-              <!-- Panel 4: Ranked Uniques for This Slot -->
               <div role="tabpanel" aria-labelledby="cand-tab-unique" ${gearState.candMode === "unique" ? "" : "hidden"}>
                 <div class="cand-panel-inner">
-                  <div class="btn-row">
-                    <input id="inline-uniq-search" type="search" class="field-input field-xs" style="flex:1;min-width:130px;" value="${esc(gearState.inlineUniqSearch)}" placeholder="Filter ${esc(selSlotName)} uniques…" />
+                  <div class="btn-row" style="flex-wrap:wrap;gap:6px;">
+                    <input id="inline-uniq-search" type="search" class="field-input field-xs" style="flex:1;min-width:120px;" value="${esc(gearState.inlineUniqSearch)}" placeholder="Filter ${esc(selSlotName)} uniques…" />
+                    <select id="inline-uniq-sort" class="field-select field-xs" aria-label="Sort uniques by">
+                      <option value="dps" ${gearState.inlineUniqSortBy === "dps" ? "selected" : ""}>DPS</option>
+                      <option value="ehp" ${gearState.inlineUniqSortBy === "ehp" ? "selected" : ""}>eHP</option>
+                      <option value="physHit" ${gearState.inlineUniqSortBy === "physHit" ? "selected" : ""}>Phys Hit</option>
+                      <option value="weakestHit" ${gearState.inlineUniqSortBy === "weakestHit" ? "selected" : ""}>Weakest Hit</option>
+                    </select>
                     <button type="button" id="btn-inline-uniq-search" class="btn btn-xs btn-primary">${gearState.inlineUniqLoading ? "Ranking…" : "Rank Uniques"}</button>
                   </div>
                   ${
                     gearState.inlineUniqLoading
-                      ? `<p class="muted small-label">Ranking PoE 2 uniques for ${esc(selSlotName)}…</p>`
+                      ? `<p class="muted small-label">Ranking all PoE 2 uniques for ${esc(selSlotName)}…</p>`
                       : !gearState.inlineUniqResult
-                        ? `<p class="muted small-label">Click <strong>Rank Uniques</strong> to test the best PoE 2 uniques for ${esc(selSlotName)}.</p>`
+                        ? `<p class="muted small-label">Click <strong>Rank Uniques</strong> to score every matching PoE 2 unique for ${esc(selSlotName)}.</p>`
                         : gearState.inlineUniqResult.uniques.length === 0
                           ? `<p class="muted small-label">No matching uniques found for ${esc(selSlotName)}.</p>`
-                          : `<div class="cand-sublist">
+                          : `<div class="small-label muted" style="margin:4px 0;">Checked ${gearState.inlineUniqResult.checkedCount ?? gearState.inlineUniqResult.totalScanned} of ${gearState.inlineUniqResult.totalMatches ?? gearState.inlineUniqResult.totalScanned} matching uniques</div>
+                             <div class="cand-sublist">
                               ${gearState.inlineUniqResult.uniques
-                                .slice(0, 10)
+                                .slice(0, 12)
                                 .map(
                                   (u, idx) => `
                                   <div class="cand-subrow">
                                     <div style="min-width:0;">
                                       <strong class="rarity-unique">${esc(u.name)}</strong>
+                                      ${u.variants && u.variants.length > 1 ? `<span class="badge badge-neutral" title="Current variant shown">v${u.selectedVariant ?? u.variants.length}/${u.variants.length}</span>` : ""}
                                       <div class="small-label muted">${esc(u.baseName)} &middot; <span class="tabular ${deltaClass(u.dpsPct)}">${fmtSignedPct(u.dpsPct)} DPS</span>, <span class="tabular ${deltaClass(u.ehpPct)}">${fmtSignedPct(u.ehpPct)} eHP</span></div>
                                     </div>
                                     <div class="btn-row" style="flex-shrink:0;">
@@ -1043,75 +1533,10 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
             </section>
           </div>
 
-          <!-- FULL-WIDTH BUY / SELL / EQUIP COMPARISON VERDICT (Attack | Defence | Resistances & Requirements) -->
-          <div id="slot-compare-verdict-mount">
-            ${renderVerdictPanel(ctx, sel)}
-          </div>
+          <div id="slot-compare-verdict-mount">${renderVerdictPanel(ctx, sel)}</div>
         </article>
 
-        <!-- OFFICIAL POE 2 TRADE UPGRADE FINDER -->
-        <article class="card">
-          <h4>Find Upgrade on Official PoE 2 Trade (${esc(selSlotName)})</h4>
-          <p class="small-label muted">Generates a weighted <code>pathofexile.com/trade2</code> link ranked for your exact build math — copy any listing's item or stat lines back into <strong>Compare Replacement</strong> above to verify before buying.</p>
-          <div class="trade-controls-row">
-            <select id="trade-mode" class="field-select field-xs">
-              <option value="dps" ${gearState.tradeMode === "dps" ? "selected" : ""}>Priority: DPS</option>
-              <option value="balanced" ${gearState.tradeMode === "balanced" ? "selected" : ""}>Priority: Balanced</option>
-              <option value="ehp" ${gearState.tradeMode === "ehp" ? "selected" : ""}>Priority: Survivability</option>
-            </select>
-            <select id="trade-status" class="field-select field-xs" aria-label="Listing Availability">
-              <option value="securable" ${gearState.tradeStatus === "securable" ? "selected" : ""}>Instant Buyout</option>
-              <option value="online" ${gearState.tradeStatus === "online" ? "selected" : ""}>Online</option>
-              <option value="any" ${gearState.tradeStatus === "any" ? "selected" : ""}>Any</option>
-            </select>
-            <input id="trade-league" type="text" class="field-input field-xs" value="${esc(!gearState.tradeLeagueEdited && ctx.defaultLeague ? ctx.defaultLeague : gearState.tradeLeague)}" placeholder="League" style="width:130px;" />
-            <input id="trade-max-price" type="number" min="0" class="field-input field-xs" value="${esc(gearState.tradeMaxPrice)}" placeholder="Max price" style="width:96px;" />
-            <select id="trade-currency" class="field-select field-xs">
-              <option value="divine" ${gearState.tradeCurrency === "divine" ? "selected" : ""}>divine</option>
-              <option value="exalted" ${gearState.tradeCurrency === "exalted" ? "selected" : ""}>exalted</option>
-              <option value="chaos" ${gearState.tradeCurrency === "chaos" ? "selected" : ""}>chaos</option>
-            </select>
-            <button type="button" id="btn-trade-gen" class="btn btn-xs btn-primary">${gearState.tradeLoading ? "Calculating…" : "Find Upgrade"}</button>
-            <button type="button" id="btn-trade-similar" class="btn btn-xs">Buy Similar</button>
-          </div>
-          ${gearState.tradeErr ? `<p class="warn-strip" style="margin-top:8px;">${esc(gearState.tradeErr)}</p>` : ""}
-          ${
-            gearState.tradeResult
-              ? `
-            <div class="trade-result-box" id="trade-result-box">
-              <div class="btn-row" style="justify-content:space-between;margin-bottom:6px;flex-wrap:wrap;">
-                <div class="btn-row">
-                  <strong>${gearState.tradeResult.mode === "similar" ? "Similar Items Search Ready" : "Weighted Search Ready"} (${esc(gearState.tradeResult.slotName)})</strong>
-                  ${gearState.tradeResult.category ? `<span class="badge badge-neutral">${esc(gearState.tradeResult.category)}</span>` : ""}
-                </div>
-                <div class="btn-row">
-                  <button type="button" id="btn-trade-copy" class="btn btn-xs">Copy Link</button>
-                  <button type="button" id="btn-trade-open" class="btn btn-xs btn-primary">Open Trade2 &nearr;</button>
-                </div>
-              </div>
-              ${
-                gearState.tradeResult.weights.length === 0
-                  ? `<p class="small-label muted" style="margin:4px 0">No positive stat filters matched for this slot yet. Try equipping an active damaging Main Skill or switching priority.</p>`
-                  : `<div class="table-wrap" tabindex="0" role="region" aria-label="Trade stat weights">
-                      <table class="data-table">
-                        <thead><tr><th scope="col">${gearState.tradeResult.mode === "similar" ? "Matched Affix" : "Stat"}</th><th scope="col" class="num">${gearState.tradeResult.mode === "similar" ? "Min" : "Weight"}</th>${gearState.tradeResult.mode === "similar" ? "" : `<th scope="col" class="num">DPS %</th><th scope="col" class="num">eHP %</th>`}</tr></thead>
-                        <tbody>
-                          ${gearState.tradeResult.weights
-                            .map(
-                              (w) => gearState.tradeResult!.mode === "similar"
-                                ? `<tr><td>${esc(w.label)}</td><td class="num tabular">${w.weight.toFixed(0)}</td></tr>`
-                                : `<tr><td>${esc(w.label)}</td><td class="num tabular">${w.weight.toFixed(2)}</td><td class="num tabular">${w.dpsPct.toFixed(2)}%</td><td class="num tabular">${w.ehpPct.toFixed(2)}%</td></tr>`
-                            )
-                            .join("")}
-                        </tbody>
-                      </table>
-                    </div>`
-              }
-            </div>
-          `
-              : ""
-          }
-        </article>
+        ${renderGuidedTradeCard(ctx, selSlotName)}
 
         ${
           jewels.length > 0
@@ -1178,13 +1603,25 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
 function renderUniquesSubTab(ctx: GearViewCtx): string {
   const { esc, fmtSignedPct, deltaClass } = ctx;
   const r = gearState.uniqResult;
+  const checked = r?.checkedCount ?? r?.totalScanned ?? 0;
+  const total = r?.totalMatches ?? r?.totalScanned ?? 0;
   return `
     <article class="card">
-      <div class="trade-controls-row" style="margin-bottom:12px;">
+      <div class="trade-controls-row" style="margin-bottom:10px;flex-wrap:wrap;">
         <select id="uniq-slot" class="field-select field-xs" aria-label="Filter Unique Items by Type or Slot">
           ${renderGroupedFilterOptions(gearState.uniqSlot, esc, true)}
         </select>
-        <input id="uniq-search" type="search" value="${esc(gearState.uniqSearch)}" placeholder="Search 500+ PoE 2 uniques (e.g. Ingenuity, Astramentis)..." class="field-input" style="flex:1;min-width:200px;" />
+        <input id="uniq-search" type="search" value="${esc(gearState.uniqSearch)}" placeholder="Search 500+ PoE 2 uniques (e.g. Ingenuity, Astramentis)..." class="field-input" style="flex:1;min-width:190px;" />
+        <select id="uniq-sort" class="field-select field-xs" aria-label="Rank uniques by">
+          <option value="dps" ${gearState.uniqSortBy === "dps" ? "selected" : ""}>Sort: Combined DPS</option>
+          <option value="ehp" ${gearState.uniqSortBy === "ehp" ? "selected" : ""}>Sort: Total eHP</option>
+          <option value="physHit" ${gearState.uniqSortBy === "physHit" ? "selected" : ""}>Sort: Biggest Phys Hit</option>
+          <option value="weakestHit" ${gearState.uniqSortBy === "weakestHit" ? "selected" : ""}>Sort: Weakest Max Hit</option>
+        </select>
+        <label class="checkbox-inline small-label">
+          <input id="uniq-show-all-weapons" type="checkbox" ${gearState.uniqShowAllWeapons ? "checked" : ""} />
+          <span>Show all weapon types</span>
+        </label>
         <label class="inline-mini"><span class="small-label muted">Roll ${gearState.uniqRollPct}%</span>
           <input id="uniq-roll" type="range" min="0" max="100" value="${gearState.uniqRollPct}" />
         </label>
@@ -1192,26 +1629,41 @@ function renderUniquesSubTab(ctx: GearViewCtx): string {
       </div>
       ${
         gearState.uniqLoading
-          ? `<p class="muted">Evaluating uniques against your active build…</p>`
+          ? `<p class="muted">Evaluating all matching PoE 2 uniques against your active build…</p>`
           : !r
-            ? `<p class="muted">Choose any specific weapon type (1H Mace, 2H Mace, Bow, Crossbow, Quarterstaff, Shield, etc.) or slot above and click <strong>Search &amp; Rank</strong>.</p>`
+            ? `<p class="muted">Choose any specific weapon type (1H Mace, 2H Mace, Bow, Crossbow, Wand, Shield, etc.) or slot above and click <strong>Search &amp; Rank</strong>.</p>`
             : `
-            <p class="small-label muted" style="margin-bottom:8px;">Showing top ${r.uniques.length} of ${r.totalScanned} matching uniques at ${r.rollPct}% rolls.</p>
+            <p class="small-label muted" style="margin-bottom:8px;">Checked ${checked} of ${total} matching uniques at ${r.rollPct}% rolls (showing top ${r.uniques.length}). Current patch versions shown by default.</p>
             <div class="table-wrap" tabindex="0" role="region" aria-label="Ranked PoE 2 unique items">
               <table class="data-table">
-                <thead><tr><th scope="col">Unique</th><th scope="col">Slot</th><th scope="col" class="num">DPS &Delta;</th><th scope="col" class="num">eHP &Delta;</th><th scope="col">Actions</th></tr></thead>
+                <thead><tr><th scope="col">Unique</th><th scope="col">Slot</th><th scope="col" class="num">DPS &Delta;</th><th scope="col" class="num">eHP &Delta;</th><th scope="col" class="num">Phys Hit</th><th scope="col">Actions</th></tr></thead>
                 <tbody>
                   ${r.uniques
                     .map(
                       (u, idx) => `
                     <tr>
                       <td>
-                        <strong class="rarity-unique">${esc(u.name)}</strong>
+                        <div class="btn-row" style="gap:6px;flex-wrap:wrap;">
+                          <strong class="rarity-unique">${esc(u.name)}</strong>
+                          ${
+                            u.variants && u.variants.length > 1
+                              ? `<select class="field-select field-xs uniq-variant-sel" data-idx="${idx}" aria-label="Select version of ${esc(u.name)}">
+                                  ${u.variants
+                                    .map(
+                                      (vl, vi) =>
+                                        `<option value="${vi + 1}" ${(u.selectedVariant ?? u.variants!.length) === vi + 1 ? "selected" : ""}>${esc(vl)}</option>`
+                                    )
+                                    .join("")}
+                                 </select>`
+                              : ""
+                          }
+                        </div>
                         <div class="small-label muted">${esc(u.baseName)}</div>
                       </td>
                       <td>${esc(u.slotName)}</td>
                       <td class="num tabular ${deltaClass(u.dpsPct)}">${fmtSignedPct(u.dpsPct)}</td>
                       <td class="num tabular ${deltaClass(u.ehpPct)}">${fmtSignedPct(u.ehpPct)}</td>
+                      <td class="num tabular ${deltaClass(u.physHitPct ?? 0)}">${fmtSignedPct(u.physHitPct ?? 0)}</td>
                       <td>
                         <div class="btn-row">
                           <button type="button" class="btn btn-xs btn-uniq-preview" data-idx="${idx}">Compare Side-by-Side</button>
@@ -1235,88 +1687,81 @@ function renderCrafterSubTab(ctx: GearViewCtx): string {
   const { esc, fmtSigned, fmtSignedPct, deltaClass } = ctx;
   const cat = gearState.craftCatalog;
   const resolvedEquipSlot = cat?.resolvedSlot || gearState.craftSlot;
+  const maxSock = cat?.selectedBase?.socketLimit ?? 6;
   return `
     <article class="card">
-      <div class="panel-header-row" style="margin-bottom:10px;">
+      <div class="panel-header-row" style="margin-bottom:10px;gap:8px;flex-wrap:wrap;">
         <div>
           <h3>3-Step Visual Item Crafter</h3>
-          <p class="small-label muted">Build a PoE 2 rare item by exact weapon/armour type with prefixes, suffixes, runes, corruption, or amulet anointments.</p>
+          <p class="small-label muted">Filtered strictly to modifiers that can legally roll on your chosen base &amp; item level. Type to search prefixes/suffixes instantly.</p>
         </div>
-        <div class="btn-row">
+        <div class="btn-row" style="flex-wrap:wrap;">
           <select id="craft-slot" class="field-select field-xs" aria-label="Select Item Type to Craft">
             ${renderGroupedFilterOptions(gearState.craftSlot, esc, false)}
           </select>
-          <button type="button" id="btn-craft-load-cat" class="btn btn-xs btn-primary">Load Bases</button>
+          <label class="checkbox-inline small-label" title="Override PoE 2 base-tag, socket, and mod-limit rules">
+            <input id="craft-fantasy" type="checkbox" ${gearState.craftAllowFantasy ? "checked" : ""} />
+            <span>Fantasy / Theorycraft Mods</span>
+          </label>
         </div>
       </div>
 
       ${
         gearState.craftLoading
-          ? `<p class="muted">Loading PoE 2 bases, affixes, runes &amp; anointments…</p>`
+          ? `<p class="muted">Loading valid PoE 2 bases, affixes, runes &amp; anointments…</p>`
           : !cat
-            ? `<p class="muted">Select an item type and click <strong>Load Bases</strong> to start crafting.</p>`
+            ? `<p class="muted">Preparing item crafter catalog…</p>`
             : `
+          ${gearState.craftAllowFantasy ? `<p class="warn-strip" style="margin-bottom:10px;"><strong>Fantasy Mode Active:</strong> Item legality rules are disabled for theorycrafting. Items built in this mode may not exist in Path of Exile 2.</p>` : ""}
           <div class="crafter-grid">
             <div class="crafter-step">
               <h4>1. Base &amp; Quality</h4>
-              <label class="field-label">Item Name</label>
+              <label class="field-label" for="craft-name">Item Name</label>
               <input id="craft-name" type="text" class="field-input field-xs" value="${esc(gearState.craftName)}" />
-              <label class="field-label">Base Item</label>
+              <label class="field-label" for="craft-base">Base Item</label>
               <select id="craft-base" class="field-select field-xs">
                 ${cat.bases.map((b) => `<option value="${esc(b.name)}" ${gearState.craftBase === b.name ? "selected" : ""}>${esc(b.name)} (Lv${b.reqLevel})</option>`).join("")}
               </select>
-              <div class="btn-row" style="margin-top:8px;">
+              ${renderBaseSpecsSummary(cat, esc)}
+              <div class="btn-row" style="margin-top:8px;flex-wrap:wrap;">
+                <label class="inline-mini"><span class="small-label muted">iLvl</span><input id="craft-ilvl" type="number" min="1" max="100" value="${gearState.craftItemLevel}" class="field-num" /></label>
                 <label class="inline-mini"><span class="small-label muted">Quality</span><input id="craft-quality" type="number" min="0" max="30" value="${gearState.craftQuality}" class="field-num" /></label>
-                <label class="inline-mini"><span class="small-label muted">Sockets</span><input id="craft-sockets" type="number" min="0" max="6" value="${gearState.craftSockets}" class="field-num" /></label>
+                <label class="inline-mini"><span class="small-label muted">Sockets</span><input id="craft-sockets" type="number" min="0" max="${gearState.craftAllowFantasy ? 6 : maxSock}" value="${gearState.craftSockets}" class="field-num" /></label>
                 <label class="inline-mini"><span class="small-label muted">Roll ${gearState.craftRollPct}%</span><input id="craft-roll" type="range" min="0" max="100" value="${gearState.craftRollPct}" style="width:90px;" /></label>
               </div>
+              ${cat.archetype ? `<div style="margin-top:8px;"><span class="badge badge-neutral">Meta Hints: ${esc(cat.archetype.label)}</span></div>` : ""}
             </div>
 
             <div class="crafter-step">
               <h4>2. Prefixes &amp; Suffixes (up to 3 + 3)</h4>
-              <label class="field-label">Add Prefix (${gearState.craftPrefixes.length}/3)</label>
-              <select id="craft-add-prefix" class="field-select field-xs">
-                <option value="">+ Choose prefix…</option>
-                ${cat.prefixes.map((m) => `<option value="${esc(m.line)}">${esc(m.preview)}</option>`).join("")}
-              </select>
-              <ul class="pill-mod-list">
-                ${gearState.craftPrefixes.map((l, i) => `<li><span>${esc(l)}</span><button type="button" class="btn-rm-mod" data-kind="pre" data-idx="${i}">&times;</button></li>`).join("")}
-              </ul>
+              <label class="field-label" for="craft-prefix-search">Prefixes (${gearState.craftPrefixes.length}/3 &middot; ${cat.prefixes.length} valid for base)</label>
+              <input id="craft-prefix-search" type="search" class="field-input field-xs craft-search-input" value="${esc(gearState.craftPrefixSearch)}" placeholder="Type to search prefixes (e.g. Physical, Life, Movement)…" autocorrect="off" autocapitalize="none" spellcheck="false" />
+              <div id="craft-prefix-list" class="craft-search-list">
+                ${renderCraftModRows("full", "pre", cat.prefixes, gearState.craftPrefixes, gearState.craftPrefixSearch, gearState.craftAllowFantasy, esc)}
+              </div>
+              ${renderSelectedModPills("full", "pre", gearState.craftPrefixes, esc)}
 
-              <label class="field-label" style="margin-top:8px;">Add Suffix (${gearState.craftSuffixes.length}/3)</label>
-              <select id="craft-add-suffix" class="field-select field-xs">
-                <option value="">+ Choose suffix…</option>
-                ${cat.suffixes.map((m) => `<option value="${esc(m.line)}">${esc(m.preview)}</option>`).join("")}
-              </select>
-              <ul class="pill-mod-list">
-                ${gearState.craftSuffixes.map((l, i) => `<li><span>${esc(l)}</span><button type="button" class="btn-rm-mod" data-kind="suf" data-idx="${i}">&times;</button></li>`).join("")}
-              </ul>
+              <label class="field-label" for="craft-suffix-search" style="margin-top:10px;">Suffixes (${gearState.craftSuffixes.length}/3 &middot; ${cat.suffixes.length} valid for base)</label>
+              <input id="craft-suffix-search" type="search" class="field-input field-xs craft-search-input" value="${esc(gearState.craftSuffixSearch)}" placeholder="Type to search suffixes (e.g. Resistance, Attack Speed, Strength)…" autocorrect="off" autocapitalize="none" spellcheck="false" />
+              <div id="craft-suffix-list" class="craft-search-list">
+                ${renderCraftModRows("full", "suf", cat.suffixes, gearState.craftSuffixes, gearState.craftSuffixSearch, gearState.craftAllowFantasy, esc)}
+              </div>
+              ${renderSelectedModPills("full", "suf", gearState.craftSuffixes, esc)}
             </div>
 
             <div class="crafter-step">
               <h4>3. Runes, Anoint &amp; Corruption</h4>
               ${
                 cat.runes.length > 0
-                  ? `<label class="field-label">Rune / Soul Core</label>
+                  ? `<label class="field-label" for="craft-rune">Rune / Soul Core (${cat.runes.length} valid)</label>
                      <select id="craft-rune" class="field-select field-xs">
                        <option value="">None</option>
                        ${cat.runes.map((r) => `<option value="${esc(r.line)}" ${gearState.craftRuneLine === r.line ? "selected" : ""}>${esc(r.name)}: ${esc(r.line)}</option>`).join("")}
                      </select>`
                   : ""
               }
-              ${
-                cat.anoints.length > 0
-                  ? `<div class="btn-row" style="justify-content:space-between;margin-top:6px;">
-                       <label class="field-label" style="margin:0;">Amulet Anointment</label>
-                       <button type="button" id="btn-craft-rank-anoints" class="btn btn-xs">Rank by DPS</button>
-                     </div>
-                     <select id="craft-anoint" class="field-select field-xs">
-                       <option value="">None</option>
-                       ${cat.anoints.map((a) => `<option value="${esc(a.name)}" ${gearState.craftAnoint === a.name ? "selected" : ""}>${esc(a.name)}${a.dpsPct !== 0 ? ` (${fmtSignedPct(a.dpsPct)} DPS)` : ""}</option>`).join("")}
-                     </select>`
-                  : ""
-              }
-              <label class="field-label" style="margin-top:6px;">Corruption Implicit</label>
+              ${renderAnointBlock("full", cat, gearState.craftAnoint, gearState.craftAnointSort, fmtSignedPct, esc)}
+              <label class="field-label" for="craft-corruption" style="margin-top:8px;">Corruption Implicit (${cat.corruptions.length} valid)</label>
               <select id="craft-corruption" class="field-select field-xs">
                 <option value="">None</option>
                 ${cat.corruptions.map((c) => `<option value="${esc(c.line)}" ${gearState.craftCorruption === c.line ? "selected" : ""}>${esc(c.line)}</option>`).join("")}
@@ -1367,18 +1812,16 @@ async function runSlotCandidatePreview(
     gearState.slotPreview = res.data;
     gearState.slotPreviewCached = res.cached;
     if (opts.playSound !== false) {
-      playVerdict(res.data.deltas.dpsDiff > 0 || (res.data.deltas.ehpDiff > 0 && res.data.deltas.dpsDiff >= 0));
+      const broken = (res.data.reqWarnings?.length ?? 0) > 0;
+      playVerdict(!broken && (res.data.deltas.dpsDiff > 0 || (res.data.deltas.ehpDiff > 0 && res.data.deltas.dpsDiff >= 0)));
     }
   } catch (e) {
     gearState.slotPreview = null;
     gearState.slotPreviewErr = (e as Error).message;
   } finally {
     gearState.slotPreviewLoading = false;
-    if (opts.preserveTextareaFocus) {
-      mountVerdictOnly(ctx);
-    } else {
-      ctx.rerender();
-    }
+    if (opts.preserveTextareaFocus) mountVerdictOnly(ctx);
+    else ctx.rerender();
   }
 }
 
@@ -1393,27 +1836,36 @@ function mountVerdictOnly(ctx: GearViewCtx): void {
   bindVerdictActions(ctx);
 }
 
-async function loadInlineCraftCatalog(ctx: GearViewCtx): Promise<void> {
+async function loadInlineCraftCatalog(ctx: GearViewCtx, opts: { rankAnoints?: boolean; keepBase?: boolean } = {}): Promise<void> {
   const filter = resolveCraftFilterFromSlot(ctx.selectedSlot, ctx.snapshot.gear);
   gearState.inlineCraftFilter = filter;
   gearState.inlineCraftLoading = true;
   gearState.slotPreviewErr = "";
   ctx.rerender();
   try {
-    const cat = await api.crafterCatalog({ slotName: filter, rankAnoints: ctx.selectedSlot === "Amulet" });
-    gearState.inlineCraftCatalog = cat;
     const equipped = ctx.snapshot.gear.find((g) => g.slotName === ctx.selectedSlot);
-    if (equipped && !equipped.empty && cat.bases.some((b) => b.name === equipped.baseName)) {
-      gearState.inlineCraftBase = equipped.baseName;
-    } else if (!gearState.inlineCraftBase || !cat.bases.some((b) => b.name === gearState.inlineCraftBase)) {
-      gearState.inlineCraftBase = cat.bases[0]?.name || "";
+    const reqBase = opts.keepBase ? gearState.inlineCraftBase : (equipped && !equipped.empty ? equipped.baseName : gearState.inlineCraftBase);
+    const cat = await api.crafterCatalog({
+      slotName: filter,
+      baseName: reqBase || undefined,
+      itemLevel: gearState.inlineCraftItemLevel,
+      allowFantasy: gearState.inlineCraftAllowFantasy,
+      rankAnoints: opts.rankAnoints ?? false,
+      anointSortBy: gearState.inlineCraftAnointSort,
+    });
+    gearState.inlineCraftCatalog = cat;
+    gearState.inlineCraftBase = cat.selectedBase?.name || cat.bases[0]?.name || "";
+    gearState.inlineCraftPrefixes = pruneInvalidMods(gearState.inlineCraftPrefixes, cat.prefixes);
+    gearState.inlineCraftSuffixes = pruneInvalidMods(gearState.inlineCraftSuffixes, cat.suffixes);
+    if (!gearState.inlineCraftAllowFantasy && cat.selectedBase) {
+      gearState.inlineCraftSockets = Math.min(gearState.inlineCraftSockets, cat.selectedBase.socketLimit);
     }
   } catch (e) {
     gearState.slotPreviewErr = (e as Error).message;
   } finally {
     gearState.inlineCraftLoading = false;
     ctx.rerender();
-    if (gearState.inlineCraftBase) {
+    if (gearState.inlineCraftBase && !opts.rankAnoints) {
       void previewInlineCraft(ctx);
     }
   }
@@ -1429,11 +1881,15 @@ async function previewInlineCraft(ctx: GearViewCtx): Promise<void> {
       targetSlot: ctx.selectedSlot,
       name: gearState.inlineCraftName || "Crafted Upgrade",
       baseName: gearState.inlineCraftBase,
+      itemLevel: gearState.inlineCraftItemLevel,
+      allowFantasy: gearState.inlineCraftAllowFantasy,
       quality: gearState.inlineCraftQuality,
       sockets: Math.max(gearState.inlineCraftSockets, gearState.inlineCraftRuneLine ? 1 : 0),
       rollPct: gearState.inlineCraftRollPct,
-      prefixes: gearState.inlineCraftPrefixes,
-      suffixes: gearState.inlineCraftSuffixes,
+      prefixes: gearState.inlineCraftPrefixes.map((m) => m.line),
+      suffixes: gearState.inlineCraftSuffixes.map((m) => m.line),
+      prefixIds: gearState.inlineCraftPrefixes.map((m) => m.id),
+      suffixIds: gearState.inlineCraftSuffixes.map((m) => m.id),
       runeLines: gearState.inlineCraftRuneLine ? [gearState.inlineCraftRuneLine] : [],
       anointName: gearState.inlineCraftAnoint,
       corruptionLine: gearState.inlineCraftCorruption,
@@ -1461,7 +1917,7 @@ async function previewInlineCraft(ctx: GearViewCtx): Promise<void> {
 
 async function runInlineUniqSearch(ctx: GearViewCtx): Promise<void> {
   const filter = resolveCraftFilterFromSlot(ctx.selectedSlot, ctx.snapshot.gear);
-  gearState.inlineUniqSearch = (document.getElementById("inline-uniq-search") as HTMLInputElement | null)?.value.trim() || gearState.inlineUniqSearch;
+  gearState.inlineUniqSearch = (document.getElementById("inline-uniq-search") as HTMLInputElement | null)?.value.trim() ?? gearState.inlineUniqSearch;
   gearState.inlineUniqLoading = true;
   ctx.rerender();
   try {
@@ -1469,7 +1925,9 @@ async function runInlineUniqSearch(ctx: GearViewCtx): Promise<void> {
       slotName: filter,
       search: gearState.inlineUniqSearch,
       rollPct: 75,
-      limit: 12,
+      sortBy: gearState.inlineUniqSortBy,
+      showAllWeapons: gearState.inlineUniqShowAllWeapons,
+      limit: 16,
     });
   } catch (e) {
     ctx.showToast((e as Error).message);
@@ -1479,16 +1937,26 @@ async function runInlineUniqSearch(ctx: GearViewCtx): Promise<void> {
   }
 }
 
-async function loadCrafterCatalog(ctx: GearViewCtx, rankAnoints = false): Promise<void> {
+async function loadCrafterCatalog(ctx: GearViewCtx, rankAnoints = false, keepBase = false): Promise<void> {
   gearState.craftLoading = true;
   gearState.craftErr = "";
   gearState.craftRankAnoints = rankAnoints;
   ctx.rerender();
   try {
-    const cat = await api.crafterCatalog({ slotName: gearState.craftSlot, rankAnoints });
+    const cat = await api.crafterCatalog({
+      slotName: gearState.craftSlot,
+      baseName: keepBase ? gearState.craftBase || undefined : undefined,
+      itemLevel: gearState.craftItemLevel,
+      allowFantasy: gearState.craftAllowFantasy,
+      rankAnoints,
+      anointSortBy: gearState.craftAnointSort,
+    });
     gearState.craftCatalog = cat;
-    if (!gearState.craftBase || !cat.bases.some((b) => b.name === gearState.craftBase)) {
-      gearState.craftBase = cat.bases[0]?.name || "";
+    gearState.craftBase = cat.selectedBase?.name || cat.bases[0]?.name || "";
+    gearState.craftPrefixes = pruneInvalidMods(gearState.craftPrefixes, cat.prefixes);
+    gearState.craftSuffixes = pruneInvalidMods(gearState.craftSuffixes, cat.suffixes);
+    if (!gearState.craftAllowFantasy && cat.selectedBase) {
+      gearState.craftSockets = Math.min(gearState.craftSockets, cat.selectedBase.socketLimit);
     }
   } catch (e) {
     gearState.craftErr = (e as Error).message;
@@ -1506,11 +1974,15 @@ async function buildCrafted(ctx: GearViewCtx, action: "preview" | "equip" | "ben
       slotName: gearState.craftSlot,
       name: gearState.craftName || "Crafted Item",
       baseName: gearState.craftBase,
+      itemLevel: gearState.craftItemLevel,
+      allowFantasy: gearState.craftAllowFantasy,
       quality: gearState.craftQuality,
       sockets: gearState.craftSockets,
       rollPct: gearState.craftRollPct,
-      prefixes: gearState.craftPrefixes,
-      suffixes: gearState.craftSuffixes,
+      prefixes: gearState.craftPrefixes.map((m) => m.line),
+      suffixes: gearState.craftSuffixes.map((m) => m.line),
+      prefixIds: gearState.craftPrefixes.map((m) => m.id),
+      suffixIds: gearState.craftSuffixes.map((m) => m.id),
       runeLines: gearState.craftRuneLine ? [gearState.craftRuneLine] : [],
       anointName: gearState.craftAnoint,
       corruptionLine: gearState.craftCorruption,
@@ -1518,7 +1990,8 @@ async function buildCrafted(ctx: GearViewCtx, action: "preview" | "equip" | "ben
     });
     if (action === "preview" && res.deltas) {
       gearState.craftPreview = { rawText: res.rawText, deltas: res.deltas };
-      playVerdict(res.deltas.dpsDiff > 0 || (res.deltas.ehpDiff > 0 && res.deltas.dpsDiff >= 0));
+      const broken = (res.reqWarnings?.length ?? 0) > 0;
+      playVerdict(!broken && (res.deltas.dpsDiff > 0 || (res.deltas.ehpDiff > 0 && res.deltas.dpsDiff >= 0)));
       ctx.rerender();
     } else if (res.snapshot) {
       playItemEquip();
@@ -1532,11 +2005,48 @@ async function buildCrafted(ctx: GearViewCtx, action: "preview" | "equip" | "ben
   }
 }
 
+async function loadTradeSuggest(ctx: GearViewCtx, force = false): Promise<void> {
+  const s = ctx.snapshot;
+  const key = `${ctx.selectedSlot}|${gearState.tradeMode}|${s.meta.name}|${s.meta.level}|${Math.round(s.vitals.CombinedDPS)}|${gearState.tradeBaseType}`;
+  if (!force && (gearState.tradeSuggestLoading || gearState.tradeSuggestKey === key)) return;
+  gearState.tradeSuggestKey = key;
+  gearState.tradeSuggestLoading = true;
+  gearState.tradeErr = "";
+  try {
+    const sugg = await api.tradeSuggestSlot({
+      slotName: ctx.selectedSlot,
+      mode: gearState.tradeMode,
+      baseType: gearState.tradeBaseType || undefined,
+    });
+    gearState.tradeSuggest = sugg;
+    if (!gearState.tradeLeagueEdited && sugg.leagueKnown) {
+      gearState.tradeLeague = sugg.league;
+    }
+    const nextStates: Record<string, { state: "weight" | "require" | "off"; min: string }> = {};
+    for (const st of sugg.suggestions) {
+      const prev = gearState.tradeFilterStates[st.id];
+      nextStates[st.id] = prev && !force ? prev : { state: st.defaultState, min: "" };
+    }
+    gearState.tradeFilterStates = nextStates;
+    if (sugg.suggestedMinWeaponDps && sugg.suggestedMinWeaponDps > 0) {
+      gearState.tradeMinWeaponDps = String(sugg.suggestedMinWeaponDps);
+    } else {
+      gearState.tradeMinWeaponDps = "";
+    }
+    if (sugg.maxReqLevel && sugg.maxReqLevel > 0) {
+      gearState.tradeMaxReqLevel = String(sugg.maxReqLevel);
+    }
+  } catch (e) {
+    gearState.tradeErr = (e as Error).message;
+  } finally {
+    gearState.tradeSuggestLoading = false;
+    ctx.rerender();
+  }
+}
+
 export function openSlotCompare(slot: string, rawText?: string): void {
   gearState.subTab = "equipped";
-  if (slot) {
-    gearState.lastActiveSlot = slot;
-  }
+  if (slot) gearState.lastActiveSlot = slot;
   if (rawText !== undefined) {
     gearState.candMode = "paste";
     gearState.candText = rawText;
@@ -1551,6 +2061,8 @@ export function prepareCrafterSlot(slot: string): void {
   gearState.craftCatalog = null;
   gearState.craftPrefixes = [];
   gearState.craftSuffixes = [];
+  gearState.craftPrefixSearch = "";
+  gearState.craftSuffixSearch = "";
   gearState.craftRuneLine = "";
   gearState.craftAnoint = "";
   gearState.craftCorruption = "";
@@ -1603,10 +2115,88 @@ function bindVerdictActions(ctx: GearViewCtx): void {
   document.getElementById("btn-verdict-clear")?.addEventListener("click", () => {
     gearState.slotPreview = null;
     gearState.slotPreviewErr = "";
-    if (gearState.candMode === "paste") {
-      gearState.candText = "";
-    }
+    if (gearState.candMode === "paste") gearState.candText = "";
     ctx.rerender();
+  });
+}
+
+function bindCraftModPickers(ctx: GearViewCtx): void {
+  const wireSearch = (inputId: string, listId: string, scope: "inline" | "full", kind: "pre" | "suf") => {
+    const inp = document.getElementById(inputId) as HTMLInputElement | null;
+    inp?.addEventListener("input", () => {
+      const q = inp.value;
+      const cat = scope === "inline" ? gearState.inlineCraftCatalog : gearState.craftCatalog;
+      if (!cat) return;
+      if (scope === "inline") {
+        if (kind === "pre") gearState.inlineCraftPrefixSearch = q;
+        else gearState.inlineCraftSuffixSearch = q;
+      } else {
+        if (kind === "pre") gearState.craftPrefixSearch = q;
+        else gearState.craftSuffixSearch = q;
+      }
+      const listEl = document.getElementById(listId);
+      if (listEl) {
+        const mods = kind === "pre" ? cat.prefixes : cat.suffixes;
+        const selected = scope === "inline"
+          ? kind === "pre" ? gearState.inlineCraftPrefixes : gearState.inlineCraftSuffixes
+          : kind === "pre" ? gearState.craftPrefixes : gearState.craftSuffixes;
+        const allowFantasy = scope === "inline" ? gearState.inlineCraftAllowFantasy : gearState.craftAllowFantasy;
+        listEl.innerHTML = renderCraftModRows(scope, kind, mods, selected, q, allowFantasy, ctx.esc);
+        bindAddButtons(listEl);
+      }
+    });
+  };
+
+  const bindAddButtons = (root: ParentNode) => {
+    root.querySelectorAll<HTMLButtonElement>("[data-craft-add-group]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const scope = btn.dataset.craftAddScope as "inline" | "full";
+        const kind = btn.dataset.craftAddKind as "pre" | "suf";
+        const grp = btn.dataset.craftAddGroup || "";
+        const cat = scope === "inline" ? gearState.inlineCraftCatalog : gearState.craftCatalog;
+        if (!cat) return;
+        const src = kind === "pre" ? cat.prefixes : cat.suffixes;
+        const found = src.find((m) => m.group === grp);
+        if (!found) return;
+        const target = scope === "inline"
+          ? kind === "pre" ? gearState.inlineCraftPrefixes : gearState.inlineCraftSuffixes
+          : kind === "pre" ? gearState.craftPrefixes : gearState.craftSuffixes;
+        const allowFantasy = scope === "inline" ? gearState.inlineCraftAllowFantasy : gearState.craftAllowFantasy;
+        if (target.some((t) => t.group === grp)) return;
+        if (target.length >= 3 && !allowFantasy) return;
+        target.push(toSelectedCraftMod(found));
+        if (scope === "inline") void previewInlineCraft(ctx);
+        else ctx.rerender();
+      });
+    });
+  };
+
+  wireSearch("inline-craft-prefix-search", "inline-craft-prefix-list", "inline", "pre");
+  wireSearch("inline-craft-suffix-search", "inline-craft-suffix-list", "inline", "suf");
+  wireSearch("craft-prefix-search", "craft-prefix-list", "full", "pre");
+  wireSearch("craft-suffix-search", "craft-suffix-list", "full", "suf");
+  bindAddButtons(document);
+
+  document.querySelectorAll<HTMLSelectElement>(".craft-tier-sel").forEach((sel) => {
+    sel.addEventListener("change", () => {
+      const scope = sel.dataset.tierScope as "inline" | "full";
+      const kind = sel.dataset.tierKind as "pre" | "suf";
+      const idx = Number(sel.dataset.tierIdx);
+      const target = scope === "inline"
+        ? kind === "pre" ? gearState.inlineCraftPrefixes : gearState.inlineCraftSuffixes
+        : kind === "pre" ? gearState.craftPrefixes : gearState.craftSuffixes;
+      const item = target[idx];
+      if (!item) return;
+      const chosen = item.tiers.find((t) => t.id === sel.value);
+      if (!chosen) return;
+      item.id = chosen.id;
+      item.line = chosen.line;
+      item.affix = chosen.affix;
+      item.tier = chosen.tier;
+      item.level = chosen.level;
+      if (scope === "inline") void previewInlineCraft(ctx);
+      else ctx.rerender();
+    });
   });
 }
 
@@ -1616,9 +2206,21 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     void runSlotCandidatePreview(ctx, gearState.candText);
   }
 
+  // Auto-load Guided Trade suggestions when viewing Equipped sub-tab
+  if (gearState.subTab === "equipped" && !gearState.tradeSuggestLoading) {
+    const expectedKey = `${ctx.selectedSlot}|${gearState.tradeMode}|${ctx.snapshot.meta.name}|${ctx.snapshot.meta.level}|${Math.round(ctx.snapshot.vitals.CombinedDPS)}|${gearState.tradeBaseType}`;
+    if (gearState.tradeSuggestKey !== expectedKey) {
+      void loadTradeSuggest(ctx, false);
+    }
+  }
+
+  // Auto-load Full-Page Crafter catalog when entering sub-tab
+  if (gearState.subTab === "crafter" && !gearState.craftCatalog && !gearState.craftLoading) {
+    void loadCrafterCatalog(ctx, false, false);
+  }
+
   document.getElementById("btn-gear-check")?.addEventListener("click", () => ctx.onOpenItemCheck(""));
 
-  // Clone equipped item into right-hand candidate editor so user can tweak numbers or test a Rune side-by-side
   document.getElementById("btn-slot-clone-equipped")?.addEventListener("click", () => {
     const sel = ctx.snapshot.gear.find((g) => g.slotName === ctx.selectedSlot);
     if (!sel || sel.empty || !sel.raw) return;
@@ -1627,13 +2229,11 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     void runSlotCandidatePreview(ctx, sel.raw, { playSound: false });
   });
 
-  // Open Inline Crafter right inside the side-by-side slot workspace (keeping equipped item visible on the left!)
   document.getElementById("btn-slot-craft")?.addEventListener("click", () => {
     gearState.candMode = "craft";
     void loadInlineCraftCatalog(ctx);
   });
 
-  // Candidate source tablist (Modern Web Guidance: selection + scrollIntoView inline nearest)
   const candTabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".cand-tab[data-cand-mode]"));
   const activateCandTab = (mode: CandSourceMode) => {
     gearState.candMode = mode;
@@ -1647,9 +2247,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     }
     ctx.rerender();
     requestAnimationFrame(() => {
-      document
-        .querySelector<HTMLButtonElement>(`.cand-tab[data-cand-mode="${mode}"]`)
-        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      document.querySelector<HTMLButtonElement>(`.cand-tab[data-cand-mode="${mode}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
   };
   candTabs.forEach((tab, idx) => {
@@ -1670,7 +2268,6 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     });
   });
 
-  // Paste / Marketplace Candidate handlers
   document.getElementById("btn-cand-paste-clip")?.addEventListener("click", async () => {
     try {
       const clip = await navigator.clipboard.readText();
@@ -1699,12 +2296,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     if (!runeLine) return;
     select.value = "";
     const sel = ctx.snapshot.gear.find((g) => g.slotName === ctx.selectedSlot);
-    gearState.candText = injectRuneIntoCandidateText(
-      gearState.candText,
-      runeLine,
-      gearState.slotPreview?.rawText,
-      sel && !sel.empty ? sel.raw : undefined
-    );
+    gearState.candText = injectRuneIntoCandidateText(gearState.candText, runeLine, gearState.slotPreview?.rawText, sel && !sel.empty ? sel.raw : undefined);
     void runSlotCandidatePreview(ctx, gearState.candText);
   });
 
@@ -1740,7 +2332,15 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   document.getElementById("btn-inline-craft-load")?.addEventListener("click", () => void loadInlineCraftCatalog(ctx));
   document.getElementById("inline-craft-base")?.addEventListener("change", (e) => {
     gearState.inlineCraftBase = (e.target as HTMLSelectElement).value;
-    void previewInlineCraft(ctx);
+    void loadInlineCraftCatalog(ctx, { keepBase: true });
+  });
+  document.getElementById("inline-craft-ilvl")?.addEventListener("change", (e) => {
+    gearState.inlineCraftItemLevel = Math.max(1, Math.min(100, Number((e.target as HTMLInputElement).value) || 82));
+    void loadInlineCraftCatalog(ctx, { keepBase: true });
+  });
+  document.getElementById("inline-craft-fantasy")?.addEventListener("change", (e) => {
+    gearState.inlineCraftAllowFantasy = (e.target as HTMLInputElement).checked;
+    void loadInlineCraftCatalog(ctx, { keepBase: true });
   });
   document.getElementById("inline-craft-quality")?.addEventListener("change", (e) => {
     gearState.inlineCraftQuality = Number((e.target as HTMLInputElement).value) || 0;
@@ -1753,20 +2353,6 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   document.getElementById("inline-craft-roll")?.addEventListener("change", (e) => {
     gearState.inlineCraftRollPct = Number((e.target as HTMLInputElement).value);
     void previewInlineCraft(ctx);
-  });
-  document.getElementById("inline-craft-prefix")?.addEventListener("change", (e) => {
-    const val = (e.target as HTMLSelectElement).value;
-    if (val && gearState.inlineCraftPrefixes.length < 3) {
-      gearState.inlineCraftPrefixes.push(val);
-      void previewInlineCraft(ctx);
-    }
-  });
-  document.getElementById("inline-craft-suffix")?.addEventListener("change", (e) => {
-    const val = (e.target as HTMLSelectElement).value;
-    if (val && gearState.inlineCraftSuffixes.length < 3) {
-      gearState.inlineCraftSuffixes.push(val);
-      void previewInlineCraft(ctx);
-    }
   });
   document.querySelectorAll<HTMLButtonElement>(".btn-inline-rm-mod").forEach((el) => {
     el.addEventListener("click", () => {
@@ -1784,6 +2370,11 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     gearState.inlineCraftAnoint = (e.target as HTMLSelectElement).value;
     void previewInlineCraft(ctx);
   });
+  document.getElementById("inline-craft-anoint-sort")?.addEventListener("change", (e) => {
+    gearState.inlineCraftAnointSort = (e.target as HTMLSelectElement).value as SortStat;
+    void loadInlineCraftCatalog(ctx, { rankAnoints: true, keepBase: true });
+  });
+  document.getElementById("btn-inline-craft-rank-anoints")?.addEventListener("click", () => void loadInlineCraftCatalog(ctx, { rankAnoints: true, keepBase: true }));
   document.getElementById("btn-inline-craft-compare")?.addEventListener("click", () => void previewInlineCraft(ctx));
   document.getElementById("btn-inline-craft-reset")?.addEventListener("click", () => {
     gearState.inlineCraftPrefixes = [];
@@ -1794,17 +2385,16 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     void previewInlineCraft(ctx);
   });
 
+  bindCraftModPickers(ctx);
+
   // Saved Bench & Inline Unique Compare handlers
   document.querySelectorAll<HTMLButtonElement>(".btn-slot-bench-compare").forEach((el) => {
     el.addEventListener("click", () => {
       const itemId = Number(el.dataset.itemId);
       const it = (ctx.snapshot.benchItems || []).find((b) => b.id === itemId);
-      if (it?.raw) {
-        void runSlotCandidatePreview(ctx, it.raw);
-      }
+      if (it?.raw) void runSlotCandidatePreview(ctx, it.raw);
     });
   });
-
   document.querySelectorAll<HTMLButtonElement>(".btn-bench-compare-any").forEach((el) => {
     el.addEventListener("click", () => {
       const itemId = Number(el.dataset.itemId);
@@ -1822,6 +2412,10 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   });
 
   document.getElementById("btn-inline-uniq-search")?.addEventListener("click", () => void runInlineUniqSearch(ctx));
+  document.getElementById("inline-uniq-sort")?.addEventListener("change", (e) => {
+    gearState.inlineUniqSortBy = (e.target as HTMLSelectElement).value as SortStat;
+    void runInlineUniqSearch(ctx);
+  });
   document.getElementById("inline-uniq-search")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -1831,9 +2425,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   document.querySelectorAll<HTMLButtonElement>(".btn-inline-uniq-compare").forEach((el) => {
     el.addEventListener("click", () => {
       const u = gearState.inlineUniqResult?.uniques[Number(el.dataset.idx)];
-      if (u?.raw) {
-        void runSlotCandidatePreview(ctx, u.raw);
-      }
+      if (u?.raw) void runSlotCandidatePreview(ctx, u.raw);
     });
   });
   document.querySelectorAll<HTMLButtonElement>(".btn-inline-uniq-equip").forEach((el) => {
@@ -1859,11 +2451,8 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     btn.addEventListener("click", () => {
       const target = btn.dataset.gsub as "equipped" | "uniques" | "crafter";
       gearState.subTab = target;
-      if (target === "crafter" && !gearState.craftCatalog) {
-        void loadCrafterCatalog(ctx, false);
-      } else {
-        ctx.rerender();
-      }
+      if (target === "crafter" && !gearState.craftCatalog) void loadCrafterCatalog(ctx, false, false);
+      else ctx.rerender();
     });
   });
 
@@ -1917,7 +2506,15 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     el.addEventListener("click", () => ctx.onOpenItemCheck(`Jewel ${el.dataset.node}`));
   });
 
-  // Official PoE 2 Trade Finder
+  // Guided PoE 2 Trade Filter Builder handlers
+  document.getElementById("trade-mode")?.addEventListener("change", (e) => {
+    gearState.tradeMode = ((e.target as HTMLSelectElement).value as TradeMode) || "balanced";
+    void loadTradeSuggest(ctx, true);
+  });
+  document.getElementById("trade-filter-mode")?.addEventListener("change", (e) => {
+    gearState.tradeFilterMode = ((e.target as HTMLSelectElement).value as "weighted" | "manual") || "weighted";
+    ctx.rerender();
+  });
   document.getElementById("trade-league")?.addEventListener("input", (e) => {
     gearState.tradeLeague = (e.target as HTMLInputElement).value;
     gearState.tradeLeagueEdited = true;
@@ -1925,28 +2522,93 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   document.getElementById("trade-status")?.addEventListener("change", (e) => {
     gearState.tradeStatus = ((e.target as HTMLSelectElement).value as "securable" | "online" | "any") || "securable";
   });
+  document.getElementById("trade-max-price")?.addEventListener("input", (e) => {
+    gearState.tradeMaxPrice = (e.target as HTMLInputElement).value.trim();
+  });
+  document.getElementById("trade-currency")?.addEventListener("change", (e) => {
+    gearState.tradeCurrency = (e.target as HTMLSelectElement).value || "divine";
+  });
+  document.getElementById("trade-min-wdps-on")?.addEventListener("change", (e) => {
+    gearState.tradeMinWeaponDpsEnabled = (e.target as HTMLInputElement).checked;
+  });
+  document.getElementById("trade-min-wdps")?.addEventListener("input", (e) => {
+    gearState.tradeMinWeaponDps = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById("trade-max-reqlvl-on")?.addEventListener("change", (e) => {
+    gearState.tradeMaxReqLevelEnabled = (e.target as HTMLInputElement).checked;
+  });
+  document.getElementById("trade-max-reqlvl")?.addEventListener("input", (e) => {
+    gearState.tradeMaxReqLevel = (e.target as HTMLInputElement).value;
+  });
+  document.getElementById("trade-base-type")?.addEventListener("change", (e) => {
+    gearState.tradeBaseType = (e.target as HTMLSelectElement).value;
+    void loadTradeSuggest(ctx, true);
+  });
+  document.querySelectorAll<HTMLButtonElement>("[data-trade-ilvl]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      gearState.tradeMinIlvl = Number(btn.dataset.tradeIlvl) || 0;
+      ctx.rerender();
+    });
+  });
+  document.getElementById("trade-keep-res")?.addEventListener("change", (e) => {
+    gearState.tradeKeepResistsCapped = (e.target as HTMLInputElement).checked;
+  });
+  document.getElementById("trade-keep-spirit")?.addEventListener("change", (e) => {
+    gearState.tradeKeepSpiritNonNegative = (e.target as HTMLInputElement).checked;
+  });
+  document.getElementById("btn-trade-reload-suggest")?.addEventListener("click", () => void loadTradeSuggest(ctx, true));
+  document.querySelectorAll<HTMLButtonElement>(".trade-state-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const id = btn.dataset.tfId || "";
+      const st = (btn.dataset.tfState || "off") as "weight" | "require" | "off";
+      if (!id) return;
+      const prev = gearState.tradeFilterStates[id] || { state: "off", min: "" };
+      gearState.tradeFilterStates[id] = { state: st, min: prev.min };
+      ctx.rerender();
+    });
+  });
+  document.querySelectorAll<HTMLInputElement>("[data-tf-min]").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      const id = inp.dataset.tfMin || "";
+      if (!id) return;
+      const prev = gearState.tradeFilterStates[id] || { state: "require", min: "" };
+      gearState.tradeFilterStates[id] = { ...prev, min: inp.value };
+    });
+  });
+
   const runTrade = async (similar: boolean) => {
-    gearState.tradeMode = ((document.getElementById("trade-mode") as HTMLSelectElement)?.value as any) || "balanced";
-    gearState.tradeStatus = ((document.getElementById("trade-status") as HTMLSelectElement)?.value as "securable" | "online" | "any") || "securable";
-    const leagueInp = (document.getElementById("trade-league") as HTMLInputElement)?.value.trim();
-    gearState.tradeLeague = leagueInp || ctx.defaultLeague || "Standard";
-    gearState.tradeMaxPrice = (document.getElementById("trade-max-price") as HTMLInputElement)?.value.trim() || "";
-    gearState.tradeCurrency = (document.getElementById("trade-currency") as HTMLSelectElement)?.value || "divine";
+    const leagueInp = (document.getElementById("trade-league") as HTMLInputElement)?.value.trim() || "";
+    gearState.tradeLeague = leagueInp || ctx.defaultLeague || gearState.tradeSuggest?.league || "Standard";
     gearState.tradeLoading = true;
     gearState.tradeErr = "";
     ctx.rerender();
     try {
+      const selectedFilters = (gearState.tradeSuggest?.suggestions || []).map((st) => {
+        const cur = gearState.tradeFilterStates[st.id] || { state: st.defaultState, min: "" };
+        return {
+          id: st.id,
+          state: cur.state,
+          weight: st.weight,
+          min: cur.min ? Number(cur.min) : undefined,
+        };
+      });
       const payload = {
         slotName: ctx.selectedSlot,
         league: gearState.tradeLeague,
         mode: gearState.tradeMode,
+        filterMode: gearState.tradeFilterMode,
         status: gearState.tradeStatus,
         maxPrice: gearState.tradeMaxPrice ? Number(gearState.tradeMaxPrice) : undefined,
         currency: gearState.tradeCurrency,
+        selectedFilters: similar ? undefined : selectedFilters,
+        minWeaponDps: gearState.tradeMinWeaponDpsEnabled && gearState.tradeMinWeaponDps ? Number(gearState.tradeMinWeaponDps) : undefined,
+        maxReqLevel: gearState.tradeMaxReqLevelEnabled && gearState.tradeMaxReqLevel ? Number(gearState.tradeMaxReqLevel) : undefined,
+        minIlvl: gearState.tradeMinIlvl > 0 ? gearState.tradeMinIlvl : undefined,
+        baseType: gearState.tradeBaseType || undefined,
+        keepResistsCapped: gearState.tradeKeepResistsCapped,
+        keepSpiritNonNegative: gearState.tradeKeepSpiritNonNegative,
       };
-      gearState.tradeResult = similar
-        ? await api.tradeBuySimilar(payload)
-        : await api.tradeGenerateQuery(payload);
+      gearState.tradeResult = similar ? await api.tradeBuySimilar(payload) : await api.tradeGenerateQuery(payload);
     } catch (e) {
       gearState.tradeErr = (e as Error).message;
     } finally {
@@ -1959,7 +2621,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   document.getElementById("btn-trade-copy")?.addEventListener("click", async () => {
     if (!gearState.tradeResult) return;
     await navigator.clipboard.writeText(gearState.tradeResult.url);
-    ctx.showToast("Weighted trade2 search link copied");
+    ctx.showToast("PoE 2 Trade link copied");
   });
   document.getElementById("btn-trade-open")?.addEventListener("click", async () => {
     if (!gearState.tradeResult) return;
@@ -1976,6 +2638,7 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     gearState.uniqSlot = (document.getElementById("uniq-slot") as HTMLSelectElement)?.value || "Any";
     gearState.uniqSearch = (document.getElementById("uniq-search") as HTMLInputElement)?.value.trim() || "";
     gearState.uniqRollPct = Number((document.getElementById("uniq-roll") as HTMLInputElement)?.value ?? 50);
+    gearState.uniqSortBy = ((document.getElementById("uniq-sort") as HTMLSelectElement)?.value as SortStat) || gearState.uniqSortBy;
     gearState.uniqLoading = true;
     ctx.rerender();
     try {
@@ -1983,7 +2646,9 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
         slotName: gearState.uniqSlot,
         search: gearState.uniqSearch,
         rollPct: gearState.uniqRollPct,
-        limit: 20,
+        sortBy: gearState.uniqSortBy,
+        showAllWeapons: gearState.uniqShowAllWeapons,
+        limit: 25,
       });
     } catch (e) {
       ctx.showToast((e as Error).message);
@@ -1994,6 +2659,11 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   };
   document.getElementById("btn-uniq-search")?.addEventListener("click", () => void runUniqSearch());
   document.getElementById("uniq-slot")?.addEventListener("change", () => void runUniqSearch());
+  document.getElementById("uniq-sort")?.addEventListener("change", () => void runUniqSearch());
+  document.getElementById("uniq-show-all-weapons")?.addEventListener("change", (e) => {
+    gearState.uniqShowAllWeapons = (e.target as HTMLInputElement).checked;
+    void runUniqSearch();
+  });
   document.getElementById("uniq-search")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -2002,6 +2672,30 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
   });
   document.getElementById("uniq-roll")?.addEventListener("input", (e) => {
     gearState.uniqRollPct = Number((e.target as HTMLInputElement).value);
+  });
+  document.querySelectorAll<HTMLSelectElement>(".uniq-variant-sel").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const idx = Number(sel.dataset.idx);
+      const u = gearState.uniqResult?.uniques[idx];
+      if (!u) return;
+      try {
+        const res = await api.searchUniquesRanked({
+          slotName: u.slotName,
+          search: u.name,
+          rollPct: gearState.uniqRollPct,
+          variant: Number(sel.value),
+          showAllWeapons: true,
+          limit: 5,
+        });
+        const match = res.uniques.find((x) => x.name === u.name);
+        if (match && gearState.uniqResult) {
+          gearState.uniqResult.uniques[idx] = match;
+          ctx.rerender();
+        }
+      } catch (e) {
+        ctx.showToast((e as Error).message);
+      }
+    });
   });
   document.querySelectorAll<HTMLButtonElement>(".btn-uniq-preview").forEach((el) => {
     el.addEventListener("click", () => {
@@ -2032,33 +2726,35 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     gearState.craftSlot = (e.target as HTMLSelectElement).value;
     gearState.craftPrefixes = [];
     gearState.craftSuffixes = [];
+    gearState.craftPrefixSearch = "";
+    gearState.craftSuffixSearch = "";
     gearState.craftRuneLine = "";
     gearState.craftAnoint = "";
     gearState.craftCorruption = "";
     gearState.craftPreview = null;
-    void loadCrafterCatalog(ctx, false);
+    void loadCrafterCatalog(ctx, false, false);
   });
-  document.getElementById("btn-craft-load-cat")?.addEventListener("click", () => void loadCrafterCatalog(ctx, false));
-  document.getElementById("btn-craft-rank-anoints")?.addEventListener("click", () => void loadCrafterCatalog(ctx, true));
+  document.getElementById("craft-fantasy")?.addEventListener("change", (e) => {
+    gearState.craftAllowFantasy = (e.target as HTMLInputElement).checked;
+    void loadCrafterCatalog(ctx, gearState.craftRankAnoints, true);
+  });
+  document.getElementById("craft-base")?.addEventListener("change", (e) => {
+    gearState.craftBase = (e.target as HTMLSelectElement).value;
+    void loadCrafterCatalog(ctx, gearState.craftRankAnoints, true);
+  });
+  document.getElementById("craft-ilvl")?.addEventListener("change", (e) => {
+    gearState.craftItemLevel = Math.max(1, Math.min(100, Number((e.target as HTMLInputElement).value) || 82));
+    void loadCrafterCatalog(ctx, gearState.craftRankAnoints, true);
+  });
+  document.getElementById("craft-anoint-sort")?.addEventListener("change", (e) => {
+    gearState.craftAnointSort = (e.target as HTMLSelectElement).value as SortStat;
+    void loadCrafterCatalog(ctx, true, true);
+  });
+  document.getElementById("btn-craft-rank-anoints")?.addEventListener("click", () => void loadCrafterCatalog(ctx, true, true));
   document.getElementById("craft-name")?.addEventListener("input", (e) => (gearState.craftName = (e.target as HTMLInputElement).value));
-  document.getElementById("craft-base")?.addEventListener("change", (e) => (gearState.craftBase = (e.target as HTMLSelectElement).value));
   document.getElementById("craft-quality")?.addEventListener("change", (e) => (gearState.craftQuality = Number((e.target as HTMLInputElement).value) || 0));
   document.getElementById("craft-sockets")?.addEventListener("change", (e) => (gearState.craftSockets = Number((e.target as HTMLInputElement).value) || 0));
   document.getElementById("craft-roll")?.addEventListener("input", (e) => (gearState.craftRollPct = Number((e.target as HTMLInputElement).value)));
-  document.getElementById("craft-add-prefix")?.addEventListener("change", (e) => {
-    const val = (e.target as HTMLSelectElement).value;
-    if (val && gearState.craftPrefixes.length < 3) {
-      gearState.craftPrefixes.push(val);
-      ctx.rerender();
-    }
-  });
-  document.getElementById("craft-add-suffix")?.addEventListener("change", (e) => {
-    const val = (e.target as HTMLSelectElement).value;
-    if (val && gearState.craftSuffixes.length < 3) {
-      gearState.craftSuffixes.push(val);
-      ctx.rerender();
-    }
-  });
   document.querySelectorAll<HTMLButtonElement>(".btn-rm-mod:not(.btn-inline-rm-mod)").forEach((el) => {
     el.addEventListener("click", () => {
       const idx = Number(el.dataset.idx);
@@ -2068,7 +2764,10 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     });
   });
   document.getElementById("craft-rune")?.addEventListener("change", (e) => (gearState.craftRuneLine = (e.target as HTMLSelectElement).value));
-  document.getElementById("craft-anoint")?.addEventListener("change", (e) => (gearState.craftAnoint = (e.target as HTMLSelectElement).value));
+  document.getElementById("craft-anoint")?.addEventListener("change", (e) => {
+    gearState.craftAnoint = (e.target as HTMLSelectElement).value;
+    ctx.rerender();
+  });
   document.getElementById("craft-corruption")?.addEventListener("change", (e) => (gearState.craftCorruption = (e.target as HTMLSelectElement).value));
   document.getElementById("btn-craft-preview")?.addEventListener("click", () => void buildCrafted(ctx, "preview"));
   document.getElementById("btn-craft-equip")?.addEventListener("click", () => void buildCrafted(ctx, "equip"));

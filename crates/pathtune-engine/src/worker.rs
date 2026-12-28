@@ -93,7 +93,129 @@ pub struct HealthStatus {
     pub build_rev: u64,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub xml_hash: String,
     pub cache: CacheStats,
+}
+
+/// Removes raw Lua file paths and stack traces from errors shown to players (B22).
+pub fn sanitize_lua_error(raw: &str) -> String {
+    let first_line = raw
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("stack traceback:") && !l.starts_with("[C]:"))
+        .unwrap_or(raw.trim());
+    let mut cleaned = first_line;
+    // Strip leading file.lua:123: prefix if present
+    if let Some(lua_pos) = cleaned.find(".lua:") {
+        let after = &cleaned[lua_pos + 5..];
+        if let Some(colon) = after.find(':') {
+            let candidate = after[colon + 1..].trim();
+            if !candidate.is_empty() {
+                cleaned = candidate;
+            }
+        }
+    }
+    if cleaned.is_empty() {
+        "PathTune could not complete that calculation. Please try again.".into()
+    } else {
+        cleaned.to_string()
+    }
+}
+
+/// Validates that raw text is a well-formed PoB / PoB 2 build XML before passing it to LuaJIT (B02).
+pub fn validate_pob_xml(xml: &str) -> Result<(), EngineError> {
+    let err = || EngineError::Lua("This file or code is not a valid Path of Building 2 build.".into());
+    let trimmed = xml.trim();
+    if trimmed.is_empty() {
+        return Err(err());
+    }
+    let trimmed = trimmed.strip_prefix('\u{feff}').unwrap_or(trimmed).trim();
+    if !trimmed.starts_with('<') {
+        return Err(err());
+    }
+    let has_root_open = trimmed.contains("<PathOfBuilding2") || trimmed.contains("<PathOfBuilding");
+    let has_root_close = trimmed.contains("</PathOfBuilding2>") || trimmed.contains("</PathOfBuilding>");
+    if !has_root_open || !has_root_close || !trimmed.contains("<Build") {
+        return Err(err());
+    }
+
+    // Lightweight stack check for balanced XML element tags (ignores comments, declarations, PI).
+    let bytes = trimmed.as_bytes();
+    let mut i = 0usize;
+    let mut stack: Vec<&str> = Vec::new();
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            if trimmed[i..].starts_with("<!--") {
+                let Some(end) = trimmed[i + 4..].find("-->") else { return Err(err()); };
+                i = i + 4 + end + 3;
+                continue;
+            }
+            if trimmed[i..].starts_with("<![CDATA[") {
+                let Some(end) = trimmed[i + 9..].find("]]>") else { return Err(err()); };
+                i = i + 9 + end + 3;
+                continue;
+            }
+            if trimmed[i..].starts_with("<?") {
+                let Some(end) = trimmed[i + 2..].find("?>") else { return Err(err()); };
+                i = i + 2 + end + 2;
+                continue;
+            }
+            if trimmed[i..].starts_with("<!") {
+                let Some(end) = trimmed[i + 2..].find('>') else { return Err(err()); };
+                i = i + 2 + end + 1;
+                continue;
+            }
+            // Find matching '>' outside quotes
+            let mut j = i + 1;
+            let mut in_quote: u8 = 0;
+            while j < bytes.len() {
+                let b = bytes[j];
+                if in_quote != 0 {
+                    if b == in_quote {
+                        in_quote = 0;
+                    }
+                } else if b == b'"' || b == b'\'' {
+                    in_quote = b;
+                } else if b == b'>' {
+                    break;
+                }
+                j += 1;
+            }
+            if j >= bytes.len() || in_quote != 0 {
+                return Err(err());
+            }
+            let inner = trimmed[i + 1..j].trim();
+            if inner.is_empty() {
+                return Err(err());
+            }
+            if let Some(rest) = inner.strip_prefix('/') {
+                let tag_name = rest.split_whitespace().next().unwrap_or("");
+                if stack.pop() != Some(tag_name) {
+                    return Err(err());
+                }
+            } else {
+                let self_close = inner.ends_with('/');
+                let name_src = if self_close { inner[..inner.len() - 1].trim() } else { inner };
+                let tag_name = name_src
+                    .split(|c: char| c.is_whitespace() || c == '/')
+                    .next()
+                    .unwrap_or("");
+                if tag_name.is_empty() || !tag_name.bytes().next().unwrap().is_ascii_alphabetic() {
+                    return Err(err());
+                }
+                if !self_close {
+                    stack.push(tag_name);
+                }
+            }
+            i = j + 1;
+        } else {
+            i += 1;
+        }
+    }
+    if !stack.is_empty() {
+        return Err(err());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -352,6 +474,11 @@ impl EngineSupervisor {
         } else {
             None
         };
+        let saved_prev_for_load = if cmd == "load_xml" {
+            st.active_xml.clone()
+        } else {
+            None
+        };
         let mut attempt = 0;
         loop {
             if st.worker.is_none() {
@@ -376,20 +503,67 @@ impl EngineSupervisor {
                 Ok(resp) => {
                     let calc_ms = resp.calc_ms.unwrap_or(0.0);
                     if !resp.ok {
-                        return Err(EngineError::Lua(
-                            resp.error.unwrap_or_else(|| "unknown Lua error".into()),
-                        ));
+                        let raw_err = resp.error.unwrap_or_else(|| "unknown Lua error".into());
+                        tracing::warn!("PoB 2 Lua error on {}: {}", cmd, raw_err);
+                        if cmd == "load_xml" {
+                            // Respawn and restore previous good build so poisoned state never lingers (B02)
+                            if let Some(mut bad) = st.worker.take() {
+                                let _ = bad.child.kill();
+                                let _ = bad.child.wait();
+                            }
+                            st.respawn_count += 1;
+                            if let Ok(mut w) = self.spawn_worker(st.stderr_tail.clone()) {
+                                if let Some((pxml, pname)) = saved_prev_for_load.clone() {
+                                    let rid = st.next_id;
+                                    st.next_id += 1;
+                                    let _ = Self::send_raw(&mut w, rid, "load_xml", &json!({ "xml": pxml, "name": pname }));
+                                }
+                                st.worker = Some(w);
+                            }
+                        }
+                        return Err(EngineError::Lua(sanitize_lua_error(&raw_err)));
                     }
                     let data = resp.data.unwrap_or(Value::Null);
                     if mutates {
-                        st.build_rev += 1;
-                        st.last_snapshot = Some(data.clone());
-                        // Keep active_xml synced for crash recovery + undo/redo
                         if cmd == "load_xml" {
-                            if let Some(xml) = params.get("xml").and_then(|x| x.as_str()) {
-                                let name = params.get("name").and_then(|x| x.as_str()).unwrap_or("Build");
-                                st.active_xml = Some((xml.to_string(), name.to_string()));
-                            }
+                            // Post-load export_xml health check BEFORE touching active_xml/last_snapshot/undo_stack (B02)
+                            let exp_id = st.next_id;
+                            st.next_id += 1;
+                            let exp_res = st.worker.as_mut().map(|w| {
+                                Self::send_raw(w, exp_id, "export_xml", &json!({}))
+                            });
+                            let exported_xml = match exp_res {
+                                Some(Ok(exp)) if exp.ok => exp
+                                    .data
+                                    .and_then(|d| d.get("xml").and_then(|x| x.as_str()).map(String::from))
+                                    .filter(|s| !s.trim().is_empty()),
+                                _ => None,
+                            };
+                            let Some(verified_xml) = exported_xml else {
+                                tracing::warn!("Post-load export_xml health check failed; rolling back worker");
+                                if let Some(mut bad) = st.worker.take() {
+                                    let _ = bad.child.kill();
+                                    let _ = bad.child.wait();
+                                }
+                                st.respawn_count += 1;
+                                if let Ok(mut w) = self.spawn_worker(st.stderr_tail.clone()) {
+                                    if let Some((pxml, pname)) = saved_prev_for_load.clone() {
+                                        let rid = st.next_id;
+                                        st.next_id += 1;
+                                        let _ = Self::send_raw(&mut w, rid, "load_xml", &json!({ "xml": pxml, "name": pname }));
+                                    }
+                                    st.worker = Some(w);
+                                }
+                                return Err(EngineError::Lua(
+                                    "This file or code is not a valid Path of Building 2 build.".into(),
+                                ));
+                            };
+                            let name = params
+                                .get("name")
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("Build")
+                                .to_string();
+                            st.active_xml = Some((verified_xml, name));
                         } else if st.worker.is_some() {
                             let exp_id = st.next_id;
                             st.next_id += 1;
@@ -398,17 +572,21 @@ impl EngineSupervisor {
                                 Self::send_raw(w, exp_id, "export_xml", &json!({}))
                             };
                             if let Ok(exp) = exp {
-                                if let Some(xml) = exp.data.and_then(|d| d.get("xml").and_then(|x| x.as_str()).map(String::from)) {
-                                    let name = data
-                                        .get("meta")
-                                        .and_then(|m| m.get("name"))
-                                        .and_then(|x| x.as_str())
-                                        .unwrap_or("Build")
-                                        .to_string();
-                                    st.active_xml = Some((xml, name));
+                                if exp.ok {
+                                    if let Some(xml) = exp.data.and_then(|d| d.get("xml").and_then(|x| x.as_str()).map(String::from)) {
+                                        let name = data
+                                            .get("meta")
+                                            .and_then(|m| m.get("name"))
+                                            .and_then(|x| x.as_str())
+                                            .unwrap_or("Build")
+                                            .to_string();
+                                        st.active_xml = Some((xml, name));
+                                    }
                                 }
                             }
                         }
+                        st.build_rev += 1;
+                        st.last_snapshot = Some(data.clone());
                         if clear_history {
                             st.undo_stack.clear();
                             st.redo_stack.clear();
@@ -451,6 +629,11 @@ impl EngineSupervisor {
             Some(w) => (w.pid, w.pob_version.clone(), w.boot_ms),
             None => (0, "unknown".into(), 0),
         };
+        let xml_hash = st
+            .active_xml
+            .as_ref()
+            .map(|(xml, _)| crate::builds::normalized_xml_hash(xml))
+            .unwrap_or_default();
         Ok(HealthStatus {
             ok: pid > 0,
             pid,
@@ -461,6 +644,7 @@ impl EngineSupervisor {
             build_rev: st.build_rev,
             can_undo: !st.undo_stack.is_empty(),
             can_redo: !st.redo_stack.is_empty(),
+            xml_hash,
             cache: self.cache.stats(),
         })
     }
@@ -480,12 +664,14 @@ impl EngineSupervisor {
     }
 
     pub fn load_xml(&self, xml: &str, name: &str) -> Result<Value, EngineError> {
+        validate_pob_xml(xml)?;
         let (snap, _) = self.call_worker_load("load_xml", json!({ "xml": xml, "name": name }))?;
         Ok(snap)
     }
 
     pub fn load_share_code(&self, code: &str, name: &str) -> Result<Value, EngineError> {
         let xml = decode_share_code(code)?;
+        validate_pob_xml(&xml)?;
         self.load_xml(&xml, name)
     }
 
@@ -815,6 +1001,17 @@ impl EngineSupervisor {
             return Ok(data);
         }
         let (data, _) = self.call_worker("get_stat_breakdown", json!({ "stat": stat }), false)?;
+        self.cache.insert(key, data.clone());
+        Ok(data)
+    }
+
+    pub fn trade_suggest_slot(&self, params: Value) -> Result<Value, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, "trade_suggest", &params.to_string());
+        if let Some((data, _)) = self.cache.get(&key) {
+            return Ok(data);
+        }
+        let (data, _) = self.call_worker("trade_suggest_slot", params, false)?;
         self.cache.insert(key, data.clone());
         Ok(data)
     }

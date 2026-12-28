@@ -129,6 +129,132 @@ fn extract_xml_meta(xml: &str) -> (String, String, String, String) {
     (class_name, asc_name, tree_version, main_skill)
 }
 
+fn xml_all_tags<'a>(xml: &'a str, tag: &str) -> Vec<&'a str> {
+    let needle = format!("<{}", tag);
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while let Some(idx) = xml[pos..].find(&needle) {
+        let abs = pos + idx;
+        let after = abs + needle.len();
+        let next_ch = xml[after..].chars().next().unwrap_or(' ');
+        if next_ch == ' ' || next_ch == '\t' || next_ch == '\n' || next_ch == '\r' || next_ch == '>' || next_ch == '/' {
+            if let Some(end) = xml[abs..].find('>') {
+                out.push(&xml[abs..=abs + end]);
+                pos = abs + end + 1;
+                continue;
+            }
+        }
+        pos = after;
+    }
+    out
+}
+
+fn attr_in_tag(tag_str: &str, attr: &str) -> Option<String> {
+    let key = format!("{}=\"", attr);
+    let kpos = tag_str.find(&key)?;
+    let vrest = &tag_str[kpos + key.len()..];
+    let vend = vrest.find('"')?;
+    Some(vrest[..vend].to_string())
+}
+
+/// Validates that a guide XML represents a playable, complete build for the target patch.
+pub fn validate_guide_xml(
+    xml: &str,
+    expected_skill: &str,
+    latest_tree_version: &str,
+) -> Result<(), String> {
+    let trimmed = xml.trim();
+    if trimmed.is_empty() || (!trimmed.contains("<PathOfBuilding2") && !trimmed.contains("<PathOfBuilding")) {
+        return Err("Not a valid Path of Building 2 XML build.".into());
+    }
+    let build_tags = xml_all_tags(trimmed, "Build");
+    let Some(build_tag) = build_tags.first() else {
+        return Err("Missing <Build> section.".into());
+    };
+    let level: u32 = attr_in_tag(build_tag, "level")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    let ascend = attr_in_tag(build_tag, "ascendClassName").unwrap_or_else(|| "None".into());
+
+    let spec_tags = xml_all_tags(trimmed, "Spec");
+    let tree_version = spec_tags
+        .first()
+        .and_then(|t| attr_in_tag(t, "treeVersion"))
+        .or_else(|| xml_attr(trimmed, "TreeSpec", "treeVersion"))
+        .unwrap_or_default();
+    if tree_version != latest_tree_version {
+        return Err(format!(
+            "Tree version '{}' does not match latest '{}'.",
+            tree_version, latest_tree_version
+        ));
+    }
+
+    let max_nodes = spec_tags
+        .iter()
+        .filter_map(|t| attr_in_tag(t, "nodes"))
+        .map(|s| s.split(',').filter(|p| !p.trim().is_empty()).count())
+        .max()
+        .unwrap_or(0);
+    let min_nodes = if level >= 70 { 50 } else { (level / 2).max(10) as usize };
+    if max_nodes < min_nodes {
+        return Err(format!(
+            "Incomplete passive tree: only {} allocated nodes for level {} (need >= {}).",
+            max_nodes, level, min_nodes
+        ));
+    }
+
+    if level >= 40 && (ascend.trim().is_empty() || ascend.eq_ignore_ascii_case("None")) {
+        return Err(format!(
+            "Level {} guide is missing an Ascendancy class.",
+            level
+        ));
+    }
+
+    let equipped_slots = xml_all_tags(trimmed, "Slot")
+        .into_iter()
+        .filter(|t| {
+            let id_ok = attr_in_tag(t, "itemId")
+                .and_then(|v| v.parse::<u64>().ok())
+                .unwrap_or(0)
+                > 0;
+            if !id_ok {
+                return false;
+            }
+            let sname = attr_in_tag(t, "name").unwrap_or_default();
+            !sname.starts_with("Flask") && !sname.starts_with("Charm") && !sname.starts_with("Jewel")
+        })
+        .count();
+    if equipped_slots < 6 {
+        return Err(format!(
+            "Incomplete gear: only {} main gear slots equipped (need >= 6).",
+            equipped_slots
+        ));
+    }
+
+    let want = expected_skill.trim().to_lowercase();
+    if !want.is_empty() && want != "guide build" {
+        let matched = xml_all_tags(trimmed, "Gem").into_iter().any(|t| {
+            let enabled = attr_in_tag(t, "enabled")
+                .map(|v| !v.eq_ignore_ascii_case("false"))
+                .unwrap_or(true);
+            if !enabled {
+                return false;
+            }
+            let nspec = attr_in_tag(t, "nameSpec").unwrap_or_default().to_lowercase();
+            let sid = attr_in_tag(t, "skillId").unwrap_or_default().to_lowercase();
+            nspec.contains(&want) || sid.contains(&want)
+        });
+        if !matched {
+            return Err(format!(
+                "Guide does not include an enabled '{}' skill gem.",
+                expected_skill
+            ));
+        }
+    }
+
+    Ok(())
+}
+
 fn sanitize_id(input: &str) -> String {
     let mut out = String::new();
     for ch in input.chars() {
@@ -257,6 +383,21 @@ impl GuideCatalog {
                 guides.push(b);
             }
         }
+
+        // Filter out any bundled guide XML that fails the build completeness quality gate (B03)
+        guides.retain(|g| {
+            if let Some(rel) = g.bundled_xml_path.as_deref() {
+                let safe_rel = Path::new(rel);
+                if !safe_rel.is_absolute() && !rel.contains("..") {
+                    let full = self.root_dir.join(safe_rel);
+                    if let Ok(xml) = fs::read_to_string(&full) {
+                        return validate_guide_xml(&xml, &g.main_skill, latest_tree_version).is_ok();
+                    }
+                }
+                return false;
+            }
+            true
+        });
 
         for g in &mut guides {
             g.is_pinned = false;
