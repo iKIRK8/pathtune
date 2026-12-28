@@ -605,6 +605,11 @@ async fn trade_leagues(st: State<'_, AppState>) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+async fn build_advice(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.build_advice(params).map_err(err_str)).await
+}
+
+#[tauri::command]
 async fn support_plan(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
     run_blocking(st.engine.clone(), move |eng| eng.support_plan(params).map_err(err_str)).await
 }
@@ -811,6 +816,7 @@ pub fn run() {
             gem_info,
             trade_leagues,
             support_plan,
+            build_advice,
             wizard,
             tree_plan,
             tree_apply_plan,

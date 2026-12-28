@@ -915,6 +915,14 @@ async fn support_plan(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -
     Ok(Json(data))
 }
 
+async fn build_advice(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.build_advice(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
 async fn wizard(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
     let eng = st.engine.clone();
     let data = tokio::task::spawn_blocking(move || eng.wizard(req))
@@ -1128,6 +1136,7 @@ async fn main() {
         .route("/api/gem/info", post(gem_info))
         .route("/api/trade/leagues", get(trade_leagues))
         .route("/api/build/support-plan", post(support_plan))
+        .route("/api/build/advice", post(build_advice))
         .route("/api/build/wizard", post(wizard))
         .route("/api/tree/plan", post(tree_plan))
         .route("/api/tree/apply-plan", post(tree_apply_plan))

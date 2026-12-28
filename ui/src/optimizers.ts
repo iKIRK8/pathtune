@@ -53,6 +53,9 @@ const view = {
   goal: "balanced" as BudgetPlan["goal"],
   points: "",
   refunds: "0",
+  /** Plan passives together with the supports */
+  passives: false,
+  passiveGoal: "damage" as BudgetPlan["goal"],
   error: "",
 };
 
@@ -320,10 +323,11 @@ function renderPlanSkill(ctx: OptimizerCtx, k: SupportPlanSkill): string {
         <strong>${esc(k.name)}${k.isMain ? " (main)" : ""}${k.part ? `, ${esc(k.part)}` : ""}</strong>
         <div class="plan-numbers tabular">
           <span>DPS ${fmtInt(k.before)} &rarr; <strong class="${deltaClass(pct)}">${fmtInt(k.after)}</strong> (${fmtSignedPct(pct)})</span>
+          ${k.supportsOnly !== undefined ? `<span>Supports alone: ${fmtInt(k.supportsOnly)}</span>` : ""}
           ${k.ifMet ? `<span>Up to ${fmtInt(k.ifMet)} when ${esc((k.waitsFor || []).join(" and "))} ${k.waitsFor?.length === 1 ? "is" : "are"} active</span>` : ""}
           ${k.isMain && k.lullAfter !== undefined && k.lullBefore !== undefined && k.lullBefore < 999 ? `<span>With nothing to hit: ${seconds(k.lullBefore)} &rarr; ${seconds(k.lullAfter)}</span>` : ""}
         </div>
-        ${same ? `<div class="plan-detail">No change. Nothing better was found with these choices.</div>` : ""}
+        ${same ? `<div class="plan-detail">${k.supportsOnly !== undefined ? "The supports stay as they are." : "No change. Nothing better was found with these choices."}</div>` : ""}
         ${k.out.length ? `<div class="plan-detail">Take out: ${k.out.map(esc).join(", ")}</div>` : ""}
         ${k.in
           .map(
@@ -346,6 +350,37 @@ function renderPlanSkill(ctx: OptimizerCtx, k: SupportPlanSkill): string {
 }
 
 const gainText = (gain: number, words: string) => (Math.abs(gain) < 0.5 ? "No change in the damage number" : `${gain > 0 ? "+" : ""}${Math.round(gain)}% damage${words && ` ${words}`}`);
+
+/** Notables by name, small passives as a number */
+function passiveNames(ctx: OptimizerCtx, nodes: TreePlan["add"]): string {
+  const notable = nodes.filter((n) => n.type === "Notable");
+  const small = nodes.length - notable.length;
+  return [
+    ...notable.map((n) => `<strong>${ctx.esc(n.name)}</strong>${n.noChange ? ` <span class="text-muted">(No change in DPS or eHP)</span>` : ""}`),
+    ...(small ? [`${small} small passive${small === 1 ? "" : "s"}`] : []),
+  ].join(", ");
+}
+const pointCost = (p: TreePlan) =>
+  (p.points > 0 ? `Uses ${p.points} point${p.points === 1 ? "" : "s"}` : p.points === 0 ? "Uses no new points" : `Gives back ${-p.points} point${p.points === -1 ? "" : "s"}`) + (p.remove.length ? ` and refunds ${p.remove.length}` : "");
+const pointsWarning = (points: number, free: number) =>
+  points > free ? `<p class="plan-detail text-caution" style="margin:0">Your level suggests about ${free} free point${free === 1 ? "" : "s"}. Check the number the game shows before you use a plan with ${points}.</p>` : "";
+
+function renderPlanPassives(ctx: OptimizerCtx, r: NonNullable<SupportPlan["passives"]>): string {
+  const p = r.plan;
+  if (!p) return `<p class="plan-detail" id="plan-passives" style="margin:0">${r.points + r.refunds === 0 ? "No passives were planned. Allow at least one new point or one refund." : "No passive change helps here without breaking your resistances, attributes, Spirit or mana."}</p>`;
+  const { fmtSignedPct, deltaClass } = ctx;
+  return `
+    <div class="gem-advisor-row plan-step" id="plan-passives">
+      <div>
+        <strong>Passives.</strong> ${pointCost(p)}.
+        <div class="plan-numbers tabular"><span>On top of the supports: DPS <strong class="${deltaClass(p.dpsPct)}">${fmtSignedPct(p.dpsPct)}</strong></span><span>eHP <strong class="${deltaClass(p.ehpPct)}">${fmtSignedPct(p.ehpPct)}</strong></span><span>Weakest hit <strong class="${deltaClass(p.hitPct)}">${fmtSignedPct(p.hitPct)}</strong></span></div>
+        <div class="plan-detail">Take: ${passiveNames(ctx, p.add)}</div>
+        ${p.remove.length ? `<div class="plan-detail">Refund: ${passiveNames(ctx, p.remove)}</div>` : ""}
+      </div>
+      <button type="button" class="btn btn-xs" id="btn-passives-show">Show on Tree</button>
+    </div>
+    ${pointsWarning(r.points, r.unspentPoints)}`;
+}
 
 function renderSupportPlanResult(ctx: OptimizerCtx, p: SupportPlan): string {
   const { esc, fmtInt } = ctx;
@@ -390,13 +425,14 @@ function renderSupportPlanResult(ctx: OptimizerCtx, p: SupportPlan): string {
   return `
     <div id="support-plan" class="stack-gap" style="gap:6px">
       ${skills.map((k) => renderPlanSkill(ctx, k)).join("")}
+      ${p.passives ? renderPlanPassives(ctx, p.passives) : ""}
       ${main ? `<p class="plan-detail" style="margin:0">Your main skill, ${esc(main.name)}: DPS ${fmtInt(main.before)} &rarr; ${fmtInt(main.after)}.</p>` : ""}
       ${p.glory ? `<p class="plan-detail" style="margin:0"><strong>Glory for ${esc(p.glory.support)}:</strong> ${esc(p.glory.fedBy)}${p.glory.seconds ? ` Your main skill alone fills it in ${seconds(Math.ceil(p.glory.seconds))}.` : ""}</p>` : ""}
       ${setup.length ? `<p class="text-muted plan-detail" style="margin:0">Left as they are, because they set things up or deal little damage: ${setup.map((k) => esc(k.name)).join(", ")}.</p>` : ""}
       ${skipped.length ? `<p class="text-muted plan-detail" style="margin:0">Left as they are, because you did not tick them: ${skipped.map((k) => esc(k.name)).join(", ")}.</p>` : ""}
       ${view.asking && untested.length ? ask : ""}
       <div class="btn-row">
-        ${p.apply.groups.length ? `<button type="button" id="btn-plan-apply" class="btn btn-sm btn-primary" ${off || (view.asking ? "disabled" : "")}>Use This Plan</button>` : ""}
+        ${p.apply.groups.length || p.apply.tree ? `<button type="button" id="btn-plan-apply" class="btn btn-sm btn-primary" ${off || (view.asking ? "disabled" : "")}>Use This Plan</button>` : ""}
         <button type="button" id="btn-plan-clear" class="btn btn-sm" ${off}>Clear</button>
       </div>
       ${helpers.length ? `<div><strong>Changes to other skills that would help</strong>${helpers.join("")}</div>` : ""}
@@ -462,6 +498,19 @@ export function renderSupportPlanner(ctx: OptimizerCtx): string {
           .map((id) => `<label class="checkbox-inline"><input type="checkbox" data-plan-use-res="${id}" ${use[id] ? "checked" : ""} ${off} /> <span><strong>${id[0].toUpperCase() + id.slice(1)}</strong><span class="plan-detail text-muted" style="display:block">${esc(resourceLine(id))}</span></span></label>`)
           .join("")}
       </div>
+      <div id="plan-with-passives">
+        ${tick("plan-passives-on", view.passives, "Plan my passives too")}
+        ${
+          view.passives
+            ? `<div class="plan-form" style="margin-top:6px">
+          <div class="seg-group" role="group" aria-label="What the passives are for">${seg("data-passive-goal", "damage", view.passiveGoal, "Damage")}${seg("data-passive-goal", "balanced", view.passiveGoal, "Balanced")}${seg("data-passive-goal", "survive", view.passiveGoal, "Survive")}</div>
+          <label>New points <input id="passive-points" class="field-input field-xs" type="number" min="0" max="12" value="${esc(view.points || "0")}" style="width:62px" ${off} /></label>
+          <label>Refunds allowed <input id="passive-refunds" class="field-input field-xs" type="number" min="0" max="8" value="${esc(view.refunds)}" style="width:62px" ${off} /></label>
+        </div>
+        <p class="text-muted plan-detail" style="margin:4px 0 0">Passives are picked for your main skill, with the new supports in place. Keystones, jewel sockets, ascendancy passives and passives that give Rage or Glory are never refunded.</p>`
+            : ""
+        }
+      </div>
       <details id="plan-more" class="plan-drawer" ${view.moreOpen ? "open" : ""}>
         <summary><strong>More options</strong> <span class="text-muted">${summary.filter(Boolean).join(" ")}</span></summary>
         <div class="stack-gap" style="gap:8px;margin-top:8px">
@@ -477,33 +526,23 @@ export function renderSupportPlanner(ctx: OptimizerCtx): string {
       </details>
       <div id="plan-skills">${view.have?.skills.length ? `<p class="text-muted plan-detail" style="margin:8px 0 0">Click a support to lock it, so it stays. PathTune cannot see empty sockets, so set how many each skill gem has.</p>` : ""}${renderSkillRows(ctx)}</div>
       <div class="btn-row" style="margin:8px 0">
-        <button type="button" id="btn-find-plan" class="btn btn-sm btn-primary" ${nothing ? "disabled" : off}>Find My Supports</button>
+        <button type="button" id="btn-find-plan" class="btn btn-sm btn-primary" ${nothing ? "disabled" : off}>${view.passives ? "Find My Supports and Passives" : "Find My Supports"}</button>
         ${nothing ? `<span class="plan-detail">Tick at least one skill.</span>` : ""}
       </div>
-      ${view.busy === "plan" ? `<p class="text-muted" role="status">Testing supports together. This takes up to 20 seconds.</p>` : view.plan ? renderSupportPlanResult(ctx, view.plan) : ""}
+      ${view.busy === "plan" ? `<p class="text-muted" role="status">${view.passives ? "Testing supports and passives together. This takes up to 40 seconds." : "Testing supports together. This takes up to 20 seconds."}</p>` : view.plan ? renderSupportPlanResult(ctx, view.plan) : ""}
       ${view.scope === "one" ? renderMoreIdeas(ctx) : ""}
       ${errorLine(ctx)}
     </section>`;
 }
 
 function renderPlan(ctx: OptimizerCtx, p: TreePlan, i: number): string {
-  const { esc } = ctx;
-  const names = (nodes: TreePlan["add"]) => {
-    const notable = nodes.filter((n) => n.type === "Notable");
-    const small = nodes.length - notable.length;
-    return [
-      ...notable.map((n) => `<strong>${esc(n.name)}</strong>${n.noChange ? ` <span class="text-muted">(No change in DPS or eHP)</span>` : ""}`),
-      ...(small ? [`${small} small passive${small === 1 ? "" : "s"}`] : []),
-    ].join(", ");
-  };
-  const cost = p.points > 0 ? `Uses ${p.points} point${p.points === 1 ? "" : "s"}` : p.points === 0 ? "Uses no new points" : `Gives back ${-p.points} point${p.points === -1 ? "" : "s"}`;
   return `
     <div class="gem-advisor-row plan-step" data-tree-plan="${i}">
       <div>
-        <strong>Plan ${i + 1}.</strong> ${cost}${p.remove.length ? ` and refunds ${p.remove.length}` : ""}.
+        <strong>Plan ${i + 1}.</strong> ${pointCost(p)}.
         ${numbers(ctx, p)}
-        <div class="plan-detail">Take: ${names(p.add)}</div>
-        ${p.remove.length ? `<div class="plan-detail">Refund: ${names(p.remove)}</div>` : ""}
+        <div class="plan-detail">Take: ${passiveNames(ctx, p.add)}</div>
+        ${p.remove.length ? `<div class="plan-detail">Refund: ${passiveNames(ctx, p.remove)}</div>` : ""}
       </div>
       <div class="btn-row">
         <button type="button" class="btn btn-xs" data-plan-show="${i}">Show on Tree</button>
@@ -527,7 +566,7 @@ export function renderTreePlanner(ctx: OptimizerCtx): string {
     body = `
       <div id="tree-plans" class="stack-gap" style="gap:6px">
         ${r.plans.map((p, i) => renderPlan(ctx, p, i)).join("") || `<p class="text-muted" style="margin:0">${r.points + r.refunds === 0 ? "Allow at least one new point or one refund." : "No plan helps this goal without breaking your resistances, attributes, Spirit or mana. Try more points or more refunds."}</p>`}
-        ${r.points > r.unspentPoints ? `<p class="plan-detail text-caution" style="margin:0">Your level suggests about ${r.unspentPoints} free point${r.unspentPoints === 1 ? "" : "s"}. Check the number the game shows before you use a plan with ${r.points}.</p>` : ""}
+        ${pointsWarning(r.points, r.unspentPoints)}
         ${
           r.noChange.length
             ? `<p class="text-muted plan-detail" style="margin:0"><strong>No change in DPS or eHP:</strong> ${r.noChange.map((n) => esc(n.name)).join(", ")}. These can still help in ways the numbers miss, such as speed, mana or comfort.</p>`
@@ -629,12 +668,13 @@ export function bindOptimizers(outer: OptimizerCtx): void {
         locked: [...view.locked.keys()].map((k) => ({ groupIndex: Number(k.split("|")[0]), gemIndex: Number(k.split("|")[1]) })),
         accept: view.accept,
         refuse: view.refuse,
+        passives: view.passives ? { goal: view.passiveGoal, points: Number(view.points) || 0, refunds: Number(view.refunds) || 0 } : undefined,
       });
       if (view.snapshot === asked) view.plan = res;
     });
   };
   const usePlan = (plan: SupportPlanApply, one: boolean, title: string) =>
-    void run("apply", async () => ctx.onApplied(await api.skillAction({ op: "apply_support_plan", one, groups: plan.groups }), title));
+    void run("apply", async () => ctx.onApplied(await api.skillAction({ op: "apply_support_plan", one, ...plan }), title));
 
   all("data-plan-scope", "click", (_, v) => choose(() => (view.scope = v as "all" | "one")));
   all("data-plan-focus", "click", (_, v) => choose(() => (view.focus = v as typeof view.focus)));
@@ -647,6 +687,19 @@ export function bindOptimizers(outer: OptimizerCtx): void {
     else if (name) view.locked.set(key, name);
   };
   all("data-plan-lock", "click", (_, v) => choose(() => lockGem(v)));
+  on("plan-passives-on", "change", (el) =>
+    choose(() => {
+      view.passives = el.checked;
+      if (view.points === "") view.points = String(Math.min(12, ctx.snapshot.survival?.unspentPoints ?? 0));
+    })
+  );
+  all("data-passive-goal", "click", (_, v) => choose(() => (view.passiveGoal = v as BudgetPlan["goal"])));
+  on("passive-points", "change", (el) => choose(() => (view.points = el.value)));
+  on("passive-refunds", "change", (el) => choose(() => (view.refunds = el.value)));
+  on("btn-passives-show", "click", () => {
+    const p = view.plan?.passives?.plan;
+    if (p) ctx.onShowPlan(p.add.map((n) => n.nodeId), p.remove.map((n) => n.nodeId));
+  });
   on("swap-lineage", "change", (el) => choose(() => (view.lineage = el.checked)));
   on("swap-skill", "change", (el) => choose(() => (view.group = Number(el.value))));
   on("swap-unseen", "change", (el) => choose(() => (view.replaceUnseen = el.checked)));
@@ -688,7 +741,8 @@ export function bindOptimizers(outer: OptimizerCtx): void {
     if (x) usePlan(x.apply, true, x.change.replace(/\.$/, ""));
   });
   const applyPlan = () => {
-    if (view.plan) usePlan(view.plan.apply, view.scope === "one", view.scope === "one" ? "supports changed on this skill" : "supports changed on your skills");
+    if (view.plan?.apply.tree) usePlan(view.plan.apply, view.scope === "one", "supports and passives changed");
+    else if (view.plan) usePlan(view.plan.apply, view.scope === "one", view.scope === "one" ? "supports changed on this skill" : "supports changed on your skills");
   };
   on("btn-plan-apply", "click", () => {
     if (!view.plan?.skills.some((k) => k.in.some((g) => g.needsTest && !g.accepted))) return applyPlan();

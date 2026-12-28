@@ -4412,6 +4412,23 @@ end
 -- Spend My Points (F08)
 -- ---------------------------------------------------------------------------
 
+-- Runs work() with these passives changed, and always puts the tree back
+function Upgrade.withTree(refunds, adds, work)
+	local spec = build.spec
+	local state, jewels = spec:CreateUndoState(), copyTable(spec.jewels, true)
+	local ok, res = pcall(function()
+		Upgrade.changeTree(refunds, adds)
+		build.calcsTab:BuildOutput()
+		return work()
+	end)
+	spec:RestoreUndoState(state)
+	spec.jewels = jewels
+	spec:BuildAllDependsAndPaths()
+	build.calcsTab:BuildOutput()
+	if not ok then error(res, 0) end
+	return res
+end
+
 -- Refunds and then allocates with the same steps a player's clicks take, so the plan and the result are the same tree.
 function Upgrade.changeTree(refunds, adds)
 	local spec = build.spec
@@ -4458,8 +4475,16 @@ function Upgrade.treePlans(params)
 	local before = {}
 	for id in pairs(spec.allocNodes) do before[id] = true end
 
+	-- Rage and Glory a passive gives never show in the damage number, so a plan leaves those passives alone
+	local ragePaid = num(baseOut.Rage) > 0
+	local function feeds(n)
+		for _, line in ipairs(n.sd or {}) do
+			if line:find("Glory", 1, true) or (ragePaid and line:find("Rage", 1, true)) then return true end
+		end
+		return false
+	end
 	local function mayRefund(n)
-		return n and not isStartNode(n) and (n.type == "Normal" or n.type == "Notable") and num(n.allocMode) == 0
+		return n and not feeds(n) and not isStartNode(n) and (n.type == "Normal" or n.type == "Notable") and num(n.allocMode) == 0
 			and (n.ascendancyName or "") == "" and not n.isQuestReward and n.isFreeAllocate == nil
 	end
 
@@ -4734,6 +4759,7 @@ function Upgrade.changeName(cmd, params)
 		if op == "bulk_gem_level_quality" then return "changed all gem levels" end
 		if op == "paste_group" then return "pasted a skill group" end
 		if op == "apply_support_plan" then
+			if type(params.tree) == "table" then return "optimized supports and passives" end
 			return params.one and "optimized supports for " .. group(((params.groups or {})[1] or {}).groupIndex) or "optimized all supports"
 		end
 		if op == "apply_supports" then
@@ -5852,6 +5878,7 @@ survivalSummary = Upgrade.survival
 do
 	local dir = arg[0]:match("^(.*[/\\])") or ""
 	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, stripColorCodes = stripColorCodes, configOptions = ConfigOptions, checkOffhandOccupiedBy2H = checkOffhandOccupiedBy2H })
+	dofile(dir .. "build_advice.lua")(Upgrade, { num = num, stripColorCodes = stripColorCodes, dpsOf = dpsOf })
 end
 
 -- Command dispatcher
@@ -8691,6 +8718,8 @@ dispatch = function(cmd, params)
 		return Upgrade.gemText()
 	elseif cmd == "gem_info" then
 		return Upgrade.gemInfo(params.gemId)
+	elseif cmd == "build_advice" then
+		return Upgrade.buildAdvice(params)
 	elseif cmd == "support_plan" then
 		return Upgrade.supportPlan(params)
 	elseif cmd == "support_swaps" then

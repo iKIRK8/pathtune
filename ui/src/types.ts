@@ -209,6 +209,8 @@ export interface SupportPlanRequest {
   locked?: Array<{ groupIndex: number; gemIndex: number }>;
   accept?: Array<{ groupIndex: number; gemId: string }>;
   refuse?: Array<{ groupIndex: number; gemId: string }>;
+  /** Plan passives in the same go */
+  passives?: { goal: BudgetPlan["goal"]; points: number; refunds: number };
 }
 
 export interface SupportResources {
@@ -230,6 +232,8 @@ export interface SupportPlanSkill {
   groupIndex: number;
   name: string;
   part?: string;
+  /** With passives in the plan: the damage from the support changes alone */
+  supportsOnly?: number;
   isMain: boolean;
   role: "damage" | "setup" | "skipped";
   sockets: number;
@@ -255,9 +259,11 @@ export interface SupportPlan {
   helpers: Array<{ change: string; why: string; gain: number; wants: string; needsTest: boolean; apply: SupportPlanApply }>;
   leftOut: Array<{ groupIndex: number; skill: string; gemId: string; name: string; lineage: boolean; groups: string[]; parts?: TradePart[]; cost: string; why?: string; gain: number; usedNow: boolean; hidden: boolean; needsTest: boolean; everySeconds?: number; play: string }>;
   apply: SupportPlanApply;
+  passives?: { points: number; refunds: number; unspentPoints: number; plan?: TreePlan };
 }
 
 export interface SupportPlanApply {
+  tree?: TreePlan["apply"];
   groups: Array<{ groupIndex: number; gems: Array<{ gemIndex: number; gemId: string; level: number; quality: number }>; remove: number[] }>;
 }
 
@@ -296,6 +302,54 @@ export interface TreePlan {
   add: PlanNode[];
   remove: PlanNode[];
   apply: { refunds: number[]; adds: number[] };
+}
+
+/** What Armour, Evasion and Energy Shield versions of the same gear would give */
+export interface DefenceNumbers extends UpgradeMeasure {
+  life: number;
+  armour: number;
+  evasion: number;
+  energyShield: number;
+}
+export interface DefenceVersion {
+  id: "Armour" | "Evasion" | "EnergyShield";
+  label: string;
+  stay: boolean;
+  pieces: Array<{ slotName: string; baseName: string }>;
+  short: Array<{ attribute: string; missing: number }>;
+  lostResist?: boolean;
+  /** Only the gear changed */
+  gear: DefenceNumbers;
+  /** The gear and the refunded passives changed */
+  full: DefenceNumbers;
+  take: PlanNode[];
+  back: PlanNode[];
+}
+export interface DefenceAdvice {
+  emptyReason?: string;
+  now: DefenceVersion["id"];
+  best: DefenceVersion["id"];
+  close: boolean;
+  kept: string[];
+  refunds: number;
+  versions: DefenceVersion[];
+}
+
+/** What to take, use and wear in each act */
+export interface ActGuide {
+  level: number;
+  stages: boolean;
+  main?: { name: string; level: number };
+  acts: Array<{
+    name: string;
+    from: number;
+    to: number;
+    passives: Array<{ nodeId: number; name: string; type: string; points: number; level: number }>;
+    skills: Array<{ name: string; gemId: string; level: number; main: boolean }>;
+    supports: Array<{ name: string; gemId: string; skill: string; level: number; lineage?: boolean }>;
+    items: Array<{ slotName: string; name: string; level: number }>;
+    stages: Array<{ name: string; raw: string; level: number; skill?: string }>;
+  }>;
 }
 
 export interface TreePlans {

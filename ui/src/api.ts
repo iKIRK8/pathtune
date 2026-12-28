@@ -777,6 +777,20 @@ export const api = {
     return httpJson<import("./types").AverageSettings>("/api/build/support-plan", { method: "POST", body: JSON.stringify(params) });
   },
 
+  async defenceAdvice(refunds: number): Promise<import("./types").DefenceAdvice> {
+    const params = { mode: "defence", refunds };
+    const t = tauriInvoke<import("./types").DefenceAdvice>("build_advice", { params });
+    if (t) return t;
+    return httpJson<import("./types").DefenceAdvice>("/api/build/advice", { method: "POST", body: JSON.stringify(params) });
+  },
+
+  async actGuide(): Promise<import("./types").ActGuide> {
+    const params = { mode: "guide" };
+    const t = tauriInvoke<import("./types").ActGuide>("build_advice", { params });
+    if (t) return t;
+    return httpJson<import("./types").ActGuide>("/api/build/advice", { method: "POST", body: JSON.stringify(params) });
+  },
+
   async treePlan(params: { goal: string; points: number; refunds: number }): Promise<import("./types").TreePlans> {
     const t = tauriInvoke<import("./types").TreePlans>("tree_plan", { params });
     if (t) return t;

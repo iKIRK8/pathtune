@@ -1213,6 +1213,11 @@ impl EngineSupervisor {
         self.cached_worker_call("support_plan", params)
     }
 
+    /// Read-only advice about the whole build (2.3): `mode: "defence"` or `mode: "guide"`.
+    pub fn build_advice(&self, params: Value) -> Result<Value, EngineError> {
+        self.cached_worker_call("build_advice", params)
+    }
+
     /// The game text of every gem, or with `skills` and `support`/`skill`, how those gems link. Used by the release gate.
     pub fn gem_text(&self, params: Value) -> Result<Value, EngineError> {
         Ok(self.call_worker("gem_text", params, false)?.0)

@@ -3415,3 +3415,11 @@ body:has(#try-bar) .toast {
 #calcs-tables { margin-top: 12px; }
 #calcs-tables > summary { display: inline-block; margin-bottom: 12px; list-style: none; }
 @media (max-width: 480px) { .dmg-groups { grid-template-columns: 1fr; } }
+
+/* Defence comparison and act guide (2.3) */
+.defence-cost td { border-top: 0; padding-top: 0; }
+.act-card { border-top: 1px solid var(--border); padding: 8px 0; }
+.act-card summary { cursor: pointer; }
+.act-row { margin: 8px 0 0; font-size: 12.5px; }
+.act-row ul { margin: 2px 0 0; padding-left: 20px; columns: 300px; }
+.act-row li { break-inside: avoid; }

@@ -1464,41 +1464,53 @@ return function(Upgrade, h)
 		return res
 	end
 
-	-- Puts a plan into the build. Every group is checked before the first one changes.
-	function Upgrade.applySupportPlan(params)
-		local groups = params.groups
-		if type(groups) ~= "table" or #groups == 0 then error("This plan has nothing to change.", 0) end
-		local ready, seen = {}, {}
-		for _, p in ipairs(groups) do
-			local gi = math.floor(num(p.groupIndex))
-			local grp = build.skillsTab.socketGroupList[gi]
-			if not grp or grp.source or seen[gi] then error("This plan does not fit the build any more. Search again.", 0) end
-			seen[gi] = true
-			local gems, gone = {}, {}
-			for i, gm in ipairs(grp.gemList) do gems[i] = gm end
-			for _, g in ipairs(p.gems or {}) do
-				local gd = data.gems[tostring(g.gemId)]
-				local i = math.floor(num(g.gemIndex))
-				if not (gd and gd.grantedEffect and gd.grantedEffect.support) then error("Support gem not found: " .. tostring(g.gemId), 0) end
-				if i < 1 or i > #gems + 1 or (gems[i] and not isSupport(gems[i])) then error("This plan does not fit the build any more. Search again.", 0) end
-				gems[i] = h.newGemInstance(gd, g.level, g.quality or 0)
-			end
-			for _, i in ipairs(p.remove or {}) do
-				if not (gems[num(i)] and isSupport(gems[num(i)])) then error("This plan does not fit the build any more. Search again.", 0) end
-				gone[num(i)] = true
-			end
-			local list, supports = {}, {}
-			for i, gm in ipairs(gems) do
-				if not gone[i] then
-					list[#list + 1] = gm
-					if isSupport(gm) then
-						for _, ge in ipairs(supports) do if Upgrade.sameFamily(ge, effectOf(gm)) then error("Two supports of the same kind cannot share a skill.", 0) end end
-						supports[#supports + 1] = effectOf(gm)
-					end
+	-- The gems of one skill after a plan's change. Nothing is changed here.
+	local STALE = "This plan does not fit the build any more. Search again."
+	local function plannedGems(p)
+		local grp = build.skillsTab.socketGroupList[math.floor(num(p.groupIndex))]
+		if not grp or grp.source then error(STALE, 0) end
+		local gems, gone = {}, {}
+		for i, gm in ipairs(grp.gemList) do gems[i] = gm end
+		for _, g in ipairs(p.gems or {}) do
+			local gd = data.gems[tostring(g.gemId)]
+			local i = math.floor(num(g.gemIndex))
+			if not (gd and gd.grantedEffect and gd.grantedEffect.support) then error("Support gem not found: " .. tostring(g.gemId), 0) end
+			if i < 1 or i > #gems + 1 or (gems[i] and not isSupport(gems[i])) then error(STALE, 0) end
+			gems[i] = h.newGemInstance(gd, g.level, g.quality or 0)
+		end
+		for _, i in ipairs(p.remove or {}) do
+			if not (gems[num(i)] and isSupport(gems[num(i)])) then error(STALE, 0) end
+			gone[num(i)] = true
+		end
+		local list, supports = {}, {}
+		for i, gm in ipairs(gems) do
+			if not gone[i] then
+				list[#list + 1] = gm
+				if isSupport(gm) then
+					for _, ge in ipairs(supports) do if Upgrade.sameFamily(ge, effectOf(gm)) then error("Two supports of the same kind cannot share a skill.", 0) end end
+					supports[#supports + 1] = effectOf(gm)
 				end
 			end
-			if #supports > MAX_SUPPORTS or #list > MAX_GEMS then error("A skill can hold at most 5 support gems.", 0) end
+		end
+		if #supports > MAX_SUPPORTS or #list > MAX_GEMS then error("A skill can hold at most 5 support gems.", 0) end
+		return grp, list
+	end
+
+	-- Puts a plan into the build. Every group is checked before the first one changes.
+	function Upgrade.applySupportPlan(params)
+		local groups, tree = params.groups, type(params.tree) == "table" and params.tree or nil
+		if type(groups) ~= "table" or (#groups == 0 and not tree) then error("This plan has nothing to change.", 0) end
+		local ready, seen = {}, {}
+		for _, p in ipairs(groups) do
+			local grp, list = plannedGems(p)
+			if seen[grp] then error(STALE, 0) end
+			seen[grp] = true
 			ready[#ready + 1] = { grp = grp, list = list }
+		end
+		-- Stops with the tree as it was when the passives no longer fit, before any gem changes
+		if tree then
+			Upgrade.changeTree(tree.refunds, tree.adds)
+			build.spec:AddUndoState()
 		end
 		for _, r in ipairs(ready) do
 			r.grp.gemList = r.list
@@ -1720,6 +1732,40 @@ return function(Upgrade, h)
 		return res
 	end
 
+	-- ---------- supports and passives in one plan ----------
+	-- Supports first, then the passives that suit those supports, then the supports again with the new passives in place.
+	local function together(params)
+		local want = params.passives
+		local first = safely(function() return plan(params) end)
+		if first.emptyReason then return first end
+		local trees = safely(function()
+			for _, g in ipairs(first.apply.groups) do
+				local grp, list = plannedGems(g)
+				grp.gemList = list
+				build.skillsTab:ProcessSocketGroup(grp)
+			end
+			build.calcsTab:BuildOutput()
+			return Upgrade.treePlans({ goal = want.goal or "damage", points = want.points, refunds = want.refunds })
+		end)
+		local tree = trees.plans[1]
+		local res = first
+		if tree then
+			res = Upgrade.withTree(tree.apply.refunds, tree.apply.adds, function() return safely(function() return plan(params) end) end)
+			-- "Before" is the build as it is, not the build with the new passives
+			local was = {}
+			for _, k in ipairs(first.skills) do was[k.groupIndex] = k end
+			for _, k in ipairs(res.skills) do
+				local w = was[k.groupIndex]
+				k.supportsOnly = w.after
+				for _, key in ipairs({ "before", "costBefore", "lullBefore" }) do k[key] = w[key] end
+			end
+			if res.main then res.main.before = first.main.before end
+			res.apply.tree = tree.apply
+		end
+		res.passives = { goal = trees.goal, points = trees.points, refunds = trees.refunds, unspentPoints = trees.unspentPoints, plan = tree }
+		return res
+	end
+
 	function Upgrade.supportPlan(params)
 		if params.mode == "check" then return safely(check) end
 		if params.mode == "sources" then return safely(function() return sources(params) end) end
@@ -1727,6 +1773,7 @@ return function(Upgrade, h)
 		if params.mode == "switch" then return safely(function() return compareSwitch(params) end) end
 		if params.mode == "speed" then return safely(function() return compareSpeed(params) end) end
 		if params.mode then error("Unknown support_plan mode: " .. tostring(params.mode)) end
+		if type(params.passives) == "table" then return together(params) end
 		return safely(function() return plan(params) end)
 	end
 end

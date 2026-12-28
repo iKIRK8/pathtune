@@ -2261,10 +2261,15 @@ Requires: Level 99, 280 (unmet) Str
     fn apply_check(sup: &EngineSupervisor, params: Value) -> Value {
         let r = plan(sup, params.clone());
         let before = live_xml(sup);
-        sup.skill_action(json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "one": false })).unwrap();
+        let mut op = json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "one": false });
+        if r["apply"]["tree"].is_object() {
+            op["tree"] = r["apply"]["tree"].clone();
+        }
+        sup.skill_action(op).unwrap();
         assert_ne!(live_xml(sup), before, "something changed: {r}");
         let mut again = params;
         again["accept"] = json!([]);
+        again["passives"] = Value::Null;
         again["locked"] = json!([]);
         let now = sup.support_plan(again).unwrap();
         for s in r["skills"].as_array().unwrap() {
@@ -2275,6 +2280,94 @@ Requires: Level 99, 280 (unmet) Str
         assert_eq!(live_xml(sup), before, "one undo takes back everything");
         r
     }
+
+    #[test]
+    fn test_f14_defence_versions() {
+        for name in ["titan_warrior", "invoker_monk", "deadeye_la"] {
+            let sup = EngineSupervisor::discover(repo_root()).unwrap();
+            golden(&sup, name);
+            let before = live_xml(&sup);
+            let snap = sup.get_snapshot().unwrap();
+            let r = sup.build_advice(json!({ "mode": "defence", "refunds": 4 })).unwrap();
+            assert_eq!(live_xml(&sup), before, "{name}: comparing changes nothing");
+            let versions = r["versions"].as_array().unwrap();
+            assert_eq!(versions.len(), 3, "{r}");
+            for v in versions {
+                let key = match v["id"].as_str().unwrap() { "Armour" => "armour", "Evasion" => "evasion", _ => "energyShield" };
+                // the version's own defence is the strongest it gets in any of the three, and life stays the same without passives
+                for o in versions {
+                    assert!(v["gear"][key].as_f64() >= o["gear"][key].as_f64(), "{name}: {v}");
+                }
+                assert_eq!(v["gear"]["life"], snap["vitals"]["Life"], "{name}: only the defence changes");
+                assert!(v["lostResist"].is_null(), "{name}: {v}");
+                assert!(v["back"].as_array().unwrap().len() <= 4 && v["take"].as_array().unwrap().len() <= v["back"].as_array().unwrap().len(), "{v}");
+                if v["stay"] == true {
+                    assert_eq!(v["gear"]["ehp"], snap["vitals"]["TotalEHP"], "{name}");
+                    assert_eq!(v["pieces"].as_array().unwrap().len(), 0);
+                } else {
+                    assert!(!v["pieces"].as_array().unwrap().is_empty());
+                }
+            }
+        }
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        assert!(sup.build_advice(json!({ "mode": "defence" })).unwrap()["emptyReason"].is_string(), "no gear to compare");
+    }
+
+    #[test]
+    fn test_f14_act_guide() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, "titan_warrior");
+        let before = live_xml(&sup);
+        let r = sup.build_advice(json!({ "mode": "guide" })).unwrap();
+        assert_eq!(live_xml(&sup), before, "a guide changes nothing");
+        let check = |r: &Value| {
+            let acts = r["acts"].as_array().unwrap();
+            assert_eq!((acts[0]["from"].as_u64(), acts.last().unwrap()["to"].as_u64()), (Some(1), Some(100)));
+            for (i, a) in acts.iter().enumerate() {
+                let (from, to) = (a["from"].as_u64().unwrap(), a["to"].as_u64().unwrap());
+                assert!(i == 0 || acts[i - 1]["to"].as_u64().unwrap() + 1 == from);
+                for list in ["passives", "skills", "supports", "items", "stages"] {
+                    for x in a[list].as_array().unwrap() {
+                        assert!((from..=to).contains(&x["level"].as_u64().unwrap()), "{list} in the wrong act: {x}");
+                    }
+                }
+            }
+            acts.iter().flat_map(|a| a["passives"].as_array().unwrap().clone()).map(|p| p["points"].as_u64().unwrap()).sum::<u64>()
+        };
+        let points = check(&r);
+        assert!(points > 10, "{r}");
+        assert_eq!(r["main"]["name"], "Sunder");
+        sup.wizard(json!({ "op": "stages", "levels": [15, 45] })).unwrap();
+        let staged = sup.build_advice(json!({ "mode": "guide" })).unwrap();
+        assert_eq!(check(&staged), points, "the same passives with stages");
+        assert_eq!(staged["acts"].as_array().unwrap().iter().map(|a| a["stages"].as_array().unwrap().len()).sum::<usize>(), 2);
+        assert!(staged["acts"][0]["stages"][0]["skill"].is_string(), "{staged}");
+    }
+
+    fn check_with_passives(name: &str) {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, name);
+        let r = apply_check(&sup, json!({ "passives": { "goal": "damage", "points": 2, "refunds": 2 } }));
+        let tree = &r["passives"]["plan"];
+        assert!(tree["add"].as_array().unwrap().len() <= 2 + tree["remove"].as_array().unwrap().len(), "{tree}");
+        let main = r["skills"].as_array().unwrap().iter().find(|s| s["isMain"] == true).unwrap().clone();
+        // together never worse than the supports alone, and never worse than the passives promised on top of them
+        assert!(main["after"].as_f64().unwrap() >= tree["after"]["dps"].as_f64().unwrap() * 0.995, "{main} {tree}");
+        assert!(main["supportsOnly"].as_f64().unwrap() >= main["before"].as_f64().unwrap() * 0.999, "{main}");
+        // a plan whose passives no longer fit changes nothing, not even the gems
+        let before = live_xml(&sup);
+        let bad = json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "tree": { "refunds": [], "adds": [999999999u64] } });
+        assert!(sup.skill_action(bad).is_err());
+        assert_eq!(live_xml(&sup), before);
+    }
+
+    #[test]
+    fn test_f14_supports_and_passives_titan() { check_with_passives("titan_warrior"); }
+    #[test]
+    fn test_f14_supports_and_passives_deadeye() { check_with_passives("deadeye_la"); }
+    #[test]
+    fn test_f14_supports_and_passives_monk() { check_with_passives("invoker_monk"); }
 
     fn check_apply(name: &str) {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();

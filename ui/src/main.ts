@@ -11,6 +11,7 @@ import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog 
 import { openWizard, passiveOrder, stageTable } from "./wizard";
 import { bindOptimizers, renderSupportPlanner, renderTreePlanner } from "./optimizers";
 import { bindPlanView, renderPlanView } from "./planView";
+import { bindAdvice, renderDefenceCard, renderGuideCard } from "./adviceView";
 import { bindSkillsView, renderSkillsView } from "./skillsView";
 import {
   isSoundEnabled,
@@ -92,7 +93,7 @@ const state: {
   treeHeatmapDepth: 6 | 8;
   treeHeatmapLoading: boolean;
   treePowerReport: TreePowerReport | null;
-  treeCompareDiff: { onlyInMine: number[]; onlyInRef: number[]; isPlan?: boolean } | null;
+  treeCompareDiff: { onlyInMine: number[]; onlyInRef: number[]; isPlan?: boolean; from?: TabId } | null;
   treePickerNode: TreeNode | null;
   showQuestDrawer: boolean;
   treeSearch: string;
@@ -1499,8 +1500,16 @@ function getPlanCtx(s: BuildSnapshot) {
       state.tab = "config";
       render();
     },
+    onFocusNode: (nodeId: number) => {
+      state.tab = "tree";
+      render();
+      state.treeController?.focusNode(nodeId);
+      document.querySelector(".tree-wrap")?.scrollIntoView({ block: "center" });
+    },
     onShowPlan: (add: number[], remove: number[]) => {
-      state.treeCompareDiff = { onlyInMine: add, onlyInRef: remove, isPlan: true };
+      // Shown from another page, the plan gets a way back to it
+      state.treeCompareDiff = { onlyInMine: add, onlyInRef: remove, isPlan: true, from: state.tab === "tree" ? undefined : state.tab };
+      state.tab = "tree";
       render();
       state.treeController?.fitTo([...add, ...remove]);
       document.querySelector(".tree-wrap")?.scrollIntoView({ block: "center" });
@@ -1631,7 +1640,7 @@ function renderTabBody(s: BuildSnapshot): string {
     case "calcs":
       return renderCalcsView(getCalcsCtx(s));
     case "plan":
-      return renderPlanView(getPlanCtx(s));
+      return renderPlanView(getPlanCtx(s)) + renderDefenceCard(getPlanCtx(s)) + renderGuideCard(getPlanCtx(s));
     case "compare":
       return renderCompareView(getCompareCtx(s));
   }
@@ -1910,6 +1919,7 @@ function renderTree(s: BuildSnapshot): string {
                     <span class="diff-dot-mine"></span> ${state.treeCompareDiff.onlyInMine.length} to take &nbsp;&middot;&nbsp;
                     <span class="diff-dot-ref"></span> ${state.treeCompareDiff.onlyInRef.length} to refund. Nothing has changed yet.
                   </span>
+                  ${state.treeCompareDiff.from ? `<button type="button" id="btn-back-to-plan" class="btn btn-xs btn-primary">Back to My Plan</button>` : ""}
                   <button type="button" id="btn-clear-tree-diff" class="btn btn-xs">Hide Plan</button>`
                 : `<span><strong>Build Compare Tree Diff Active:</strong>
                     <span class="diff-dot-mine"></span> ${state.treeCompareDiff.onlyInMine.length} nodes only in yours &nbsp;&middot;&nbsp;
@@ -3923,6 +3933,11 @@ function bindEvents(s: BuildSnapshot): void {
     state.treeController?.focusNextSearchMatch(1);
     syncSearchCount();
   });
+  document.getElementById("btn-back-to-plan")?.addEventListener("click", () => {
+    state.tab = state.treeCompareDiff?.from || "skills";
+    state.treeCompareDiff = null;
+    render();
+  });
   document.getElementById("btn-back-to-compare")?.addEventListener("click", () => {
     state.tab = "compare";
     render();
@@ -4849,7 +4864,10 @@ function bindEvents(s: BuildSnapshot): void {
   if (state.tab === "gear") bindGearCrafterView(getGearCtx(s));
   if (state.tab === "calcs") bindCalcsView(getCalcsCtx(s));
   if (state.tab === "compare") bindCompareView(getCompareCtx(s));
-  if (state.tab === "plan") bindPlanView(getPlanCtx(s));
+  if (state.tab === "plan") {
+    bindPlanView(getPlanCtx(s));
+    bindAdvice(getPlanCtx(s));
+  }
   if (state.tab === "skills" || state.tab === "tree") bindOptimizers(getPlanCtx(s));
 }
 
