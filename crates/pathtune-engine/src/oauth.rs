@@ -15,14 +15,16 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// Read-only GGG OAuth 2.1 PKCE scope requested for character gear/tree import.
 pub const POE_OAUTH_SCOPES: &str = "account:profile account:characters";
 
-/// Full scopes registered for the open-source PoB public PKCE client (`client_id=pob`).
-pub const POB_PUBLIC_SCOPES: &str = "account:profile account:leagues account:characters account:trade";
-
 /// Official Path of Exile OAuth 2.1 endpoints.
 pub const POE_OAUTH_AUTHORIZE_URL: &str = "https://www.pathofexile.com/oauth/authorize";
 pub const POE_OAUTH_TOKEN_URL: &str = "https://www.pathofexile.com/oauth/token";
 pub const POE_API_BASE_URL: &str = "https://api.pathofexile.com";
-const POB_USER_AGENT: &str = "Path of Building/0.28.1";
+
+/// Account sign-in needs PathTune's own registration with Grinding Gear Games, who are not taking new applications (December 2026).
+/// While it is off nothing is sent to the account API, and a login saved by an older version is neither read nor deleted.
+pub const ACCOUNT_SIGN_IN: bool = false;
+const SIGN_IN_OFF: &str = "Account sign-in is switched off because PathTune is not registered with Grinding Gear Games. Import a link, a code or a file instead.";
+pub(crate) const USER_AGENT: &str = concat!("PathTune/", env!("CARGO_PKG_VERSION"), " (+https://github.com/iKIRK8/pathtune)");
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +63,7 @@ struct StoredToken {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OAuthSessionStatus {
+    pub available: bool,
     pub authenticated: bool,
     pub pending: bool,
     pub authorize_url: Option<String>,
@@ -241,11 +244,11 @@ impl Default for OAuthManager {
 
 impl OAuthManager {
     pub fn new() -> Self {
-        let loaded = Self::load_token_from_disk();
+        let loaded = if ACCOUNT_SIGN_IN { Self::load_token_from_disk() } else { None };
         let cid = loaded
             .as_ref()
             .map(|t| t.client_id.clone())
-            .unwrap_or_else(|| "pob".to_string());
+            .unwrap_or_default();
         Self {
             inner: Arc::new(Mutex::new(OAuthInner {
                 token: loaded,
@@ -286,15 +289,12 @@ impl OAuthManager {
     pub fn status(&self) -> OAuthSessionStatus {
         let g = self.inner.lock().unwrap();
         OAuthSessionStatus {
+            available: ACCOUNT_SIGN_IN,
             authenticated: g.token.is_some(),
             pending: g.pending,
             authorize_url: g.authorize_url.clone(),
             error: g.error.clone(),
-            client_id: if g.client_id.is_empty() {
-                "pob".into()
-            } else {
-                g.client_id.clone()
-            },
+            client_id: g.client_id.clone(),
             expires_at: g.token.as_ref().map(|t| t.expires_at),
             last_character: g.token.as_ref().and_then(|t| t.last_character.clone()),
             last_league: g.token.as_ref().and_then(|t| t.last_league.clone()),
@@ -322,16 +322,15 @@ impl OAuthManager {
         custom_client_id: Option<&str>,
         open_system_browser: bool,
     ) -> Result<OAuthSessionStatus, String> {
+        if !ACCOUNT_SIGN_IN {
+            return Err(SIGN_IN_OFF.into());
+        }
         let cid = custom_client_id
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("pob")
+            .ok_or("Enter PathTune's own client ID first.")?
             .to_string();
-        let scopes = if cid == "pob" {
-            POB_PUBLIC_SCOPES
-        } else {
-            POE_OAUTH_SCOPES
-        };
+        let scopes = POE_OAUTH_SCOPES;
 
         // Supersede any previous waiting listener first and give it 160ms to release port 49082
         let my_seq = self.attempt_seq.fetch_add(1, Ordering::SeqCst) + 1;
@@ -536,6 +535,9 @@ impl OAuthManager {
     }
 
     fn ensure_valid_access_token(&self) -> Result<String, String> {
+        if !ACCOUNT_SIGN_IN {
+            return Err(SIGN_IN_OFF.into());
+        }
         let current = {
             let g = self.inner.lock().unwrap();
             g.token.clone()
@@ -577,7 +579,7 @@ impl OAuthManager {
         let url = format!("{}/character/poe2", POE_API_BASE_URL);
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(15))
-            .user_agent(POB_USER_AGENT)
+            .user_agent(USER_AGENT)
             .build();
 
         let resp = match agent
@@ -631,7 +633,7 @@ impl OAuthManager {
         let url = format!("{}/character/poe2/{}", POE_API_BASE_URL, pct_encode(cname));
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(20))
-            .user_agent(POB_USER_AGENT)
+            .user_agent(USER_AGENT)
             .build();
 
         let resp = match agent
@@ -692,7 +694,7 @@ impl OAuthManager {
 fn exchange_token_http(form_body: &str, client_id: &str) -> Result<StoredToken, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
-        .user_agent(POB_USER_AGENT)
+        .user_agent(USER_AGENT)
         .build();
 
     let resp = match agent
@@ -768,8 +770,8 @@ pub fn is_allowed_external_url(url: &str) -> bool {
         "https://www.pathofexile.com/oauth/",
         "https://pobb.in/",
         "https://maxroll.gg/",
-        "https://poe.ninja/",
         "https://github.com/iKIRK8/pathtune/releases/",
+        "https://github.com/iKIRK8/pathtune/issues/new/",
     ];
     ALLOWED_PREFIXES.iter().any(|p| trimmed.starts_with(p))
 }
@@ -785,17 +787,15 @@ pub fn open_external_url(url: &str) -> Result<bool, String> {
 fn open_url_in_os(url: &str) -> bool {
     #[cfg(target_os = "windows")]
     {
-        return std::process::Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                "Start-Process -FilePath $env:PATHTUNE_OPEN_URL",
-            ])
-            .env("PATHTUNE_OPEN_URL", url)
-            .spawn()
-            .is_ok();
+        // The normal Windows way. A hidden PowerShell window did this before, and virus scanners distrust that.
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(hwnd: isize, verb: *const u16, file: *const u16, args: *const u16, dir: *const u16, show: i32) -> isize;
+        }
+        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+        let (verb, file) = (wide("open"), wide(url));
+        // SAFETY: both strings end in a zero and outlive the call. The other pointers may be null.
+        return unsafe { ShellExecuteW(0, verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), 1) } > 32;
     }
     #[cfg(target_os = "macos")]
     {

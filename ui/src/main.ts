@@ -229,6 +229,8 @@ const state: {
 let toastTimer: number | undefined;
 let hoverTimer: number | undefined;
 let oauthPollTimer: number | undefined;
+/** The engine decides if account sign-in is allowed. */
+const signInOn = () => state.oauthSession?.available === true;
 let lastRenderedTab: TabId = "overview";
 
 async function ensureTreeStatic(version?: string): Promise<void> {
@@ -1050,7 +1052,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.3.0-beta">v2.3.0</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.3.1-beta">v2.3.1</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -1132,6 +1134,11 @@ function render(): void {
             <button type="button" id="btn-open-party" class="btn btn-sm">Party${partyActiveCount(state.partyState) > 0 ? ` (${partyActiveCount(state.partyState)})` : ""}</button>
             <button type="button" id="btn-inspect-math" class="btn btn-sm">Inspect Math</button>
           </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
+            <button type="button" id="btn-report" class="btn btn-sm" title="Report a problem or an idea. Opens the PathTune page on GitHub in your browser.">Report a Bug</button>
+            <button type="button" id="btn-about" class="btn btn-sm">About</button>
+          </div>
+          <p class="rail-legal">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p>
         </div>
       </div>
     </aside>
@@ -1210,9 +1217,13 @@ function render(): void {
                 ? `<button type="button" id="btn-app-update" class="btn btn-xs" title="Download PathTune ${esc(state.updateInfo.latestVersion)}">⬆ Update v${esc(state.updateInfo.latestVersion)} Available</button>`
                 : ""
             }
-            <button type="button" id="btn-header-connect" class="btn btn-sm ${oauthAuthed ? "oauth-connected-pill" : ""}">
+            ${
+              signInOn()
+                ? `<button type="button" id="btn-header-connect" class="btn btn-sm ${oauthAuthed ? "oauth-connected-pill" : ""}">
               ${oauthAuthed ? `<span class="oauth-dot" aria-hidden="true"></span>${oauthLastChar ? `PoE 2: ${esc(oauthLastChar)}` : "PoE 2 Connected"}` : "Connect PoE 2 Account"}
-            </button>
+            </button>`
+                : ""
+            }
             ${
               oauthAuthed && oauthLastChar
                 ? `<button type="button" id="btn-header-resync" class="btn btn-sm" popovertarget="resync-menu" aria-haspopup="menu" aria-controls="resync-menu" title="Re-pull ${esc(oauthLastChar)} from pathofexile.com">Re-sync ▾</button>
@@ -1682,10 +1693,10 @@ function renderOverview(s: BuildSnapshot): string {
       isFreshBlank
         ? `<section class="section-card welcome-card">
             <h2><span>Ready for Your Path of Exile 2 Character</span></h2>
-            <p class="text-muted" style="margin:0;font-size:13px">Connect your official Path of Exile 2 account to pull your live passive tree, equipped gear, jewels, and skills in one click — or paste a pobb.in / maxroll / PoB 2 share code.</p>
+            <p class="text-muted" style="margin:0;font-size:13px">Start a new build, or bring yours in with a pobb.in or maxroll link, a Path of Building 2 code, or a file.</p>
             <div class="btn-row" style="margin-top:4px;flex-wrap:wrap">
               <button type="button" id="btn-welcome-wizard" class="btn btn-primary">Start a New Build Step by Step</button>
-              <button type="button" id="btn-welcome-connect" class="btn">Connect PoE 2 Account</button>
+              ${signInOn() ? `<button type="button" id="btn-welcome-connect" class="btn">Connect PoE 2 Account</button>` : ""}
               <button type="button" id="btn-welcome-import" class="btn">Import Build Link / Code</button>
               <button type="button" id="btn-welcome-guides" class="btn">Browse Meta Guides</button>
               ${state.library?.builds.length ? `<button type="button" id="btn-welcome-library" class="btn">Open My Builds (${state.library.builds.length})</button>` : ""}
@@ -2330,6 +2341,31 @@ function renderDialogs(s: BuildSnapshot): string {
       </div>
     </dialog>
 
+    <dialog id="dlg-about" closedby="any" aria-labelledby="dlg-about-title">
+      <div class="dialog-head">
+        <h1 id="dlg-about-title">About PathTune</h1>
+        <form method="dialog"><button class="btn btn-sm" value="close">Close</button></form>
+      </div>
+      <div class="about-text">
+        <p>PathTune is a free fan project. <strong>This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</strong></p>
+        <h2>Credits</h2>
+        <ul>
+          <li><strong>Path of Building Community:</strong> every damage and defence number comes from their Path of Building for Path of Exile 2, used unchanged under the MIT License. They did not make PathTune and do not support it, so please report problems to PathTune, not to them.</li>
+          <li><strong>Grinding Gear Games:</strong> Path of Exile 2, its names, texts, pictures and game data belong to them. They are not part of PathTune's own license.</li>
+          <li><strong>poe2db.tw:</strong> used to check some facts about gems.</li>
+        </ul>
+        <h2>What leaves your computer</h2>
+        <ul>
+          <li>When it starts, PathTune asks GitHub if there is a new version or new guides, and asks GitHub and repoe-fork.github.io if there is newer game data. Nothing about you or your build is sent, but like any website, they see your internet address.</li>
+          <li>When you load a build link, it asks that website for the build.</li>
+          <li>When you press the button to make a pobb.in link, your build is uploaded there. Anyone with the link can open it.</li>
+          <li>Trade searches open in your own browser. PathTune never touches the game, its files or your account.</li>
+        </ul>
+        <h2>Licenses</h2>
+        <p>PathTune's own code is under the MIT License. The full texts for everything inside are in the <strong>licenses</strong> folder where PathTune is installed.</p>
+      </div>
+    </dialog>
+
     <dialog id="dlg-engine-proof" closedby="any" aria-labelledby="dlg-proof-title">
       <div class="dialog-head">
         <h1 id="dlg-proof-title">Engine Proof &amp; Parity</h1>
@@ -2355,8 +2391,8 @@ function renderDialogs(s: BuildSnapshot): string {
         <form method="dialog"><button class="btn btn-sm" value="close">Close</button></form>
       </div>
       <div class="dialog-tabs">
-        <button type="button" class="btn btn-sm" data-ie-mode="import" aria-pressed="${state.importMode === "import"}">1. Link, Code, or File</button>
-        <button type="button" class="btn btn-sm" data-ie-mode="oauth" aria-pressed="${state.importMode === "oauth"}">2. Connect PoE 2 Character</button>
+        <button type="button" class="btn btn-sm" data-ie-mode="import" aria-pressed="${state.importMode === "import"}">Link, Code, or File</button>
+        ${signInOn() ? `<button type="button" class="btn btn-sm" data-ie-mode="oauth" aria-pressed="${state.importMode === "oauth"}">Connect PoE 2 Character</button>` : ""}
         <button type="button" class="btn btn-sm" data-ie-mode="share" aria-pressed="${state.importMode === "share"}">Share / pobb.in Link</button>
         <button type="button" class="btn btn-sm" data-ie-mode="planner" aria-pressed="${state.importMode === "planner"}">PoE 2 In-Game .build</button>
       </div>
@@ -2368,7 +2404,7 @@ function renderDialogs(s: BuildSnapshot): string {
                    <button type="button" id="btn-ie-paste-clipboard" class="btn btn-primary btn-sm">Paste Link or Code from Clipboard</button>
                    <button type="button" id="btn-ie-pick-file" class="btn btn-sm">Choose .xml or .build File…</button>
                    <input id="ie-file-input" type="file" accept=".xml,.build,.json,.txt" hidden />
-                   <button type="button" id="btn-ie-go-oauth" class="btn btn-sm">Pull Live PoE 2 Character &rarr;</button>
+                   ${signInOn() ? `<button type="button" id="btn-ie-go-oauth" class="btn btn-sm">Pull Live PoE 2 Character &rarr;</button>` : ""}
                  </div>
                  ${
                    state.library?.pob2DetectedDir && state.library.pob2BuildCount > 0
@@ -2381,12 +2417,13 @@ function renderDialogs(s: BuildSnapshot): string {
                         </div>`
                      : ""
                  }
-                 <label for="ie-import-text" class="text-muted" style="font-size:12px">Or paste any <strong>pobb.in</strong> / <strong>maxroll.gg</strong> / <strong>poe.ninja</strong> link, PoB 2 share code (<code>eNr...</code>), PoB <code>.xml</code>, or PoE 2 <code>.build</code> file below:</label>
+                 ${signInOn() ? "" : `<p class="text-muted" style="margin:0;font-size:12px">To bring in your own character, import it in Path of Building 2 first, then copy its code here. PathTune has no account sign-in, because Grinding Gear Games is not taking new apps now.</p>`}
+                 <label for="ie-import-text" class="text-muted" style="font-size:12px">Or paste any <strong>pobb.in</strong> / <strong>maxroll.gg</strong> link, PoB 2 share code (<code>eNr...</code>), PoB <code>.xml</code>, or PoE 2 <code>.build</code> file below:</label>
                  <textarea id="ie-import-text" class="textarea-control" placeholder="Paste https://pobb.in/...  OR  https://maxroll.gg/poe2/pob/...  OR  eNr...  OR  &lt;PathOfBuilding2&gt;...">${esc(state.importText)}</textarea>
                  ${state.importErr ? `<div class="warn-strip"><strong>Import Error</strong><span>${esc(state.importErr)}</span></div>` : ""}
                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                    <button type="button" id="btn-do-import" class="btn btn-primary">Load Build</button>
-                   <span class="text-muted" style="font-size:11.5px">Supports pobb.in, maxroll.gg/poe2/pob, poe.ninja/poe2/pob, pob.codes, poe2db.tw/pob &amp; pastebin</span>
+                   <span class="text-muted" style="font-size:11.5px">Supports pobb.in, maxroll.gg/poe2/pob, pob.codes, poe2db.tw/pob &amp; pastebin. From poe.ninja, copy the code and paste it here.</span>
                  </div>
                </div>`
             : state.importMode === "oauth"
@@ -2444,7 +2481,7 @@ function renderDialogs(s: BuildSnapshot): string {
                      <summary style="cursor:pointer">Advanced: Custom GGG OAuth Client ID (optional)</summary>
                      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px">
                        <label for="oauth-client-id">Client ID:</label>
-                       <input id="oauth-client-id" class="ask-input" style="flex:1 1 200px" placeholder="Default: pob (official PKCE)" value="${esc(state.oauthClientId)}" />
+                       <input id="oauth-client-id" class="ask-input" style="flex:1 1 200px" placeholder="Your registered client ID" value="${esc(state.oauthClientId)}" />
                        <button type="button" id="btn-oauth-gen" class="btn btn-sm">Generate Custom PKCE Link</button>
                      </div>
                      ${
@@ -2929,6 +2966,7 @@ function bindEvents(s: BuildSnapshot): void {
     }
   });
 
+  document.getElementById("btn-about")?.addEventListener("click", () => openDialog("dlg-about"));
   document.getElementById("btn-inspect-math")?.addEventListener("click", () => openDialog("dlg-inspect-math"));
 
   const loadOAuthCharacters = async () => {
@@ -3067,6 +3105,7 @@ function bindEvents(s: BuildSnapshot): void {
     if (d) localStorage.setItem(DATA_NOTICE_SEEN, dataNoticeKey(d));
     render();
   });
+  document.getElementById("btn-report")?.addEventListener("click", () => void api.openExternalUrl("https://github.com/iKIRK8/pathtune/issues/new/choose"));
   document.getElementById("btn-app-update")?.addEventListener("click", () => {
     const url = state.updateInfo?.downloadUrl;
     if (url) void api.openExternalUrl(url);

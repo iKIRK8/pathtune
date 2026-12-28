@@ -298,6 +298,19 @@ def main():
         page.wait_for_selector("#plan-passives-on", timeout=10000)
         print("OK: Defence comparison, act guide and passives in the plan verified")
 
+        # 8d. 2.3.1: no account sign-in, the notice, the credits, and a league typed by hand
+        assert page.locator("#btn-header-connect, #btn-header-resync").count() == 0, "2.3.1 sign-in stays off"
+        assert "isn't affiliated with or endorsed by Grinding Gear Games" in page.inner_text(".rail-legal")
+        page.click("#btn-about")
+        assert "Path of Building Community" in page.inner_text("#dlg-about[open]")
+        page.click('#dlg-about button[value="close"]')
+        page.click('[data-tab="plan"]')
+        page.select_option("#plan-league", "__other")
+        page.fill("#plan-league", "My Private League")
+        page.press("#plan-league", "Enter")
+        assert page.input_value("select#plan-league") == "My Private League"
+        print("OK: Sign-in off, notice, credits and typed league verified")
+
         # 9. Responsive Sticky Split-Screen (960x900 half-screen snap) & Narrow Mobile (390x844)
         page.set_viewport_size({"width": 960, "height": 900})
         page.click('[data-tab="overview"]')
@@ -919,7 +932,7 @@ def main():
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v2.3.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v2.3.1 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

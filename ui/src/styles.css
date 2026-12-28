@@ -3423,3 +3423,10 @@ body:has(#try-bar) .toast {
 .act-row { margin: 8px 0 0; font-size: 12.5px; }
 .act-row ul { margin: 2px 0 0; padding-left: 20px; columns: 300px; }
 .act-row li { break-inside: avoid; }
+
+.rail-legal { margin: 0; font-size: 11px; line-height: 1.35; color: var(--text-muted); }
+.about-text { font-size: 13px; line-height: 1.5; max-width: 62ch; }
+.about-text h2 { margin: 14px 0 4px; font-size: 13px; }
+.about-text p { margin: 0 0 6px; }
+.about-text ul { margin: 0; padding-left: 20px; }
+.about-text li { margin: 0 0 5px; }

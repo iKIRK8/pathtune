@@ -1,0 +1,31 @@
+name: Gem test result
+description: You tested in the game how a support gem works
+title: "Gem test: "
+body:
+  - type: input
+    id: gem
+    attributes:
+      label: Support gem, and the skill you put it on
+      placeholder: Cadence on Cyclone
+    validations:
+      required: true
+  - type: textarea
+    id: did
+    attributes:
+      label: What did you do, and what happened?
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you know?
+      options:
+        - I tested it just now
+        - I remember it from playing
+        - I read it in the game text
+    validations:
+      required: true
+  - type: textarea
+    id: proof
+    attributes:
+      label: Clip, picture, or the exact gem text

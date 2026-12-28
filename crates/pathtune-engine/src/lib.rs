@@ -22,7 +22,7 @@ pub use cache::{CacheStats, CalcCache};
 pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher};
 pub use compare::{build_compare_report, build_compare_report_with_mode, CompareManager};
 pub use guides::{validate_guide_xml, GuideCatalog, GuideEntry, GuidesState};
-pub use import_url::{fetch_share_code, resolve_build_url, trade_leagues, upload_to_pobbin};
+pub use import_url::{fetch_share_code, resolve_build_url, upload_to_pobbin};
 pub use oauth::{
     build_authorization_request, build_pkce_challenge, is_allowed_external_url, open_external_url,
     AuthorizationRequest, OAuthManager, OAuthSessionStatus, PkceChallenge, PoeCharacterSummary,
@@ -119,10 +119,8 @@ Implicits: 1
             resolve_build_url("https://pobb.in/AbC123_-x"),
             Some(("https://pobb.in/pob/AbC123_-x".into(), "pobb.in"))
         );
-        assert_eq!(
-            resolve_build_url("https://poe.ninja/poe2/pob/77xYz?tab=tree"),
-            Some(("https://poe.ninja/poe2/pob/raw/77xYz".into(), "poe.ninja"))
-        );
+        assert!(resolve_build_url("https://poe.ninja/poe2/pob/77xYz?tab=tree").is_none(), "poe.ninja does not allow it");
+        assert!(fetch_share_code("https://poe.ninja/poe2/pob/77xYz").unwrap_err().to_string().contains("copy its Path of Building code"));
         assert_eq!(
             resolve_build_url("https://pastebin.com/AbCd1234"),
             Some(("https://pastebin.com/raw/AbCd1234".into(), "pastebin.com"))
@@ -1960,13 +1958,6 @@ Requires: Level 99, 280 (unmet) Str
     }
 
     #[test]
-    fn test_f13_reads_the_league_list() {
-        let body = r#"{"result":[{"id":"New League","realm":"poe2","text":"New League"},{"id":"Old Game","realm":"pc"},{"id":"Standard","realm":"poe2"}]}"#;
-        assert_eq!(import_url::parse_leagues(body).unwrap(), ["New League", "Standard"]);
-        assert!(import_url::parse_leagues("<html>").is_none() && import_url::parse_leagues(r#"{"result":[]}"#).is_none());
-    }
-
-    #[test]
     fn test_f13_trade_off_parts() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();
         duelist(&sup);
@@ -2279,6 +2270,23 @@ Requires: Level 99, 280 (unmet) Str
         sup.undo().unwrap();
         assert_eq!(live_xml(sup), before, "one undo takes back everything");
         r
+    }
+
+    #[test]
+    fn test_account_sign_in_is_off() {
+        let m = OAuthManager::new();
+        let s = m.status();
+        assert!(!s.available && !s.authenticated, "a login saved by an older version is not used");
+        for err in [
+            m.start_login(None, false).unwrap_err(),
+            m.list_poe2_characters().unwrap_err(),
+            m.fetch_poe2_character_json("Anyone").unwrap_err(),
+        ] {
+            assert!(err.contains("switched off"), "{err}");
+        }
+        assert!(!m.status().pending);
+        assert!(is_allowed_external_url("https://github.com/iKIRK8/pathtune/issues/new/choose"));
+        assert!(!is_allowed_external_url("https://github.com/someone/else/issues/new/choose"));
     }
 
     #[test]

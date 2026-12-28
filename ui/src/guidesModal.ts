@@ -96,7 +96,7 @@ export function renderGuidesDialog(ctx: GuidesModalCtx): string {
       ${
         gmState.filterMode === "pinned" || allCurated.length === 0
           ? `<div class="guides-pin-box">
-              <input id="guides-pin-url" type="url" class="field-input field-xs" style="flex:1 1 240px" placeholder="Paste maxroll.gg/poe2/pob/…, pobb.in/…, or poe.ninja/poe2/pob/…" value="${esc(gmState.pinUrl)}" />
+              <input id="guides-pin-url" type="url" class="field-input field-xs" style="flex:1 1 240px" placeholder="Paste maxroll.gg/poe2/pob/… or pobb.in/…" value="${esc(gmState.pinUrl)}" />
               <input id="guides-pin-title" type="text" class="field-input field-xs" style="width:180px" placeholder="Label (optional)" value="${esc(gmState.pinTitle)}" />
               <button type="button" id="btn-guides-pin" class="btn btn-xs btn-primary" ${gmState.pinning ? "disabled" : ""}>${gmState.pinning ? "Pinning…" : "Pin Creator Link"}</button>
             </div>`
@@ -118,7 +118,7 @@ export function renderGuidesDialog(ctx: GuidesModalCtx): string {
                 }</strong>
                 <p class="text-muted" style="margin:0;font-size:12.5px">${
                   gmState.filterMode === "pinned"
-                    ? "Paste a creator's pobb.in, maxroll.gg, or poe.ninja link above to compare it against your build and refresh it anytime."
+                    ? "Paste a creator's pobb.in or maxroll.gg link above to compare it against your build and refresh it anytime."
                     : allCurated.length === 0
                       ? "Incomplete sample builds were removed so new players aren't misled. Curated guides only appear after passing full tree, ascendancy, gear, and skill checks. Paste any creator's pobb.in or maxroll.gg link above to pin and compare it live."
                       : "Try switching to All Classes or unchecking Current Patch Only."

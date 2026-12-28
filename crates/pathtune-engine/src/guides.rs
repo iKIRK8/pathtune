@@ -325,7 +325,7 @@ impl GuideCatalog {
     fn fetch_remote_catalog(&self) -> Option<Vec<GuideEntry>> {
         let agent = ureq::AgentBuilder::new()
             .timeout(Duration::from_secs(5))
-            .user_agent("PathTune/1.3 (PoE2 Build Workbench)")
+            .user_agent(crate::oauth::USER_AGENT)
             .build();
         let resp = agent.get(REMOTE_CATALOG_URL).call().ok()?;
         let body = resp.into_string().ok()?;

@@ -6,8 +6,11 @@ so the Windows NSIS installer stays compact (~20-30 MB) while running unmodified
 PathOfBuilding-PoE2 HeadlessWrapper.lua with 0.0000% calculation drift.
 """
 
+import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -54,6 +57,30 @@ def dir_size_mb(path: Path) -> float:
         for fn in fns:
             total += (Path(dp) / fn).stat().st_size
     return total / (1024 * 1024)
+
+
+def rust_licenses() -> str:
+    """The license texts of every Rust library in the Windows program. The same text is listed once."""
+    raw = subprocess.run(
+        ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", "x86_64-pc-windows-msvc"],
+        cwd=ROOT, check=True, capture_output=True,
+    ).stdout
+    texts: dict[str, list[str]] = {}
+    names = []
+    for p in sorted(json.loads(raw)["packages"], key=lambda p: (p["name"], p["version"])):
+        if p["source"] is None:
+            continue  # PathTune itself
+        name = f"{p['name']} {p['version']}"
+        where = p["repository"] or f"https://crates.io/crates/{p['name']}"
+        names.append(f"{name} | {p['license'] or 'see its text'} | {where}")
+        for f in sorted(Path(p["manifest_path"]).parent.iterdir()):
+            if f.is_file() and re.match(r"(?i)(licen[sc]e|copying|copyright|notice|unlicense)", f.name):
+                texts.setdefault(f.read_text(encoding="utf-8", errors="replace").strip(), []).append(name)
+    assert len(names) > 100 and len(texts) > 20, "the license list looks incomplete"
+    parts = ["Rust libraries used by PathTune: name | license | source code", "", *names]
+    for text, users in texts.items():
+        parts += ["", "=" * 78, "Used by: " + ", ".join(users), "=" * 78, "", text]
+    return "\n".join(parts) + "\n"
 
 
 def main() -> int:
@@ -111,6 +138,13 @@ def main() -> int:
         skip_dirs={"Export", "Assets"},
         skip_exts_in={"TreeData": TEXTURE_EXTS},
     )
+
+    # 3. Licenses. The MIT License of Path of Building asks for its text in every copy.
+    lic = OUT / "licenses"
+    copy_file(ROOT / "LICENSE", lic / "PATHTUNE-LICENSE.txt")
+    copy_file(ROOT / "CREDITS.md", lic / "CREDITS.md")
+    copy_file(pob_src / "LICENSE.md", lic / "PATH-OF-BUILDING-LICENSE.md")
+    (lic / "RUST-LIBRARIES.txt").write_text(rust_licenses(), encoding="utf-8")
 
     size_mb = dir_size_mb(OUT)
     print(f"Staged PathTune resources at {OUT}")

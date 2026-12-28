@@ -132,12 +132,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.3.0-beta)
+      - name: Publish GitHub Release (v2.3.1-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.3.0-beta"
+          $tag = "v2.3.1-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -147,18 +147,19 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Plan the Whole Build)**"
+              "**PathTune $tag - Windows Installer (Ready to Share)**"
               ""
-              "What's new in ``v2.3.0-beta``:"
-              "- **Supports and passives in one plan** - Tick Plan my passives too, and Optimize Supports picks both together. You choose how many points and refunds it may use, and one Undo puts everything back."
-              "- **Armour, Evasion or Energy Shield?** - On Survive & Upgrade, see your own rare gear as if it had rolled another defence, with passives moved to match. It shows what you gain, what you lose and what you would have to replace."
-              "- **Your build, act by act** - Which passives come first, and from which act you can use each skill, support and item."
-              "- **Show on Tree** - Opens the tree straight from a plan, with a button back to it. Spend My Points no longer refunds passives your Rage or Glory needs."
+              "What's new in ``v2.3.1-beta``:"
+              "- **Account sign-in is switched off** - It used the registration of Path of Building, which PathTune should not do. Grinding Gear Games is not taking new apps now. Import your character in Path of Building 2, copy its code and paste it in PathTune."
+              "- **poe.ninja links are no longer loaded** - poe.ninja does not allow it for other apps. Copy the Path of Building code there and paste it instead."
+              "- **League list** - Now has the current leagues and a field to type another one."
+              "- **About and credits** - See who made what, what PathTune sends and where, and the full license texts in the licenses folder."
+              "- **Report a Bug** - A button at the bottom left opens the PathTune page on GitHub. You can also send in what you know about how a support gem works."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.3.0_x64-setup.exe`` below."
-              "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.3.0`` badge in top-left)."
+              "1. Download ``PathTune_2.3.1_x64-setup.exe`` below."
+              "2. Run the installer (cleanly upgrades any earlier PathTune install; the installer is not signed, so Windows SmartScreen may appear: click **More info -> Run anyway**)."
+              "3. Launch **PathTune** (``v2.3.1`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

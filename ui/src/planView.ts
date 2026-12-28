@@ -1,5 +1,5 @@
 import { api } from "./api";
-import { currentLeague, leagueSelect, loadLeagues } from "./leagues";
+import { bindLeague, currentLeague, leagueSelect } from "./leagues";
 import type { BudgetPlan, BuildSnapshot, HitType, SurvivalFixes, UpgradeStep } from "./types";
 
 /** Survival Coach (F02) and Upgrade Planner (F03). */
@@ -288,10 +288,7 @@ export function bindPlanView(ctx: PlanViewCtx): void {
   document.getElementById("plan-currency")?.addEventListener("change", (e) => {
     view.currency = (e.target as HTMLSelectElement).value as BudgetPlan["currency"];
   });
-  document.getElementById("plan-league")?.addEventListener("change", (e) => {
-    view.league = (e.target as HTMLSelectElement).value;
-  });
-  loadLeagues(ctx.rerender);
+  bindLeague("plan-league", (league) => (view.league = league), ctx.rerender);
   document.querySelectorAll<HTMLButtonElement>("[data-plan-goal]").forEach((btn) =>
     btn.addEventListener("click", () => {
       view.goal = btn.dataset.planGoal as BudgetPlan["goal"];

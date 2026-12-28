@@ -1,5 +1,5 @@
 import { api } from "./api";
-import { leagueSelect, loadLeagues } from "./leagues";
+import { bindLeague, leagueSelect } from "./leagues";
 import { playItemEquip, playVerdict } from "./sound";
 import { itemVerdict } from "./verdict";
 import type {
@@ -2527,11 +2527,11 @@ export function bindGearCrafterView(ctx: GearViewCtx): void {
     gearState.tradeFilterMode = ((e.target as HTMLSelectElement).value as "weighted" | "manual") || "weighted";
     ctx.rerender();
   });
-  document.getElementById("trade-league")?.addEventListener("change", (e) => {
-    gearState.tradeLeague = (e.target as HTMLSelectElement).value;
+  const setLeague = (league: string) => {
+    gearState.tradeLeague = league;
     gearState.tradeLeagueEdited = true;
-  });
-  if (document.getElementById("trade-league")) loadLeagues(ctx.rerender);
+  };
+  bindLeague("trade-league", setLeague, ctx.rerender);
   document.getElementById("trade-status")?.addEventListener("change", (e) => {
     gearState.tradeStatus = ((e.target as HTMLSelectElement).value as "securable" | "online" | "any") || "securable";
   });

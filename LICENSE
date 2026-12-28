@@ -22,11 +22,8 @@ SOFTWARE.
 
 ---
 
-Third-Party Attribution:
-PathTune executes the unmodified calculation engine from Path of Building (PoE2)
-(https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2), licensed under
-the MIT License. See `vendor/PathOfBuilding-PoE2/LICENSE.md` for its full notice.
+The license above covers PathTune's own code only. See CREDITS.md for the parts made by others:
+Path of Building for Path of Exile 2 (MIT License, see vendor/PathOfBuilding-PoE2/LICENSE.md) and
+the names, texts, pictures and data of Path of Exile 2, which belong to Grinding Gear Games.
 
-Path of Exile 2 is a trademark of Grinding Gear Games. PathTune is an independent
-fan-made open-source project and is not affiliated with or endorsed by Grinding
-Gear Games.
+This product isn't affiliated with or endorsed by Grinding Gear Games in any way.

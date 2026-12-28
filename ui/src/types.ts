@@ -1319,6 +1319,8 @@ export interface PoeCharacterSummary {
 }
 
 export interface OAuthSessionStatus {
+  /** Off until PathTune has its own registration with Grinding Gear Games */
+  available: boolean;
   authenticated: boolean;
   pending: boolean;
   authorizeUrl?: string | null;

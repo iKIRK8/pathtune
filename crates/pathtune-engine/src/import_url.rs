@@ -20,15 +20,6 @@ pub fn resolve_build_url(input: &str) -> Option<(String, &'static str)> {
         }
     }
 
-    for prefix in ["poe.ninja/poe2/pob/", "poe2.ninja/pob/", "poe.ninja/pob/"] {
-        if let Some(rest) = url.strip_prefix(prefix) {
-            let clean = rest.trim_start_matches("raw/").trim_matches('/');
-            if is_safe_id(clean) {
-                return Some((format!("https://poe.ninja/poe2/pob/raw/{}", clean), "poe.ninja"));
-            }
-        }
-    }
-
     if let Some(rest) = url.strip_prefix("pob.codes/b/") {
         let clean = rest.trim_matches('/');
         if is_safe_id(clean) {
@@ -71,16 +62,19 @@ fn is_safe_id(id: &str) -> bool {
 
 /// Fetches a raw PoB 2 share code from an allowlisted build-sharing URL.
 pub fn fetch_share_code(url: &str) -> Result<(String, &'static str), EngineError> {
+    if url.contains("poe.ninja/") || url.contains("poe2.ninja/") {
+        return Err(EngineError::Lua("poe.ninja does not let other apps load its builds. Open the build there, copy its Path of Building code, and paste the code here.".into()));
+    }
     let (download_url, site_label) = resolve_build_url(url).ok_or_else(|| {
         EngineError::Lua(
-            "Unsupported URL. Paste a pobb.in, maxroll.gg/poe2/pob, poe.ninja/poe2/pob, pob.codes, poe2db.tw/pob, or pastebin.com link."
+            "Unsupported URL. Paste a pobb.in, maxroll.gg/poe2/pob, pob.codes, poe2db.tw/pob, or pastebin.com link."
                 .into(),
         )
     })?;
 
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(15))
-        .user_agent("PathTune/1.0 (PoE2 Build Workbench)")
+        .user_agent(crate::oauth::USER_AGENT)
         .build();
 
     let resp = agent
@@ -99,30 +93,6 @@ pub fn fetch_share_code(url: &str) -> Result<(String, &'static str), EngineError
     Ok((trimmed, site_label))
 }
 
-/// The PoE 2 leagues the official trade site knows now. Asked once per run; without internet only the permanent ones.
-pub fn trade_leagues() -> Vec<String> {
-    static KNOWN: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    if let Some(list) = KNOWN.get() {
-        return list.clone();
-    }
-    let ask = || -> Option<Vec<String>> {
-        let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(6)).user_agent("PathTune/2.2 (PoE2 Build Workbench)").build();
-        let body = agent.get("https://www.pathofexile.com/api/trade2/data/leagues").call().ok()?.into_string().ok()?;
-        parse_leagues(&body)
-    };
-    match ask() {
-        Some(list) => KNOWN.get_or_init(|| list).clone(),
-        None => vec!["Standard".into(), "Hardcore".into()],
-    }
-}
-
-pub(crate) fn parse_leagues(body: &str) -> Option<Vec<String>> {
-    let v: serde_json::Value = serde_json::from_str(body).ok()?;
-    let list: Vec<String> =
-        v["result"].as_array()?.iter().filter(|l| l["realm"] == "poe2").filter_map(|l| l["id"].as_str().map(String::from)).collect();
-    (!list.is_empty()).then_some(list)
-}
-
 /// Uploads a PoB 2 base64url share code directly to pobb.in and returns the public URL.
 pub fn upload_to_pobbin(share_code: &str) -> Result<String, EngineError> {
     let code = share_code.trim();
@@ -131,7 +101,7 @@ pub fn upload_to_pobbin(share_code: &str) -> Result<String, EngineError> {
     }
     let agent = ureq::AgentBuilder::new()
         .timeout(Duration::from_secs(20))
-        .user_agent("PathTune/1.0 (PoE2 Build Workbench)")
+        .user_agent(crate::oauth::USER_AGENT)
         .build();
 
     let resp = agent

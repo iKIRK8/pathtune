@@ -108,10 +108,10 @@ Status key:
 - [x] **Visual SVG Mitigation Curves (`BreakdownGraph.lua:10-25`)** — Armour DR vs. Hit Size, Evasion Chance vs. Accuracy, and Deflection Chance vs. Accuracy.
 
 ### J. Import, Export, Account Sync & Sharing (`ImportTab.lua`, `BuildSiteTools.lua`, `BuildExportPoE2.lua`, `PoEAPI.lua`)
-- [x] **Import from `pobb.in`, `maxroll.gg/poe2/pob`, `poe.ninja`, `pob.codes`, `poe2db.tw`, `pastebin`, Share Codes, Local `.xml`/`.build` File Picker, Clipboard & GGG Character JSON** — Verified HTTPS allowlist in `import_url.rs` + 1-click Paste from Clipboard & Choose File picker.
+- [x] **Import from `pobb.in`, `maxroll.gg/poe2/pob`, `pob.codes`, `poe2db.tw`, `pastebin`, Share Codes, Local `.xml`/`.build` File Picker, Clipboard & GGG Character JSON** — Verified HTTPS allowlist in `import_url.rs` + 1-click Paste from Clipboard & Choose File picker.
 - [x] **Export Classic PoB 2 Share Code & Official PoE 2 `.build` Planner JSON** — Live since `v0.1.1-alpha`.
 - [x] **1-Click "Create `pobb.in` Link" Upload (`upload_to_pobbin`)** — Uploads share code directly to `https://pobb.in/pob/` from the Export modal.
-- [x] **1-Click Official GGG OAuth 2.1 PKCE Sign-In & Character Picker (`OAuthManager`)** — Full local callback server (`127.0.0.1:49082`–`49084`), PKCE S256 token exchange & refresh, live `/character/poe2` character dropdown, and 1-click tree/jewels/gear/skills import.
+- [-] **Account Sign-In & Character Picker (`OAuthManager`)** — *Switched off since 2.3.1:* PathTune is not registered with Grinding Gear Games, who are not taking new applications. Characters come in through a Path of Building 2 code.
 
 ### K. Build Guide Notes, Party Play & App Settings (`NotesTab.lua`, `PartyTab.lua`, `Main.lua`)
 - [x] **Rich Color-Formatted Build Guide Notes** — Renders PoB `^xRRGGBB` and `^0`–`^9` color tags safely as styled text with Edit/Preview toggle & color toolbar.

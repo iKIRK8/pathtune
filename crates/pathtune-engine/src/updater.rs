@@ -49,7 +49,7 @@ fn compare_data(game: Option<&str>, pob: Option<&str>) -> DataStatus {
 }
 
 fn check_data() -> DataStatus {
-    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).user_agent("PathTune (data check)").build();
+    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).user_agent(crate::oauth::USER_AGENT).build();
     let get = |url: &str| agent.get(url).call().ok()?.into_string().ok();
     let game = get(GAME_VERSION_URL);
     let manifest = get(POB_MANIFEST_URL);

@@ -100,7 +100,7 @@ export function renderCompareView(ctx: CompareViewCtx): string {
       <div class="trade-controls-row">
         <select id="cmp-source" class="field-select field-xs" aria-label="Comparison Reference Source">
           <option value="library" ${cmpState.source === "library" ? "selected" : ""}>My Builds Library</option>
-          <option value="url" ${cmpState.source === "url" ? "selected" : ""}>Build URL (pobb.in / maxroll / ninja)</option>
+          <option value="url" ${cmpState.source === "url" ? "selected" : ""}>Build URL (pobb.in / maxroll)</option>
           <option value="code" ${cmpState.source === "code" ? "selected" : ""}>PoB 2 Share Code</option>
           <option value="loadout" ${cmpState.source === "loadout" ? "selected" : ""}>Another Stage / Loadout</option>
         </select>

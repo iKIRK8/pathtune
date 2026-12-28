@@ -1,0 +1,24 @@
+name: Something is wrong
+description: A wrong number, bad advice, a crash, or anything confusing
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: build
+    attributes:
+      label: Build link
+      description: A pobb.in link helps a lot. This page is public, so leave out anything private.
+  - type: input
+    id: version
+    attributes:
+      label: PathTune version
+      description: Shown next to the name at the top left, for example v2.3.1
+  - type: textarea
+    id: more
+    attributes:
+      label: Pictures or steps

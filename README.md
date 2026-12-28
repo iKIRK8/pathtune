@@ -1,65 +1,69 @@
 # PathTune
 
-**PathTune** is a free, open-source (**MIT License**) desktop build optimization workbench for **Path of Exile 2**. It puts a calm, neutral, non-intimidating interface on top of the **unmodified `PathOfBuildingCommunity/PathOfBuilding-PoE2` LuaJIT engine** so every DPS, eHP, resistance, Spirit, and Max Hit number matches classic Path of Building 2 with **0.0000% drift**.
+**A free Windows app that helps you improve your Path of Exile 2 build, and tells you why.**
 
-> **Zero Re-Implemented Math:** PathTune never approximates PoE 2 mechanics in JavaScript or Rust. Every calculation runs directly inside the vendored, unmodified PoB 2 engine (`vendor/PathOfBuilding-PoE2`, commit `cce19dd`).
+PathTune uses the same calculator as Path of Building 2, unchanged, so the numbers match. On top of that it suggests what to change: which supports, which passives, which item next, and what each choice costs you.
 
-## What it does
+![A build in PathTune](docs/images/overview.png)
 
-- **Optimize Supports (2.1):** picks supports for every skill at once, or for one skill. You choose what the build may spend (Mana, Life, Rage, Glory) and which trade-offs you accept. Supports that would break your flow are listed apart, with what they cost you.
-- **Spend My Points:** connected passive tree plans for damage, survival or both, with refunds if you allow them.
-- **Item check:** paste a Path of Exile 2 item and see damage, survival, resistances, Spirit and Mana before you equip it.
-- **Gear, skills, tree and notes:** a full build editor on top of Path of Building 2, with compare, undo and a local build library.
-- **Import and export:** share codes, common build links, raw XML, `.build` files and a read-only account import.
-- **Honest numbers:** all damage and defence numbers come from Path of Building 2. If the game text does not say how something works, PathTune says so.
+> **This is a beta.** Some advice will be wrong. Please [tell me](https://github.com/iKIRK8/pathtune/issues/new/choose) when you find something.
 
-PathTune reads how support gems work from the game's own text. A few of them still need a test in the real game, and the app marks those.
+## What it can do
 
-The full feature list is in [docs/POB2_FEATURE_PARITY_MATRIX.md](docs/POB2_FEATURE_PARITY_MATRIX.md). Rules for contributors are in [AGENTS.md](AGENTS.md).
+- **Pick supports for your skills.** For all of them or just one. You decide what the build may spend and which drawbacks are fine. You see the plan before anything changes.
+- **Show where your damage comes from.** What each support, item, passive and buff is worth.
+- **Tell you what kills you,** and which fixes help most.
+- **Spend passive points,** with refunds if you allow them.
+- **Check an item** before you buy or wear it.
+- **Compare two builds** and say why one is ahead.
+- **Guide a new character** act by act.
 
-## Architecture
+![Support plan](docs/images/supports.png)
 
-- `vendor/PathOfBuilding-PoE2/` — Unmodified upstream PoB 2 Lua source (**never edited**).
-- `engine/bin/luajit` — Pinned LuaJIT 2.1 (`2460b3ff`) supporting PoB 2 1.0 syntax extensions.
-- `engine/pathtune_worker.lua` — NDJSON bridge exposing `HeadlessWrapper.lua` over stdin/stdout (with `stdout` isolation and `GetTime` / `zlib` shims).
-- `engine/golden_builds/` — 5 authentic PoE 2 builds (`invoker_monk`, `stormweaver_spark`, `deadeye_la`, `titan_warrior`, `witchhunter_xbow`) and `verify_golden_diff.py` (0.0000% diff gate).
-- `crates/pathtune-engine/` — Rust supervisor, 512-entry LRU cache, URL/share-code importer, clipboard validator, OAuth 2.1 PKCE contract, and grounded Quick Ask router.
-- `crates/pathtune-server/` — Local HTTP API + static UI server (`127.0.0.1:1420`) for fast development and live previewing.
-- `src-tauri/` — Windows-first Tauri v2 desktop wrapper exposing the same engine over native IPC.
-- `ui/` — Zero-bloat Vite + TypeScript + Vanilla CSS frontend.
+![Armour, Evasion or Energy Shield](docs/images/defence.png)
 
-## Testing & Verification
+## Install
+
+1. Download the newest `PathTune_..._x64-setup.exe` from [Releases](https://github.com/iKIRK8/pathtune/releases).
+2. Run it. The installer is not signed, because a signing certificate costs money. Windows may warn you: click **More info**, then **Run anyway**. If you would rather not, you can read the code and build it yourself.
+
+## Bring in your build
+
+Paste a pobb.in or maxroll link, a Path of Building 2 code, or open a file. For your own character, import it in Path of Building 2 first, then copy its code into PathTune. PathTune has no account sign-in.
+
+## Good to know
+
+- PathTune does not touch the game, its files or your account.
+- No accounts, no ads, no tracking. [What it contacts, and when](CREDITS.md#privacy).
+- Some support gems have rules the game text does not explain. PathTune marks those "Further testing needed". If you know how one works, [send it in](https://github.com/iKIRK8/pathtune/issues/new?template=gem-test.yml).
+- AI tools were used to write this app. Its numbers come from Path of Building and are checked against it before every release.
+
+## Credits and license
+
+PathTune is built on [Path of Building for Path of Exile 2](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) by the Path of Building Community (MIT License). They did not make PathTune and do not support it, so please report problems here, not to them.
+
+Path of Exile 2 and its names, texts, pictures and data belong to Grinding Gear Games. **This product isn't affiliated with or endorsed by Grinding Gear Games in any way.**
+
+PathTune's own code is under the [MIT License](LICENSE). See [CREDITS.md](CREDITS.md) for everything else.
+
+<details>
+<summary>For programmers</summary>
+
+- `vendor/PathOfBuilding-PoE2/`: Path of Building 2, never edited
+- `engine/`: Lua code that drives it, plus the reviewed support gem labels
+- `crates/pathtune-engine/`: Rust library that runs and caches the engine
+- `crates/pathtune-server/`: local server for development, `127.0.0.1:1420`
+- `src-tauri/`: the Windows app (Tauri 2)
+- `ui/`: TypeScript and plain CSS
 
 ```bash
-# 0. Small checks that need no build
-node tests/verify_item_verdict.ts
-
-# 1. Rust unit tests (share codes, 5 Golden Builds, SIGKILL crash recovery, <1ms LRU cache)
-cargo test -p pathtune-engine -- --test-threads=1
-
-# 2. Build frontend & server
-npm --prefix ui install && npm --prefix ui run build
-cargo build --release -p pathtune-server
-
-# 3. Run server & verify 0.0000% diff against standalone PoB 2
-./target/release/pathtune-server &
-python3 engine/golden_builds/verify_golden_diff.py --server http://127.0.0.1:1420
-
-# 4. Run full-stack Playwright E2E checks
-python3 tests/verify_pathtune_live.py
+npm --prefix ui ci && npm --prefix ui run build
+cargo test -p pathtune-engine --release
+cargo build --release -p pathtune-server && ./target/release/pathtune-server
+python engine/golden_builds/verify_golden_diff.py   # needs the server
+python tests/verify_pathtune_live.py                # needs the server and Playwright
 ```
 
-## Building the Windows Desktop App (`.exe` / NSIS)
+To build the installer, follow the steps in `.github/workflows/build-windows.yml`. Rules for contributors are in [AGENTS.md](AGENTS.md), and the full feature list is in [docs/POB2_FEATURE_PARITY_MATRIX.md](docs/POB2_FEATURE_PARITY_MATRIX.md).
 
-```bash
-# Requires Rust, Node.js 22+, and WebView2 / Visual Studio Build Tools on Windows
-npx @tauri-apps/cli@2 build
-```
-
-Bundle `engine/bin/luajit.exe` (or PoB 2's `runtime/lua51.dll` + `lua-utf8.dll` + `zlib1.dll`), `engine/pathtune_worker.lua`, `engine/golden_builds/`, and `vendor/PathOfBuilding-PoE2/src/` alongside the packaged app resources.
-
-## Attribution & License
-
-Released under the **MIT License** (see [LICENSE](LICENSE)).
-
-PathTune embeds and credits [**PathOfBuildingCommunity/PathOfBuilding-PoE2**](https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2) (MIT License) for all Path of Exile 2 calculations, item parsing, and `.build` export logic.
+</details>
