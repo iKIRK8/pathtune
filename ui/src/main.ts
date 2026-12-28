@@ -1,9 +1,11 @@
 import { api } from "./api";
+import { activePreset, hasTypical, patchIsEmpty, presetPatch, rememberBeforePreset, saveTypical, type PresetId } from "./assumptionPresets";
 import { bindCalcsView, loadStatBreakdown, renderBreakdownContent, renderCalcsView } from "./calcsView";
 import { bindCompareView, renderCompareView } from "./compareView";
 import { bindGearCrafterView, openSlotCompare, prepareCrafterSlot, renderGearCrafterView } from "./gearCrafter";
 import { bindGuidesDialogEvents, renderGuidesDialog } from "./guidesModal";
 import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog } from "./notesParty";
+import { bindPlanView, renderPlanView } from "./planView";
 import { bindSkillsView, renderSkillsView } from "./skillsView";
 import {
   isSoundEnabled,
@@ -40,7 +42,7 @@ import type {
   UpdateCheckResult,
 } from "./types";
 
-type TabId = "overview" | "skills" | "gear" | "tree" | "config" | "calcs" | "compare";
+type TabId = "overview" | "skills" | "gear" | "tree" | "config" | "calcs" | "compare" | "plan";
 
 const SAMPLE_UPGRADE_RING = `Item Class: Rings
 Rarity: Rare
@@ -533,6 +535,29 @@ function weaponSetRoman(ws: number): string {
   return "I";
 }
 
+/** Presets are kept per build: by file once it is saved, by name until then. */
+function presetBuildKey(s: BuildSnapshot): string {
+  return state.activeSavedPath || s.meta.name;
+}
+
+function renderPresetPills(s: BuildSnapshot): string {
+  const key = presetBuildKey(s);
+  const active = activePreset(s, key);
+  const pill = (id: PresetId, label: string, title: string) =>
+    `<button type="button" class="seg-btn" data-preset="${id}" aria-pressed="${active === id}" title="${title}">${label}</button>`;
+  const typical = hasTypical(key);
+  return `<span class="seg-group preset-pills" role="group" aria-label="Assumption presets">
+      ${pill("worst", "Worst case", "No temporary bonuses: stacks at 0 and combat conditions off")}
+      ${typical ? pill("typical", "Typical", "The settings you saved for normal play") : ""}
+      ${pill("best", "Best case", "Your own settings, with stacks at the highest value Path of Building states")}
+    </span>
+    ${
+      active === "typical" || (typical && active)
+        ? ""
+        : `<button type="button" id="btn-save-typical" class="assumption-chip" title="Keep the current settings as your Typical case for this build">${typical ? "Update Typical" : "Save as Typical"}</button>`
+    }`;
+}
+
 function renderAssumptionsStrip(s: BuildSnapshot): string {
   const chips: Array<{ label: string; cfgKey?: string; hint?: boolean; title?: string }> = [];
   const bossLabel =
@@ -594,6 +619,7 @@ function renderAssumptionsStrip(s: BuildSnapshot): string {
   return `
     <div id="assumptions-strip" class="assumptions-strip" aria-label="Active calculation assumptions">
       <span class="assumptions-kicker">Assumes:</span>
+      ${renderPresetPills(s)}
       ${chips
         .map(
           (c) =>
@@ -608,6 +634,11 @@ let topVitalsObserver: IntersectionObserver | null = null;
 let hudLastVitals: { dps: number; ehp: number; spirit: number } | null = null;
 let hudDeltaTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** PoB 2 gives the damage of one minion, so the label says so (B27). */
+function dpsLabel(v: BuildSnapshot["vitals"]): string {
+  return (v.MinionDPS || 0) > 0 ? "Minion DPS (each)" : "DPS";
+}
+
 function ensureFloatingVitalsHud(): HTMLElement {
   let hud = document.getElementById("floating-vitals-hud");
   if (hud) return hud;
@@ -616,7 +647,7 @@ function ensureFloatingVitalsHud(): HTMLElement {
   hud.className = "floating-vitals-hud";
   hud.setAttribute("aria-label", "Live build vitals");
   hud.innerHTML = `
-    <span class="fhud-item"><span class="fhud-k">DPS</span> <strong class="tabular" id="fhud-dps">—</strong></span>
+    <span class="fhud-item"><span class="fhud-k" id="fhud-dps-label">DPS</span> <strong class="tabular" id="fhud-dps">—</strong></span>
     <span class="fhud-sep" aria-hidden="true">·</span>
     <span class="fhud-item"><span class="fhud-k">eHP</span> <strong class="tabular" id="fhud-ehp">—</strong></span>
     <span class="fhud-sep" aria-hidden="true">·</span>
@@ -652,6 +683,8 @@ function updateFloatingVitalsHud(s: BuildSnapshot): void {
   const deltaEl = hud.querySelector("#fhud-delta") as HTMLElement | null;
 
   if (dpsEl) dpsEl.textContent = fmtInt(dps);
+  const dpsLabelEl = hud.querySelector("#fhud-dps-label");
+  if (dpsLabelEl) dpsLabelEl.textContent = dpsLabel(v);
   if (ehpEl) ehpEl.textContent = fmtInt(ehp);
   if (resEl) {
     resEl.textContent = `F ${Math.round(v.FireResist)}% · C ${Math.round(v.ColdResist)}% · L ${Math.round(v.LightningResist)}% · Ch ${Math.round(v.ChaosResist)}%`;
@@ -715,6 +748,7 @@ function render(): void {
   if (!app) return;
 
   const preserveScroll = lastRenderedTab === state.tab;
+  if (!preserveScroll) state.askAnswer = null;
   const prevScrollY = preserveScroll ? window.scrollY : 0;
   lastRenderedTab = state.tab;
 
@@ -790,7 +824,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.5.1-beta">v1.5.1</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.6.0-beta">v1.6.0</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -803,6 +837,7 @@ function render(): void {
         <ul>
           <li><button type="button" class="nav-btn" data-tab="overview" ${state.tab === "overview" ? 'aria-current="page"' : ""}><span>Overview</span>${wCount > 0 ? `<span class="badge badge-warn">${wCount}</span>` : ""}</button></li>
           <li><button type="button" class="nav-btn" data-tab="skills" ${state.tab === "skills" ? 'aria-current="page"' : ""}><span>Skills &amp; Spirit</span><span class="badge badge-neutral">${s.skills.groups.length}</span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="plan" ${state.tab === "plan" ? 'aria-current="page"' : ""}><span>Survive &amp; Upgrade</span></button></li>
           <li><button type="button" class="nav-btn" data-tab="gear" ${state.tab === "gear" ? 'aria-current="page"' : ""}><span>Gear &amp; Craft</span>${resShortfalls > 0 ? `<span class="badge badge-caution">${resShortfalls}</span>` : ""}</button></li>
           <li><button type="button" class="nav-btn" data-tab="tree" ${state.tab === "tree" ? 'aria-current="page"' : ""}><span>Passive Tree</span><span class="badge badge-neutral tabular">${s.meta.pointsUsed}</span></button></li>
           <li><button type="button" class="nav-btn" data-tab="config" ${state.tab === "config" ? 'aria-current="page"' : ""}><span>Smart Config</span></button></li>
@@ -891,7 +926,7 @@ function render(): void {
                     })()
                   : `<span>${esc(s.meta.ascendClassName)} (${esc(s.meta.className)})</span>`
               }
-              <span>· Weapon Set ${weaponSetRoman(s.meta.weaponSet)} · ${s.meta.pointsUsed} / ${s.meta.pointsMax} passives${s.meta.pointsMax > s.meta.pointsUsed ? ` (${s.meta.pointsMax - s.meta.pointsUsed} to spend)` : ""}${s.meta.pointsUsed > s.meta.level + 23 ? ` <span class="text-neg">(exceeds max for Lv ${s.meta.level})</span>` : ""}, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
+              <span>· Weapon Set ${weaponSetRoman(s.meta.weaponSet)} · ${s.meta.pointsUsed} / ${s.meta.pointsMax} passives${s.survival?.unspentPoints ? ` (${s.survival.unspentPoints} to spend)` : ""}${s.warnings.some((w) => w.includes("too many passive points")) ? ` <span class="text-neg">(exceeds max for Lv ${s.meta.level})</span>` : ""}, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
             </div>
             <div class="loadout-bar">
               <label for="header-main-skill-select" class="text-muted" style="font-size:11.5px;font-weight:600">Main Skill:</label>
@@ -966,7 +1001,7 @@ function render(): void {
         <div class="ledger" aria-label="Vital build metrics">
           <button type="button" class="ledger-chunk ledger-btn" data-bd-stat="CombinedDPS" title="Click for exact formula & source breakdown">
             <span class="ledger-label">Offence · ${esc(mainSkillLabel)}</span>
-            <span class="ledger-value tabular" id="vital-dps">${fmtInt(dps)} <span class="ledger-label">DPS</span></span>
+            <span class="ledger-value tabular" id="vital-dps">${fmtInt(dps)} <span class="ledger-label">${dpsLabel(v)}</span></span>
             <span class="ledger-sub tabular">Crit ${v.CritChance.toFixed(1)}% · ${v.Speed.toFixed(2)}/s · Hit ${v.HitChance.toFixed(0)}%</span>
           </button>
           <button type="button" class="ledger-chunk ledger-btn" data-bd-stat="TotalEHP" title="Click for exact eHP breakdown">
@@ -1184,6 +1219,31 @@ function getCalcsCtx() {
   };
 }
 
+function getPlanCtx(s: BuildSnapshot) {
+  return {
+    snapshot: s,
+    esc,
+    fmtInt,
+    fmtSignedPct,
+    deltaClass,
+    showToast,
+    onApplied: async (snap: BuildSnapshot, title: string) => {
+      state.snapshot = snap;
+      state.calcsOverview = null;
+      markDirty();
+      playItemEquip();
+      await refreshHealth();
+      showToast(`Done: ${title}`);
+      void refreshCoachNonBlocking();
+    },
+    onOpenConfig: () => {
+      state.tab = "config";
+      render();
+    },
+    rerender: () => render(),
+  };
+}
+
 function getCompareCtx(s: BuildSnapshot) {
   return {
     snapshot: s,
@@ -1277,6 +1337,8 @@ function renderTabBody(s: BuildSnapshot): string {
       return renderConfig(s);
     case "calcs":
       return renderCalcsView(getCalcsCtx());
+    case "plan":
+      return renderPlanView(getPlanCtx(s));
     case "compare":
       return renderCompareView(getCompareCtx(s));
   }
@@ -1337,6 +1399,15 @@ function renderOverview(s: BuildSnapshot): string {
               <ul>${alerts.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
             </div>`
           : `<div class="section-card" style="padding:10px 14px"><span class="text-pos" style="font-weight:600">All active elemental resistances capped · Zero PoB 2 warnings</span></div>`
+    }
+
+    ${
+      !isFreshBlank && s.survival?.hits.length && !s.survival.hits[0].immune
+        ? `<section class="section-card survival-teaser">
+            <span><strong>Weakest point: ${s.survival.hits[0].type}.</strong> One hit above ${fmtInt(s.survival.hits[0].hit)} kills you.</span>
+            <button type="button" id="btn-open-survival" class="btn btn-sm btn-primary" data-goto="plan">Why Do I Die to Bosses?</button>
+          </section>`
+        : ""
     }
 
     ${
@@ -1789,7 +1860,7 @@ function renderTreeTooltipInner(
     ${
       deltas && wrapped
         ? `<div style="border-top:1px solid var(--border);padding-top:6px;margin-top:4px;font-size:11.5px" class="tabular">
-            <div style="color:var(--text-muted);margin-bottom:3px">${tp.action === "refund" ? "Refund" : "Allocate"} (${tp.pointDelta > 0 ? "+" : ""}${tp.pointDelta} pt) · ${renderLatency(wrapped)}</div>
+            <div style="color:var(--text-muted);margin-bottom:3px">${tp.action === "start" ? "Starting point, cannot be refunded" : `${tp.action === "refund" ? "Refund" : "Allocate"} (${tp.pointDelta > 0 ? "+" : ""}${tp.pointDelta} pt)`} · ${renderLatency(wrapped)}</div>
             <div style="display:flex;gap:10px;flex-wrap:wrap">
               <span class="${deltaClass(deltas.dpsDiff)}">DPS ${fmtSignedPct(deltas.dpsPct)}</span>
               <span class="${deltaClass(deltas.ehpDiff)}">eHP ${fmtSignedPct(deltas.ehpPct)}</span>
@@ -3136,6 +3207,37 @@ function bindEvents(s: BuildSnapshot): void {
     });
   });
 
+  document.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const key = presetBuildKey(s);
+      const patch = presetPatch(s, key, btn.dataset.preset as PresetId);
+      if (!patch) return;
+      if (patchIsEmpty(patch)) {
+        showToast("Nothing to change: this build already uses these settings");
+        return;
+      }
+      rememberBeforePreset(s, key);
+      document.querySelectorAll<HTMLButtonElement>("[data-preset]").forEach((b) => (b.disabled = true));
+      try {
+        state.snapshot = await api.setConfig({ ...patch });
+        state.calcsOverview = null;
+        markDirty();
+        await refreshHealth();
+        showToast(`${btn.textContent?.trim()} applied`);
+        render();
+        void refreshCoachNonBlocking();
+      } catch (err) {
+        showToast(`Preset failed: ${(err as Error).message}`);
+        render();
+      }
+    });
+  });
+  document.getElementById("btn-save-typical")?.addEventListener("click", () => {
+    saveTypical(s, presetBuildKey(s));
+    showToast("Saved your current settings as Typical for this build");
+    render();
+  });
+
   // Fix My Build Coach actions
   document.querySelectorAll<HTMLButtonElement>("[data-coach-var]").forEach((btn) => {
     btn.addEventListener("click", async () => {
@@ -4356,6 +4458,7 @@ function bindEvents(s: BuildSnapshot): void {
   if (state.tab === "gear") bindGearCrafterView(getGearCtx(s));
   if (state.tab === "calcs") bindCalcsView(getCalcsCtx());
   if (state.tab === "compare") bindCompareView(getCompareCtx(s));
+  if (state.tab === "plan") bindPlanView(getPlanCtx(s));
 }
 
 // Global keyboard shortcuts: Ctrl+K (Ask), Ctrl+Z/Ctrl+Y (Undo/Redo), Ctrl+V (Check Item outside inputs)

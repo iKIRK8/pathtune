@@ -37,6 +37,7 @@ pub use worker::{
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{json, Value};
     use super::*;
     use std::path::PathBuf;
 
@@ -1458,6 +1459,179 @@ Requires: Level 99, 280 (unmet) Str
     }
 
     /// First half of a build file, as left by an interrupted copy.
+    fn weakest_hit(snap: &Value) -> f64 {
+        ["Physical", "Fire", "Cold", "Lightning", "Chaos"]
+            .iter()
+            .filter_map(|t| snap["vitals"][format!("{t}MaximumHitTaken")].as_f64())
+            .filter(|h| *h > 0.0)
+            .fold(f64::MAX, f64::min)
+    }
+
+    fn main_dps(snap: &Value) -> f64 {
+        let v = &snap["vitals"];
+        let combined = v["CombinedDPS"].as_f64().unwrap_or(0.0);
+        if combined > 0.0 { combined } else { v["TotalDPS"].as_f64().unwrap_or(0.0) }
+    }
+
+    /// Applies every step that has an Apply button and checks the build ends up exactly where the step promised.
+    fn assert_steps_keep_their_promise(sup: &EngineSupervisor, golden: &str, steps: &[Value]) -> usize {
+        let mut checked = 0;
+        for step in steps {
+            let a = &step["apply"];
+            if a.is_null() {
+                continue;
+            }
+            let title = step["title"].as_str().unwrap_or("?");
+            let before = sup.load_golden(golden).expect("reload");
+            let after = match a["kind"].as_str().unwrap() {
+                "passive" => sup.toggle_tree_node(a["nodeId"].as_u64().unwrap()),
+                "item" => sup.equip_item(a["rawText"].as_str().unwrap(), a["slotName"].as_str()),
+                _ => {
+                    let mut p = json!({ "groupIndex": a["groupIndex"], "gemId": a["gemId"], "level": a["level"], "op": "add_gem" });
+                    if !a["replaceGemIndex"].is_null() {
+                        p["op"] = json!("replace_gem");
+                        p["gemIndex"] = a["replaceGemIndex"].clone();
+                    }
+                    sup.skill_action(p)
+                }
+            }
+            .unwrap_or_else(|e| panic!("{golden}: {title}: {e}"));
+            let (hit, dps) = (step["after"]["hit"].as_f64().unwrap(), step["after"]["dps"].as_f64().unwrap());
+            assert!((weakest_hit(&after) - hit).abs() < 1.0, "{golden}: {title}: hit {} promised {hit}", weakest_hit(&after));
+            assert!((main_dps(&after) - dps).abs() <= dps.max(1.0) * 1e-3, "{golden}: {title}: dps {} promised {dps}", main_dps(&after));
+            for elem in ["Fire", "Cold", "Lightning"] {
+                let key = format!("{elem}Resist");
+                let (was, now) = (before["vitals"][&key].as_f64().unwrap_or(0.0), after["vitals"][&key].as_f64().unwrap_or(0.0));
+                assert!(now >= was.min(75.0) - 0.01, "{golden}: {title} breaks {key}: {was} to {now}");
+            }
+            assert!(
+                after["vitals"]["SpiritUnreserved"].as_f64().unwrap_or(0.0)
+                    >= before["vitals"]["SpiritUnreserved"].as_f64().unwrap_or(0.0).min(0.0),
+                "{golden}: {title} breaks Spirit"
+            );
+            checked += 1;
+        }
+        checked
+    }
+
+    #[test]
+    fn test_b26_refund_preview_matches_real_refund_and_starts_are_refused() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let snap = sup.load_golden("invoker_monk").unwrap();
+        let ids = |s: &Value| -> std::collections::BTreeSet<u64> {
+            s["tree"]["allocNodes"].as_array().unwrap().iter().filter_map(|n| n.as_u64().or(n["id"].as_u64())).collect()
+        };
+        let all = ids(&snap);
+        assert!(all.len() > 20, "golden build has a tree");
+        let (mut refunds, mut starts) = (0, 0);
+        for id in &all {
+            let preview = sup.preview_tree_node(*id).unwrap().data;
+            if preview["action"] == "start" {
+                let err = sup.toggle_tree_node(*id).expect_err("a starting point cannot be refunded").to_string();
+                assert!(err.contains("start"), "{err}");
+                starts += 1;
+                continue;
+            }
+            assert_eq!(preview["action"], "refund", "node {id}");
+            let after = sup.toggle_tree_node(*id).unwrap();
+            let gone: std::collections::BTreeSet<u64> = all.difference(&ids(&after)).copied().collect();
+            let promised: std::collections::BTreeSet<u64> =
+                preview["affectedIds"].as_array().unwrap().iter().filter_map(|x| x.as_u64()).collect();
+            assert_eq!(gone, promised, "node {id}");
+            for key in ["CombinedDPS", "TotalEHP"] {
+                let (real, said) = (after["vitals"][key].as_f64().unwrap(), preview["preview"][key].as_f64().unwrap());
+                assert!((real - said).abs() < 1.0, "node {id} {key}: {real} promised {said}");
+            }
+            sup.load_golden("invoker_monk").unwrap();
+            refunds += 1;
+        }
+        assert!(refunds > 20 && starts > 0, "{refunds} refunds, {starts} starts");
+    }
+
+    #[test]
+    fn test_b27_empty_weapon_and_minion_damage() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        sup.new_blank_build(0, "x").unwrap();
+        let classes = sup.get_tree_static().unwrap()["classes"].as_array().unwrap().clone();
+        let with_skill = |class: &str, skill: &str, level: u32| -> Value {
+            let id = classes.iter().find(|c| c["name"] == class).unwrap()["id"].as_u64().unwrap() as u32;
+            sup.new_blank_build(id, "x").unwrap();
+            sup.set_character(json!({ "level": level })).unwrap();
+            sup.skill_action(json!({ "op": "create_group", "label": "" })).unwrap();
+            sup.skill_action(json!({ "op": "add_gem", "groupIndex": 1, "gemName": skill })).unwrap()
+        };
+        let weapon = || sup.trade_suggest_slot(json!({ "slotName": "Weapon 1" })).unwrap();
+
+        with_skill("Sorceress", "Spark", 60);
+        let t = weapon();
+        assert!(t["category"].as_str().unwrap().to_lowercase().contains("wand"), "Spark: {}", t["category"]);
+        assert!(t["archetype"]["label"].as_str().unwrap().starts_with("Spell Elemental"));
+        with_skill("Ranger", "Lightning Arrow", 60);
+        assert!(weapon()["category"].as_str().unwrap().to_lowercase().contains("bow"));
+
+        let snap = with_skill("Witch", "Skeletal Sniper", 70);
+        assert!(snap["vitals"]["MinionDPS"].as_f64().unwrap() > 0.0, "one minion's damage is shown");
+        let gems = sup.list_gems_ranked(json!({ "groupIndex": 1, "mode": "support" })).unwrap();
+        let pct: Vec<f64> = gems["gems"].as_array().unwrap().iter().filter_map(|g| g["dpsPct"].as_f64()).collect();
+        assert!(pct[0] > 0.0 && pct.windows(2).all(|w| w[0] >= w[1] - 0.05), "supports ranked by minion damage: {:?}", &pct[..5]);
+    }
+
+    #[test]
+    fn test_f02_survival_fixes_keep_their_promise() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let mut checked = 0;
+        for golden in ["invoker_monk", "titan_warrior"] {
+            let snap = sup.load_golden(golden).unwrap();
+            let hits = snap["survival"]["hits"].as_array().unwrap().clone();
+            assert_eq!(hits.len(), 5);
+            assert!((hits[0]["hit"].as_f64().unwrap() - weakest_hit(&snap)).abs() < 1.0, "weakest hit is listed first");
+            let fixes = sup.survival_fixes().unwrap()["fixes"].as_array().unwrap().clone();
+            assert!(fixes.len() <= 3);
+            for f in &fixes {
+                assert!(f["after"]["hit"].as_f64() > f["before"]["hit"].as_f64(), "{golden}: {} must help", f["title"]);
+            }
+            checked += assert_steps_keep_their_promise(&sup, golden, &fixes);
+        }
+        assert!(checked > 0, "at least one fix has an Apply button");
+    }
+
+    #[test]
+    fn test_f03_budget_plan_keeps_its_promise_and_its_budget() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let golden = "deadeye_la";
+        sup.load_golden(golden).unwrap();
+        let plan = sup.budget_plan(json!({ "goal": "damage", "budget": 10, "currency": "divine" })).unwrap();
+        let list = |key: &str| plan[key].as_array().cloned().unwrap_or_default();
+        let limits: f64 = list("trade").iter().filter_map(|s| s["maxPrice"].as_f64()).sum();
+        assert!(limits <= 10.0, "trade searches together stay inside the budget, got {limits}");
+        let mut places: Vec<String> = list("free")
+            .iter()
+            .filter(|s| s["kind"] == "support")
+            .map(|s| format!("{}:{}", s["apply"]["groupIndex"], s["apply"]["replaceGemIndex"]))
+            .collect();
+        let shown = places.len();
+        places.sort();
+        places.dedup();
+        assert_eq!(shown, places.len(), "one gem per place: {places:?}");
+        for anoint in list("craft").iter().filter(|s| s["kind"] == "anoint") {
+            assert_eq!(anoint["emotions"].as_array().unwrap().len(), 3, "an anoint needs exactly three emotions");
+        }
+        let steps: Vec<Value> = list("free").into_iter().chain(list("craft")).collect();
+        assert!(assert_steps_keep_their_promise(&sup, golden, &steps) > 0, "the plan has steps to apply");
+    }
+
+    #[test]
+    fn test_f04_stack_limits_and_presets_restore_the_same_numbers() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let start = sup.load_golden("deadeye_la").unwrap();
+        let tailwind = start["config"]["options"].as_array().unwrap().iter().find(|o| o["var"] == "multiplierTailwind").unwrap();
+        assert_eq!(tailwind["max"], 10, "PoB 2 states 10 stacks");
+        let best = sup.set_config(json!({ "options": { "multiplierTailwind": 10, "conditionEnemyShocked": true } })).unwrap();
+        assert!(main_dps(&best) > main_dps(&start), "stacks and shock add damage");
+        let back = sup.set_config(json!({ "options": {}, "unset": ["multiplierTailwind", "conditionEnemyShocked"] })).unwrap();
+        assert!((main_dps(&start) - main_dps(&back)).abs() < 0.5, "clearing a setting restores the damage");
+    }
+
     fn safe_cut(xml: &str) -> String {
         builds::safe_head(xml, xml.len() / 2).to_string()
     }

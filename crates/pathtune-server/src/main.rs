@@ -868,6 +868,22 @@ async fn coach_analyze(State(st): State<Arc<AppState>>) -> ApiResult {
     Ok(Json(data))
 }
 
+async fn survival_fixes(State(st): State<Arc<AppState>>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.survival_fixes())
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn budget_plan(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.budget_plan(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
 #[derive(Deserialize)]
 struct GuidesQuery {
     refresh: Option<u8>,
@@ -1030,6 +1046,8 @@ async fn main() {
         .route("/api/build/manage-sets", post(manage_sets))
         .route("/api/build/share-pobbin", post(share_pobbin))
         .route("/api/build/coach", get(coach_analyze))
+        .route("/api/build/survival-fixes", get(survival_fixes))
+        .route("/api/build/budget-plan", post(budget_plan))
         .route("/api/build/undo", post(build_undo))
         .route("/api/build/redo", post(build_redo))
         .route("/api/oauth/prepare", post(oauth_prepare))

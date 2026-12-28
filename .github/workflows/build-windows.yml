@@ -120,12 +120,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v1.5.1-beta)
+      - name: Publish GitHub Release (v1.6.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.5.1-beta"
+          $tag = "v1.6.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -135,20 +135,19 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (No Lost Builds)**"
+              "**PathTune $tag - Windows Installer (Survive and Upgrade)**"
               ""
-              "What's new in ``v1.5.1-beta``:"
-              "- **PathTune starts again with accented letters in a build** - One accented letter or symbol in the wrong place could stop the app from opening."
-              "- **Damaged builds no longer hide** - If a saved build cannot be opened, PathTune names it, opens your next newest build, and leaves the file unchanged."
-              "- **Renaming never replaces another build** - A name that is already used is refused with a clear message."
-              "- **Account import never replaces a saved build** - An import with a name you already use is saved next to it under a new name."
-              "- **Closing asks first** - Closing the window with unsaved changes now asks: Cancel, Discard Changes, or Save & Continue."
-              "- **Real error reasons** - Failed imports show the reason and keep the text you pasted."
+              "What's new in ``v1.6.0-beta``:"
+              "- **Why do I die to bosses?** - The new Survive & Upgrade tab shows your weakest hit type, why it is weak, and up to three tested fixes. You can also type in a hit and see if you live."
+              "- **What should I do or buy next?** - Pick a goal and a budget. PathTune tests free changes first, then crafts, then makes trade searches capped at your price."
+              "- **Worst, Typical and Best case** - Switch what your damage assumes with one click. Compare now shows what both builds assume side by side."
+              "- **A better Ask box** - It understands more questions, and says so when it cannot answer."
+              "- **Correct numbers** - Minion skills show the damage of one minion, refund previews match the real refund, and the passive points left are right for your level."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_1.5.1_x64-setup.exe`` below."
+              "1. Download ``PathTune_1.6.0_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v1.5.1`` badge in top-left)."
+              "3. Launch **PathTune** (``v1.6.0`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

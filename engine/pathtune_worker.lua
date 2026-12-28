@@ -160,6 +160,18 @@ local function num(v)
 	return 0
 end
 
+-- Damage of the main skill (B27). For minion skills PoB 2 keeps the minion's own damage in out.Minion:
+-- it is the damage of ONE minion, added the same way PoB 2 does when it sorts gems by Combined DPS.
+local function minionDps(out)
+	return num(out and out.Minion and out.Minion.CombinedDPS)
+end
+
+local function dpsOf(out)
+	if not out then return 0 end
+	local own = num(out.CombinedDPS)
+	return (own > 0 and own or num(out.TotalDPS)) + minionDps(out)
+end
+
 local function pctDiff(newVal, baseVal)
 	newVal = num(newVal)
 	baseVal = num(baseVal)
@@ -184,7 +196,7 @@ end
 local VITAL_KEYS = {
 	"CombinedDPS", "TotalDPS", "FullDPS", "AverageDamage", "Speed", "CritChance", "CritMultiplier", "HitChance",
 	"TotalEHP", "Life", "LifeUnreserved", "EnergyShield", "Mana", "ManaUnreserved",
-	"ManaCost", "ManaPerSecondCost", "ManaRegenRecovery", "NetManaRegen",
+	"ManaCost", "ManaPerSecondCost", "ManaRegenRecovery", "NetManaRegen", "ManaLeechGainRate", "LifeRegenRecovery", "LifeLeechGainRate",
 	"Spirit", "SpiritUnreserved", "Armour", "Evasion", "BlockChance", "Deflection",
 	"FireResist", "FireResistOverCap", "FireResistMax",
 	"ColdResist", "ColdResistOverCap", "ColdResistMax",
@@ -311,8 +323,7 @@ end
 local function evalStatValue(out, statKey)
 	if not out then return 0 end
 	if statKey == "CombinedDPS" or statKey == "dps" then
-		local cd = num(out.CombinedDPS)
-		return cd > 0 and cd or num(out.TotalDPS)
+		return dpsOf(out)
 	elseif statKey == "TotalDPS" then
 		return num(out.TotalDPS)
 	elseif statKey == "TotalEHP" or statKey == "ehp" then
@@ -457,6 +468,8 @@ local function extractVitals(out)
 	for _, k in ipairs(VITAL_KEYS) do
 		v[k] = num(out[k])
 	end
+	v.MinionDPS = minionDps(out)
+	if v.MinionDPS > 0 then v.CombinedDPS = dpsOf(out) end
 	if v.FireResistMax == 0 then v.FireResistMax = 75 end
 	if v.ColdResistMax == 0 then v.ColdResistMax = 75 end
 	if v.LightningResistMax == 0 then v.LightningResistMax = 75 end
@@ -1558,11 +1571,6 @@ local function extractSkills()
 		end)
 		local prevMain = build.mainSocketGroup
 		local prevCalcsGrp = build.calcsTab.input and build.calcsTab.input.skill_number
-		local function pickDps(o)
-			if not o then return 0 end
-			local cd = num(o.CombinedDPS)
-			return cd > 0 and cd or num(o.TotalDPS)
-		end
 		local function pickManaPerSec(o)
 			if not o then return 0 end
 			local mps = num(o.ManaPerSecondCost)
@@ -1584,7 +1592,7 @@ local function extractSkills()
 				groupBaseCache[gi] = (okB and bEnv and bEnv.player and bEnv.player.output) or {}
 			end
 			local bOut = groupBaseCache[gi]
-			local bDps = pickDps(bOut)
+			local bDps = dpsOf(bOut)
 			local bManaCost = num(bOut.ManaCost)
 			local bManaUnres = num(bOut.ManaUnreserved)
 			local bManaRegen = num(bOut.ManaRegenRecovery)
@@ -1629,7 +1637,7 @@ local function extractSkills()
 					tOut = safeOut
 				end
 
-				local finalDps = pickDps(tOut)
+				local finalDps = dpsOf(tOut)
 				local finalCost = num(tOut.ManaCost)
 				local finalMps = pickManaPerSec(tOut)
 				local finalRegen = num(tOut.ManaRegenRecovery)
@@ -1682,6 +1690,16 @@ local function extractSkills()
 		advisories = advisories,
 		groups = groups,
 	}
+end
+
+-- Highest stack count PoB 2 states for a setting (F04 "Best case"); nil when it states none
+local function stackLimit(varData)
+	if varData.var == "multiplierRage" then
+		local rage = num(build.calcsTab.mainOutput and build.calcsTab.mainOutput.MaximumRage)
+		return rage > 0 and rage or nil
+	end
+	if type(varData.tooltip) ~= "string" or not tostring(varData.type):find("^count") then return nil end
+	return tonumber(varData.tooltip:match("Maximum (%d+)%.") or varData.tooltip:match("up to (%d+) stacks") or varData.tooltip:match("up to a base of (%d+) stacks"))
 end
 
 local function extractConfig()
@@ -1739,6 +1757,7 @@ local function extractConfig()
 						type = varData.type or "check",
 						value = val,
 						placeholder = varData.defaultPlaceholderState,
+						max = stackLimit(varData),
 						shown = isShown,
 						alreadyActiveFrom = alreadyActiveFrom,
 						list = listItems,
@@ -1783,6 +1802,8 @@ local function extractConfig()
 		notes = (build.notesTab and build.notesTab.controls and build.notesTab.controls.edit and build.notesTab.controls.edit.buf) or "",
 	}
 end
+
+local survivalSummary -- set below, once the Survival Coach helpers exist
 
 local function extractSnapshot()
 	local spec = build.spec
@@ -1915,6 +1936,7 @@ local function extractSnapshot()
 		vitals = extractVitals(mainOut),
 		resistState = resistState,
 		coachHints = coachHints,
+		survival = survivalSummary(mainOut or {}, resistState),
 		warnings = warnings,
 		gear = gearSlots,
 		benchItems = benchItems,
@@ -2167,7 +2189,7 @@ function CraftHelpers.detectBuildArchetype()
 	local ge = activeSkill and activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect or nil
 	local skillName = (ge and ge.name and stripColorCodes(ge.name)) or (grp and grp.displayName) or ""
 	local skillTypes = (ge and ge.skillTypes) or {}
-	local stMap = (data and data.skillTypes) or {}
+	local stMap = SkillType or {}
 
 	local ws = (build and build.itemsTab and build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
 	local w1Key = (ws == 2 and "Weapon 1 Swap") or (ws == 3 and "Weapon 1 Set 3") or "Weapon 1"
@@ -2176,7 +2198,7 @@ function CraftHelpers.detectBuildArchetype()
 	local wType = (w1Item and ((w1Item.base and w1Item.base.type) or w1Item.type)) or ""
 
 	local primaryKind = "melee"
-	if (stMap.Minion and skillTypes[stMap.Minion]) or (stMap.CreatesMinion and skillTypes[stMap.CreatesMinion]) or wType == "Sceptre" then
+	if (stMap.Minion and skillTypes[stMap.Minion]) or (stMap.CreatesMinion and skillTypes[stMap.CreatesMinion]) or (not ge and wType == "Sceptre") then
 		primaryKind = "minion"
 	elseif (stMap.Spell and skillTypes[stMap.Spell]) and not (stMap.Attack and skillTypes[stMap.Attack]) then
 		primaryKind = "spell"
@@ -2188,15 +2210,13 @@ function CraftHelpers.detectBuildArchetype()
 		primaryKind = "spell"
 	end
 
-	local physDps = num(out.PhysicalDPS)
-	local eleDps = num(out.FireDPS) + num(out.ColdDPS) + num(out.LightningDPS)
-	local chaosDps = num(out.ChaosDPS)
-	local dotEle = num(out.IgniteDPS)
-	local dotChaos = num(out.PoisonDPS)
-	local dotPhys = num(out.BleedDPS)
-	local totalEle = eleDps + dotEle
-	local totalChaos = chaosDps + dotChaos
-	local totalPhys = physDps + dotPhys
+	-- PoB 2 keeps the average hit per damage type in <Type>StoredCombinedAvg. Minion skills keep it on the minion.
+	local src = minionDps(out) > 0 and out.Minion or out
+	local perSec = num(src.Speed) > 0 and num(src.Speed) or 1
+	local function hitDps(damageType) return num(src[damageType .. "StoredCombinedAvg"]) * perSec end
+	local totalEle = hitDps("Fire") + hitDps("Cold") + hitDps("Lightning") + num(src.IgniteDPS)
+	local totalChaos = hitDps("Chaos") + num(src.PoisonDPS)
+	local totalPhys = hitDps("Physical") + num(src.BleedDPS)
 	local damageStyle = "physical"
 	if totalEle > totalPhys and totalEle >= totalChaos then
 		damageStyle = "elemental"
@@ -2575,10 +2595,12 @@ end
 
 local function findFirstBaseOfType(targetType)
 	if not (data and data.itemBases) then return nil end
-	local bestName, bestLvl = nil, -1
+	local bestName, bestLvl = nil, -math.huge
 	for _, binfo in pairs(data.itemBases) do
 		if type(binfo) == "table" and binfo.type == targetType and not binfo.hidden and type(binfo.name) == "string" and binfo.name ~= "" then
 			local reqLvl = (binfo.req and tonumber(binfo.req.level)) or 0
+			-- Bases above the character's level rank below every usable one
+			if reqLvl > num(build.characterLevel) then reqLvl = -reqLvl end
 			if reqLvl > bestLvl or (reqLvl == bestLvl and (bestName == nil or binfo.name < bestName)) then
 				bestLvl = reqLvl
 				bestName = binfo.name
@@ -2597,27 +2619,32 @@ local function makeTradeBaseText(slotName)
 	end
 
 	if slotName:find("^Weapon 1") then
+		-- The main skill decides first (B09): spells want a wand or staff, minions a sceptre
+		local kind = CraftHelpers.detectBuildArchetype().primaryKind
+		local wanted = kind == "spell" and { "Wand", "Staff" } or kind == "minion" and { "Sceptre", "Wand", "Staff" } or nil
 		for _, alt in ipairs({ "Weapon 1", "Weapon 1 Swap", "Weapon 1 Set 3" }) do
 			local sc = build.itemsTab.slots and build.itemsTab.slots[alt]
 			local it = sc and num(sc.selItemId) > 0 and build.itemsTab.items[sc.selItemId] or nil
-			if it and it.baseName and it.baseName ~= "" then
+			if it and it.baseName and it.baseName ~= "" and (not wanted or isValueInArray(wanted, it.base and it.base.type)) then
 				return it.baseName
 			end
+		end
+		if wanted then
+			return findFirstBaseOfType(wanted[1]) or "Gold Ring"
 		end
 		local gi = math.floor(tonumber(build.mainSocketGroup or 1))
 		local grp = build.skillsTab and build.skillsTab.socketGroupList and build.skillsTab.socketGroupList[gi]
 		local as = grp and findActiveSkillForGroup(grp) or nil
 		local ge = as and as.activeEffect and as.activeEffect.grantedEffect or nil
-		if ge and type(ge.weaponTypes) == "table" then
-			for wType, ok in pairs(ge.weaponTypes) do
-				if ok and wType ~= "None" then
-					local found = findFirstBaseOfType(wType)
-					if found then return found end
-				end
-			end
-		elseif ge and ge.skillTypes and data and data.skillTypes and data.skillTypes.Spell and ge.skillTypes[data.skillTypes.Spell] then
-			local wand = findFirstBaseOfType("Wand") or findFirstBaseOfType("Staff")
-			if wand then return wand end
+		local usable = {}
+		for wType, ok in pairs(ge and type(ge.weaponTypes) == "table" and ge.weaponTypes or {}) do
+			if ok and wType ~= "None" then usable[#usable + 1] = wType end
+		end
+		-- Fixed order, two-handed weapons first, so the same build always gets the same search
+		table.sort(usable, function(x, y) return x > y end)
+		for _, wType in ipairs(usable) do
+			local found = findFirstBaseOfType(wType)
+			if found then return found end
 		end
 		return findFirstBaseOfType("Two Hand Sword") or findFirstBaseOfType("One Hand Sword") or "Gold Ring"
 	elseif slotName:find("^Weapon 2") then
@@ -2634,7 +2661,7 @@ local function makeTradeBaseText(slotName)
 		local mType = mit and ((mit.base and mit.base.type) or mit.type) or ""
 		if mType == "Bow" then
 			return findFirstBaseOfType("Quiver") or "Gold Ring"
-		elseif mType == "Wand" or mType == "Sceptre" then
+		elseif mType == "Wand" or mType == "Sceptre" or (mType == "" and CraftHelpers.detectBuildArchetype().primaryKind == "spell") then
 			return findFirstBaseOfType("Focus") or findFirstBaseOfType("Shield") or "Gold Ring"
 		end
 		return findFirstBaseOfType("Shield") or findFirstBaseOfType("Buckler") or "Gold Ring"
@@ -2936,7 +2963,7 @@ end
 -- automatically pick the highest-DPS active damaging skill group without touching builds that already have >0 DPS.
 local function autoSelectBestMainSkill()
 	local out = build.calcsTab and build.calcsTab.mainOutput or {}
-	local curDps = num(out.CombinedDPS) > 0 and num(out.CombinedDPS) or num(out.TotalDPS)
+	local curDps = dpsOf(out)
 	local groups = (build.skillsTab and build.skillsTab.socketGroupList) or {}
 	if curDps > 0 or #groups <= 1 then
 		return
@@ -2967,7 +2994,7 @@ local function autoSelectBestMainSkill()
 				local okRun, env = pcall(function() return build.calcsTab.calcs.buildOutput(build, "MAIN") end)
 				local pOut = (okRun and env and env.player and env.player.output) or nil
 				if pOut then
-					local d = num(pOut.CombinedDPS) > 0 and num(pOut.CombinedDPS) or num(pOut.TotalDPS)
+					local d = dpsOf(pOut)
 					if d > bestDps then
 						bestDps = d
 						bestGi = gi
@@ -3010,12 +3037,714 @@ local function autoSelectBestMainSkill()
 	end
 end
 
+-- Nodes that a real refund of `node` removes (B30). PoB 2 prunes weapon-set and orphaned nodes only while
+-- it rebuilds the tree, so the refund is really done on the spec and then put back.
+local function refundedNodes(node)
+	local spec = build.spec
+	local before = {}
+	for id, n in pairs(spec.allocNodes) do before[id] = n end
+	local state = spec:CreateUndoState()
+	local jewels = copyTable(spec.jewels, true)
+	local ok, err = pcall(function() spec:DeallocNode(node) end)
+	local removed = {}
+	for id in pairs(before) do
+		if not spec.allocNodes[id] then removed[#removed + 1] = id end
+	end
+	spec:RestoreUndoState(state)
+	spec.jewels = jewels
+	spec:BuildAllDependsAndPaths()
+	if not ok then error(err) end
+	table.sort(removed)
+	return removed
+end
+
+local function isStartNode(node)
+	return node.type == "ClassStart" or node.type == "AscendClassStart"
+end
+
+-- Allocates a passive and everything on the way to it, picking travel attributes the build needs
+local function allocPassive(node)
+	local newlyAllocAttrs = {}
+	for _, pn in ipairs(node.path or {}) do
+		if pn and not pn.alloc and pn.isAttribute then
+			newlyAllocAttrs[#newlyAllocAttrs + 1] = pn.id
+		end
+	end
+	build.spec:AllocNode(node)
+	-- B13: Choose travel attributes that clear unmet STR/DEX/INT deficits first, else main skill's primary attribute
+	if #newlyAllocAttrs > 0 and build.spec.SwitchAttributeNode and build.spec.GetAttributeIndexForNodeId then
+		local out = (build.calcsTab and build.calcsTab.mainOutput) or {}
+		local strDef = math.max(0, num(out.ReqStr) - num(out.Str))
+		local dexDef = math.max(0, num(out.ReqDex) - num(out.Dex))
+		local intDef = math.max(0, num(out.ReqInt) - num(out.Int))
+		-- Fallback preference from active main skill gem or class primary attribute
+		local fallbackAttr = "Strength"
+		local clsName = (build.spec.curClass and build.spec.curClass.name) or ""
+		if clsName == "Witch" or clsName == "Sorceress" then fallbackAttr = "Intelligence"
+		elseif clsName == "Ranger" or clsName == "Huntress" or clsName == "Monk" or clsName == "Shadow" then fallbackAttr = "Dexterity" end
+		local gi = math.floor(tonumber(build.mainSocketGroup or 1))
+		local grp = build.skillsTab and build.skillsTab.socketGroupList and build.skillsTab.socketGroupList[gi]
+		if grp and grp.gemList then
+			for _, gm in ipairs(grp.gemList) do
+				local gd = gm.gemData
+				local ge = gm.grantedEffect or (gd and gd.grantedEffect)
+				if gd and ge and not ge.support then
+					local rs, rd, ri = num(gd.reqStr), num(gd.reqDex), num(gd.reqInt)
+					if ri > rs and ri >= rd then fallbackAttr = "Intelligence"
+					elseif rd > rs and rd >= ri then fallbackAttr = "Dexterity"
+					elseif rs > 0 then fallbackAttr = "Strength" end
+					break
+				end
+			end
+		end
+		local anySwitched = false
+		for _, nid in ipairs(newlyAllocAttrs) do
+			local choice = fallbackAttr
+			if strDef > 0 or dexDef > 0 or intDef > 0 then
+				if intDef >= strDef and intDef >= dexDef then
+					choice = "Intelligence"
+					intDef = math.max(0, intDef - 5)
+				elseif dexDef >= strDef and dexDef >= intDef then
+					choice = "Dexterity"
+					dexDef = math.max(0, dexDef - 5)
+				else
+					choice = "Strength"
+					strDef = math.max(0, strDef - 5)
+				end
+			end
+			local aIdx = build.spec:GetAttributeIndexForNodeId(nid, choice)
+			if aIdx and aIdx > 0 then
+				pcall(function()
+					build.spec:SwitchAttributeNode(nid, aIdx)
+					local tn = build.spec.nodes[nid]
+					if tn and build.spec.hashOverrides and build.spec.hashOverrides[nid] then
+						build.spec:ReplaceNode(tn, build.spec.hashOverrides[nid])
+					end
+					anySwitched = true
+				end)
+			end
+		end
+		if anySwitched and build.spec.BuildAllDependsAndPaths then
+			pcall(function() build.spec:BuildAllDependsAndPaths() end)
+		end
+	end
+end
+
+-- Unallocated notables and keystones within maxDepth points of the tree, nearest first
+local function reachableNotables(maxDepth)
+	local ascName = build.spec.curAscendClass and build.spec.curAscendClass.name or ""
+	local usedPassives, ascUsed = build.spec:CountAllocNodes()
+	local ascMax = num(build.maxAscendancyPoints or 8)
+	if ascMax <= 0 then ascMax = 8 end
+	local curAllocMode = num(build.spec.allocMode)
+	local candidates = {}
+	for nid, n in pairs(build.spec.nodes or {}) do
+		if type(nid) == "number" and not n.alloc and n.path and #n.path >= 1 and #n.path <= maxDepth then
+			local visible = true
+			if n.variantRequirement and build.spec.IsNodeVariantVisible and not build.spec:IsNodeVariantVisible(n) then
+				visible = false
+			elseif type(n.unlockConstraint) == "table" and type(n.unlockConstraint.nodes) == "table" then
+				for _, reqId in ipairs(n.unlockConstraint.nodes) do
+					if not (build.spec.allocNodes and build.spec.allocNodes[reqId]) then
+						visible = false
+						break
+					end
+				end
+			end
+			if n.isOnlyWeaponSet and curAllocMode == 0 then
+				visible = false
+			end
+			local isAsc = (n.ascendancyName ~= nil and n.ascendancyName ~= "")
+			if isAsc and (n.ascendancyName ~= ascName or (num(ascUsed) + #n.path) > ascMax) then
+				visible = false
+			end
+			if visible and (n.type == "Notable" or n.type == "Keystone") then
+				candidates[#candidates + 1] = n
+			end
+		end
+	end
+	-- Deterministic sort by path length then node ID
+	table.sort(candidates, function(a, b)
+		if #a.path ~= #b.path then return #a.path < #b.path end
+		return num(a.id) < num(b.id)
+	end)
+	return candidates
+end
+
+local function formatInt(n)
+	local s = tostring(math.floor(num(n) + 0.5))
+	return (s:reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^(%-?),", "%1"))
+end
+
+local dispatch
+
+-- ---------------------------------------------------------------------------
+-- Survival Coach (F02) and Budget Planner (F03)
+-- Every step is measured with PoB 2 on this exact build, and leaves out anything that breaks a guardrail.
+-- ---------------------------------------------------------------------------
+local Upgrade = {}
+
+Upgrade.HIT_TYPES = { "Physical", "Fire", "Cold", "Lightning", "Chaos" }
+
+-- Passive points the character level gives but the tree does not use (same rules as PoB 2's EstimatePlayerProgress).
+function Upgrade.unspentPoints()
+	local used, _, _, _, w1, w2, w3 = build.spec:CountAllocNodes()
+	local level = num(build.characterLevel)
+	local quest = 0
+	for _, act in ipairs(build.acts or {}) do
+		if level >= act.level then quest = act.questPoints end
+	end
+	local extra = num(build.calcsTab.mainOutput and build.calcsTab.mainOutput.ExtraPoints)
+	local shared = num(w1) + num(w2) + num(w3) - math.max(num(w1), num(w2), num(w3))
+	return math.max(0, level - 1 + quest + extra + shared - num(used))
+end
+
+function Upgrade.measure(out)
+	local hitType, hit
+	for _, t in ipairs(Upgrade.HIT_TYPES) do
+		local v = num(out[t .. "MaximumHitTaken"])
+		if v > 0 and (not hit or v < hit) then hitType, hit = t, v end
+	end
+	return { dps = dpsOf(out), ehp = num(out.TotalEHP), hit = hit or 0, hitType = hitType or "" }
+end
+
+-- Positive only when the change helps the chosen goal
+function Upgrade.score(goal, base, new)
+	local dps, ehp, hit = pctDiff(new.dps, base.dps), pctDiff(new.ehp, base.ehp), pctDiff(new.hit, base.hit)
+	if goal == "survive" then return hit + ehp * 0.25 + math.min(0, dps) * 0.5 end
+	if goal == "damage" then return dps + math.min(0, hit) * 0.5 + math.min(0, ehp) * 0.25 end
+	return dps * 0.5 + hit * 0.4 + ehp * 0.1
+end
+
+-- Guardrails: true when a change lowers a resistance that is not capped afterwards, overspends Spirit,
+-- leaves attributes unmet or makes mana run dry (B10, B14).
+function Upgrade.breaks(base, new)
+	for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+		local after = num(new[e .. "Resist"])
+		if after < num(base[e .. "Resist"]) and after < num(new[e .. "ResistMax"]) then return true end
+	end
+	local spirit = num(new.SpiritUnreserved)
+	if spirit < 0 and spirit < num(base.SpiritUnreserved) then return true end
+	for _, a in ipairs({ "Str", "Dex", "Int" }) do
+		local short = num(new["Req" .. a]) - num(new[a])
+		if short > 0 and short > num(base["Req" .. a]) - num(base[a]) then return true end
+	end
+	if num(base.ManaLeechGainRate) >= 1 and num(new.ManaLeechGainRate) <= 0.1 then return true end
+	local function manaGap(o) return num(o.ManaPerSecondCost) - num(o.ManaRegenRecovery) - num(o.ManaLeechGainRate) end
+	return manaGap(new) > math.max(0, manaGap(base)) * 1.05 + 0.01
+end
+
+function Upgrade.step(goal, baseOut, newOut, step)
+	if not newOut or Upgrade.breaks(baseOut, newOut) then return nil end
+	local base, new = Upgrade.measure(baseOut), Upgrade.measure(newOut)
+	step.score = Upgrade.score(goal, base, new)
+	if step.score < 0.1 then return nil end
+	step.before, step.after = base, new
+	step.dpsPct, step.ehpPct, step.hitPct = pctDiff(new.dps, base.dps), pctDiff(new.ehp, base.ehp), pctDiff(new.hit, base.hit)
+	return step
+end
+
+local function byScore(a, b)
+	if a.score ~= b.score then return a.score > b.score end
+	return a.id < b.id
+end
+
+function Upgrade.equipped()
+	local ws = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
+	local list = {}
+	for _, baseSlot in ipairs(CORE_GEAR_SLOTS) do
+		local key = activeSlotKey(baseSlot, ws)
+		local ctrl = build.itemsTab.slots[key]
+		if ctrl then
+			list[#list + 1] = { slot = key, item = num(ctrl.selItemId) > 0 and build.itemsTab.items[ctrl.selItemId] or nil }
+		end
+	end
+	return list
+end
+
+function Upgrade.clone(item)
+	return new("Item"):Item(item:BuildRaw())
+end
+
+function Upgrade.itemStep(goal, calcFunc, baseOut, slot, item, step)
+	local ok, out = pcall(calcFunc, { repSlotName = slot, repItem = item })
+	step.slotName = slot
+	step.apply = { kind = "item", slotName = slot, rawText = item:BuildRaw() }
+	return Upgrade.step(goal, baseOut, ok and out or nil, step)
+end
+
+-- Real result of changing the tree: the change is made on the spec, calculated in full and then put back.
+function Upgrade.tryTree(change)
+	local spec = build.spec
+	local state, jewels = spec:CreateUndoState(), copyTable(spec.jewels, true)
+	local ok, out = pcall(function()
+		change()
+		return build.calcsTab.calcs.buildOutput(build, "MAIN").player.output
+	end)
+	spec:RestoreUndoState(state)
+	spec.jewels = jewels
+	spec:BuildAllDependsAndPaths()
+	return ok and out or nil
+end
+
+function Upgrade.passives(goal, calcFunc, baseOut, limit)
+	local base = Upgrade.measure(baseOut)
+	local unspent = Upgrade.unspentPoints()
+	local ranked = {}
+	for _, n in ipairs(reachableNotables(6)) do
+		if n.type == "Notable" then
+			local add = {}
+			for _, pn in ipairs(n.path) do add[pn] = true end
+			local ok, out = pcall(calcFunc, { addNodes = add })
+			local score = ok and out and Upgrade.score(goal, base, Upgrade.measure(out)) or 0
+			if score > 0 then
+				local isAsc = (n.ascendancyName or "") ~= ""
+				ranked[#ranked + 1] = {
+					id = "passive_" .. n.id, nodeId = n.id, points = #n.path, score = score / #n.path,
+					affordable = not isAsc and #n.path <= unspent, isAsc = isAsc,
+				}
+			end
+		end
+	end
+	table.sort(ranked, function(a, b)
+		if a.affordable ~= b.affordable then return a.affordable end
+		return byScore(a, b)
+	end)
+	local steps = {}
+	for i = 1, math.min(#ranked, limit * 2) do
+		local r = ranked[i]
+		if #steps >= limit then break end
+		local out = Upgrade.tryTree(function() allocPassive(build.spec.nodes[r.nodeId]) end)
+		local node = build.spec.nodes[r.nodeId]
+		local stats = {}
+		for _, sl in ipairs(node.sd or {}) do stats[#stats + 1] = stripColorCodes(sl) end
+		local cost = r.isAsc and string.format("Needs %d ascendancy point%s.", r.points, r.points == 1 and "" or "s")
+			or r.affordable and string.format("Uses %d of your %d unspent passive points.", r.points, unspent)
+			or string.format("Needs %d passive point%s. You have %d unspent.", r.points, r.points == 1 and "" or "s", unspent)
+		steps[#steps + 1] = Upgrade.step(goal, baseOut, out, {
+			id = r.id, kind = "passive", effort = "free", ready = r.affordable,
+			title = "Take the passive " .. stripColorCodes(node.dn or node.name or ""),
+			detail = cost .. " " .. table.concat(stats, "; "),
+			nodeId = r.nodeId, points = r.points,
+			apply = r.affordable and { kind = "passive", nodeId = r.nodeId } or nil,
+		})
+	end
+	return steps
+end
+
+function Upgrade.canCraft(item)
+	return item and item.base and not item.corrupted and not item.mirrored
+end
+
+-- Perfect runes are not suggested and special runes are never replaced: PathTune has no prices to weigh them with.
+function Upgrade.isPlainRune(name)
+	return name:match("^%a+ Rune$") ~= nil or name:match("^Lesser %a+ Rune$") ~= nil or name:match("^Greater %a+ Rune$") ~= nil
+end
+
+function Upgrade.runes(goal, calcFunc, baseOut)
+	local level = num(build.characterLevel)
+	local runeNames = {}
+	for name in pairs(data.itemMods.Runes or {}) do
+		if Upgrade.isPlainRune(name) then runeNames[#runeNames + 1] = name end
+	end
+	table.sort(runeNames)
+	local steps = {}
+	for _, eq in ipairs(Upgrade.equipped()) do
+		local it = eq.item
+		if Upgrade.canCraft(it) and num(it.itemSocketCount) > 0 then
+			local baseType, itemType = it:GetSocketedAugmentTypes()
+			local bestTier = {}
+			for _, name in ipairs(runeNames) do
+				local def = data.itemMods.Runes[name]
+				local mod = def[itemType] or def[baseType or ""]
+				if mod and mod.type == "Rune" and num(mod.levelReq) <= level and not (it.rarity == "UNIQUE" and not mod.canSocketInUniqueItems) then
+					local family = name:gsub("^Lesser ", ""):gsub("^Greater ", "")
+					if not bestTier[family] or num(mod.levelReq) > bestTier[family].req then
+						bestTier[family] = { name = name, req = num(mod.levelReq), mod = mod }
+					end
+				end
+			end
+			local targets, seen, hasEmpty = {}, {}, false
+			for i = 1, it.itemSocketCount do
+				local cur = it.runes[i] or "None"
+				if cur == "None" then
+					if not hasEmpty then targets = { { i = i } } end
+					hasEmpty = true
+				elseif not hasEmpty and not seen[cur] and Upgrade.isPlainRune(cur) then
+					seen[cur] = true
+					targets[#targets + 1] = { i = i, old = cur }
+				end
+			end
+			local best
+			for _, t in ipairs(targets) do
+				for _, r in pairs(bestTier) do
+					if r.name ~= t.old then
+						local c = Upgrade.clone(it)
+						for i = 1, c.itemSocketCount do c.runes[i] = c.runes[i] or "None" end
+						c.runes[t.i] = r.name
+						c:UpdateRunes()
+						c:BuildAndParseRaw()
+						local itemName = stripColorCodes(it.name or it.baseName or eq.slot)
+						local s = Upgrade.itemStep(goal, calcFunc, baseOut, eq.slot, c, {
+							id = "rune_" .. eq.slot .. "_" .. r.name, kind = "rune", effort = "craft", ready = true,
+							title = string.format("Put a %s in your %s", r.name, eq.slot),
+							detail = (t.old and string.format("Replaces the %s in %s. The old rune is lost.", stripColorCodes(t.old), itemName)
+								or string.format("%s has an empty rune socket.", itemName)) .. " Gives " .. stripColorCodes(r.mod[1]) .. ".",
+							emptySocket = t.old == nil,
+						})
+						if s and (not best or byScore(s, best)) then best = s end
+					end
+				end
+			end
+			steps[#steps + 1] = best
+		end
+	end
+	return steps
+end
+
+function Upgrade.quality(goal, calcFunc, baseOut)
+	local steps = {}
+	for _, eq in ipairs(Upgrade.equipped()) do
+		local it = eq.item
+		if Upgrade.canCraft(it) and (it.base.weapon or it.base.armour) and num(it.quality) < 20 then
+			local c = Upgrade.clone(it)
+			c.quality = 20
+			c:BuildAndParseRaw()
+			steps[#steps + 1] = Upgrade.itemStep(goal, calcFunc, baseOut, eq.slot, c, {
+				id = "quality_" .. eq.slot, kind = "quality", effort = "craft", ready = true,
+				title = string.format("Raise the quality of your %s to 20%%", eq.slot),
+				detail = string.format("%s is at %d%% quality.", stripColorCodes(it.name or it.baseName or eq.slot), num(it.quality)),
+			})
+		end
+	end
+	return steps
+end
+
+function Upgrade.anoints(goal, calcFunc, baseOut, limit)
+	local amulet = build.itemsTab.slots["Amulet"]
+	local it = amulet and num(amulet.selItemId) > 0 and build.itemsTab.items[amulet.selItemId] or nil
+	if not Upgrade.canCraft(it) then return {} end
+	local base = Upgrade.measure(baseOut)
+	local nodes = {}
+	for id, n in pairs(build.spec.nodes) do
+		if type(id) == "number" and n.type == "Notable" and not n.alloc and (n.ascendancyName or "") == ""
+			and (n.dn or "") ~= "" and type(n.recipe) == "table" and #n.recipe >= 1 then
+			nodes[#nodes + 1] = n
+		end
+	end
+	table.sort(nodes, function(a, b) return a.id < b.id end)
+	local function scoreOf(list)
+		local add = {}
+		for _, n in ipairs(list) do add[n] = true end
+		local ok, out = pcall(calcFunc, { addNodes = add })
+		local m = ok and out and Upgrade.measure(out)
+		if not m then return 0, true end
+		return Upgrade.score(goal, base, m), m.dps ~= base.dps or m.ehp ~= base.ehp or m.hit ~= base.hit
+	end
+	-- Most notables do nothing for this build, so test ten at once and look closer only when something changes
+	local ranked = {}
+	for i = 1, #nodes, 10 do
+		local group = {}
+		for j = i, math.min(i + 9, #nodes) do group[#group + 1] = nodes[j] end
+		local _, changed = scoreOf(group)
+		if changed then
+			for _, n in ipairs(group) do
+				local score = scoreOf({ n })
+				if score > 0 then ranked[#ranked + 1] = { id = tostring(n.id), node = n, score = score } end
+			end
+		end
+	end
+	table.sort(ranked, byScore)
+	local steps = {}
+	for i = 1, math.min(#ranked, limit * 3) do
+		if #steps >= limit then break end
+		local n = ranked[i].node
+		local c = Upgrade.clone(it)
+		local old
+		for k = #c.enchantModLines, 1, -1 do
+			local line = stripColorCodes(tostring(c.enchantModLines[k].line or ""))
+			if line:find("^Allocates ") then
+				old = line:gsub("^Allocates ", "")
+				table.remove(c.enchantModLines, k)
+			end
+		end
+		table.insert(c.enchantModLines, 1, { enchant = true, line = "Allocates " .. n.dn })
+		c:BuildAndParseRaw()
+		local emotions, stats = {}, {}
+		for _, em in ipairs(n.recipe) do emotions[#emotions + 1] = tostring(em) end
+		for _, sl in ipairs(n.sd or {}) do stats[#stats + 1] = stripColorCodes(sl) end
+		steps[#steps + 1] = Upgrade.itemStep(goal, calcFunc, baseOut, "Amulet", c, {
+			id = "anoint_" .. n.id, kind = "anoint", effort = "craft", ready = true,
+			title = "Anoint your amulet with " .. stripColorCodes(n.dn),
+			detail = table.concat(stats, "; ") .. (old and (". Replaces " .. old .. ".") or "."),
+			emotions = emotions,
+		})
+	end
+	return steps
+end
+
+-- "Your current item plus these two stats". The stats are ones that can really roll on that base at this level.
+function Upgrade.gear(goal, calcFunc, baseOut, limit)
+	local level = num(build.characterLevel)
+	local wanted = {}
+	for _, spec in ipairs(TRADE_STAT_SPECS) do wanted[spec.hash] = true end
+	local pool = {}
+	for id, m in pairs(data.itemMods.Item or {}) do
+		if type(m) == "table" and m[1] and not m[2] and m.source == nil and (m.type == "Prefix" or m.type == "Suffix")
+			and num(m.level) <= level and type(m.tradeHashes) == "table" then
+			local h = next(m.tradeHashes)
+			if h and next(m.tradeHashes, h) == nil and wanted[tonumber(h)] then
+				pool[#pool + 1] = { id = tostring(id), hash = tonumber(h), mod = m }
+			end
+		end
+	end
+	table.sort(pool, function(a, b) return a.id < b.id end)
+	local protected = {}
+	for _, w in ipairs(computeWeakestSlots()) do
+		for _, warn in ipairs(w.sustainWarnings or {}) do
+			if warn:find("[Mm]ana") then protected[w.slotName] = true end
+		end
+	end
+	local steps = {}
+	for _, eq in ipairs(Upgrade.equipped()) do
+		local it = eq.item
+		local occupied = eq.slot:find("^Weapon 2") and not it and checkOffhandOccupiedBy2H(eq.slot)
+		if not occupied and not protected[eq.slot] and not (it and (it.rarity == "UNIQUE" or it.rarity == "RELIC")) then
+			local okItem, start = pcall(function()
+				return it and Upgrade.clone(it) or new("Item"):Item("Rarity: RARE\nNew Item\n" .. makeTradeBaseText(eq.slot) .. "\nImplicits: 0")
+			end)
+			if okItem and start and start.base then
+				local have = {}
+				for _, ml in ipairs(start.explicitModLines or {}) do have[CraftHelpers.normalizeModTemplate(stripColorCodes(tostring(ml.line or "")))] = true end
+				local tags = CraftHelpers.buildBaseTagSet(start.base)
+				local bestRoll = {}
+				for _, p in ipairs(pool) do
+					local cur = bestRoll[p.hash]
+					if (not cur or num(p.mod.level) > num(cur.level)) and CraftHelpers.canModSpawnOnTags(p.mod, tags) then bestRoll[p.hash] = p.mod end
+				end
+				local function withLines(lines)
+					local c = Upgrade.clone(start)
+					for _, l in ipairs(lines) do table.insert(c.explicitModLines, { line = l }) end
+					c:BuildAndParseRaw()
+					return c
+				end
+				local tested = {}
+				for hash, m in pairs(bestRoll) do
+					local line = interpolateModRanges(m[1], 50)
+					if not have[CraftHelpers.normalizeModTemplate(line)] then
+						local s = Upgrade.itemStep(goal, calcFunc, baseOut, eq.slot, withLines({ line }), { id = tostring(hash) })
+						if s then s.line = line; tested[#tested + 1] = s end
+					end
+				end
+				table.sort(tested, byScore)
+				if tested[1] then
+					local lines = { tested[1].line, tested[2] and tested[2].line or nil }
+					local step = Upgrade.itemStep(goal, calcFunc, baseOut, eq.slot, withLines(lines), {
+						id = "trade_" .. eq.slot, kind = "trade", effort = "trade", ready = true,
+						title = (it and "Upgrade your " or "Fill your empty ") .. eq.slot,
+						detail = it and string.format("Measured as your current %s with these stats added: %s.", eq.slot, table.concat(lines, " and "))
+							or string.format("This slot is empty. Measured with: %s.", table.concat(lines, " and ")),
+						wantedStats = lines,
+					})
+					if step then
+						step.apply = nil
+						steps[#steps + 1] = step
+					end
+				end
+			end
+		end
+	end
+	table.sort(steps, byScore)
+	while #steps > limit do table.remove(steps) end
+	return steps
+end
+
+function Upgrade.supports(goal, baseOut)
+	local steps = {}
+	for _, su in ipairs(dispatch("coach_analyze", {}).supportUpgrades) do
+		local grp = build.skillsTab.socketGroupList[su.groupIndex]
+		local idx = su.replaceGemIndex or (#grp.gemList + 1)
+		local saved = grp.gemList[idx]
+		grp.gemList[idx] = newGemInstance(data.gems[su.gemId], su.level, 0)
+		build.skillsTab:ProcessSocketGroup(grp)
+		local ok, env = pcall(build.calcsTab.calcs.buildOutput, build, "MAIN")
+		grp.gemList[idx] = saved
+		build.skillsTab:ProcessSocketGroup(grp)
+		steps[#steps + 1] = Upgrade.step(goal, baseOut, ok and env.player.output or nil, {
+			id = "support_" .. su.gemId, kind = "support", effort = "free", ready = true,
+			title = string.format("%s %s in %s", su.replaceGemName and ("Swap " .. su.replaceGemName .. " for") or "Add", su.gemName, su.groupLabel),
+			detail = "Free if you already own the gem. Fits your attributes, Spirit and mana.",
+			apply = { kind = "support", groupIndex = su.groupIndex, gemId = su.gemId, replaceGemIndex = su.replaceGemIndex, level = su.level },
+		})
+	end
+	-- Several gems can compete for one place: only the best of them can be used
+	table.sort(steps, byScore)
+	local best, taken = {}, {}
+	for _, s in ipairs(steps) do
+		local place = s.apply.groupIndex .. ":" .. (s.apply.replaceGemIndex or "new")
+		if not taken[place] then
+			taken[place] = true
+			best[#best + 1] = s
+		end
+	end
+	return best
+end
+
+-- Weakest hit first, with the reason in plain words and the other ways this build can die.
+function Upgrade.survival(out, resistState)
+	local hits = {}
+	for _, t in ipairs(Upgrade.HIT_TYPES) do
+		local raw = out[t .. "MaximumHitTaken"]
+		hits[#hits + 1] = { type = t, hit = num(raw), immune = raw == math.huge }
+	end
+	table.sort(hits, function(a, b)
+		if a.immune ~= b.immune then return b.immune end
+		return a.hit < b.hit
+	end)
+	local risks = {}
+	local function risk(id, title, detail) risks[#risks + 1] = { id = id, title = title, detail = detail } end
+	local life, es = num(out.LifeRecoverable), num(out.EnergyShieldRecoveryCap)
+	if life <= 0 then life = num(out.LifeUnreserved) end
+
+	local w = hits[1]
+	local why = {}
+	if w.hit > 0 then
+		local pool = num(out[w.type .. "TotalHitPool"])
+		local blocked = pool > 0 and math.max(0, math.floor((1 - pool / w.hit) * 100 + 0.5)) or 0
+		why[#why + 1] = string.format("You have %s Life%s, and about %d%% of a %s hit this size is stopped.",
+			formatInt(life), es > 0 and (" and " .. formatInt(es) .. " Energy Shield") or "", blocked, w.type)
+		local rs = resistState[w.type:lower()]
+		if rs and rs.locked then
+			why[#why + 1] = string.format("%s Resistance is locked at %d%% by %s, so more resistance does nothing here.", w.type, math.floor(rs.value), rs.lockSource)
+			why[#why + 1] = rs.armourAppliesPct > 0
+				and string.format("%d%% of your Armour also works against %s hits, so more Armour or more Life helps.", math.floor(rs.armourAppliesPct), w.type)
+				or "More Life or Energy Shield helps."
+		elseif rs and rs.ignored then
+			why[#why + 1] = string.format("%s Resistance is ignored on this build, so more Life or Energy Shield helps.", w.type)
+		elseif rs and rs.value < rs.max then
+			why[#why + 1] = string.format("%s Resistance is %d%%, which is %d%% below the %d%% limit. That is the main reason.",
+				w.type, math.floor(rs.value), math.ceil(rs.max - rs.value), math.floor(rs.max))
+		elseif rs then
+			why[#why + 1] = string.format("%s Resistance is already at its limit, so more Life or Energy Shield helps most.", w.type)
+		else
+			why[#why + 1] = "Resistances do not stop Physical hits. More Life, Energy Shield or Armour helps."
+		end
+		if w.type == "Chaos" and es > life * 0.2 then
+			why[#why + 1] = "Chaos damage usually removes Energy Shield twice as fast."
+		end
+	end
+
+	local cr = resistState.chaos
+	if cr and not cr.locked and not cr.ignored and not (hits[5].type == "Chaos" and hits[5].immune) and cr.value < 30 then
+		risk("chaos", cr.value < 0 and "Negative Chaos Resistance" or "Low Chaos Resistance",
+			string.format("Chaos Resistance is %d%%%s.", math.floor(cr.value), cr.value < 0 and ", so you take extra Chaos damage" or ""))
+	end
+	if num(out.SelfStunChance) >= 50 then
+		risk("stun", "Easy to stun", string.format("The enemy set in Smart Config stuns you on about %d%% of its hits. Your stun threshold is %s.",
+			math.floor(num(out.SelfStunChance) + 0.5), formatInt(num(out.StunThreshold))))
+	end
+	local recovery = num(out.LifeRegenRecovery) + num(out.LifeLeechGainRate) + num(out.EnergyShieldRegenRecovery) + num(out.EnergyShieldLeechGainRate)
+	if recovery < (life + es) * 0.05 then
+		risk("recovery", "Slow recovery", string.format("Regeneration and leech give back %s per second out of %s. Flasks and Energy Shield recharge are not counted.",
+			formatInt(recovery), formatInt(life + es)))
+	end
+	local cost, income = num(out.ManaPerSecondCost), num(out.ManaRegenRecovery) + num(out.ManaLeechGainRate)
+	if cost > income then
+		risk("mana", "Mana runs dry", string.format("Your main skill costs %.1f mana per second and you get back %.1f. Your %s mana lasts about %d seconds.",
+			cost, income, formatInt(num(out.ManaUnreserved)), math.floor(num(out.ManaUnreserved) / (cost - income))))
+	end
+	return { hits = hits, why = table.concat(why, " "), risks = risks, unspentPoints = Upgrade.unspentPoints() }
+end
+
+function Upgrade.survivalFixes()
+	local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+	baseOut = baseOut or build.calcsTab.mainOutput
+	local all = {}
+	for _, list in ipairs({
+		Upgrade.passives("survive", calcFunc, baseOut, 1),
+		Upgrade.runes("survive", calcFunc, baseOut),
+		Upgrade.anoints("survive", calcFunc, baseOut, 1),
+		Upgrade.gear("survive", calcFunc, baseOut, 2),
+	}) do
+		for _, s in ipairs(list) do
+			if s.after.hit > s.before.hit then all[#all + 1] = s end
+		end
+	end
+	build.calcsTab:BuildOutput()
+	-- Best of each kind first, so three fixes are not three versions of the same one
+	table.sort(all, byScore)
+	local fixes, usedKind = {}, {}
+	for pass = 1, 2 do
+		for _, s in ipairs(all) do
+			if #fixes < 3 and not s.picked and (pass == 2 or not usedKind[s.kind]) then
+				s.picked, usedKind[s.kind] = true, true
+				fixes[#fixes + 1] = s
+			end
+		end
+	end
+	table.sort(fixes, byScore)
+	return { fixes = fixes }
+end
+
+function Upgrade.budgetPlan(params)
+	local goal = tostring(params.goal or "balanced")
+	if goal ~= "survive" and goal ~= "damage" and goal ~= "balanced" then error("Unknown goal: " .. goal) end
+	local budget = tonumber(params.budget)
+	if budget and budget <= 0 then budget = nil end
+	local currency = tostring(params.currency or "exalted")
+	if currency ~= "exalted" and currency ~= "divine" then error("Unknown currency: " .. currency) end
+	local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+	baseOut = baseOut or build.calcsTab.mainOutput
+	local function top(lists, limit)
+		local out = {}
+		for _, list in ipairs(lists) do for _, s in ipairs(list) do out[#out + 1] = s end end
+		table.sort(out, byScore)
+		while #out > limit do table.remove(out) end
+		return out
+	end
+	local passives, now, later = Upgrade.passives(goal, calcFunc, baseOut, 2), {}, {}
+	local pointsLeft = Upgrade.unspentPoints()
+	for _, s in ipairs(passives) do
+		if not s.ready then
+			later[#later + 1] = s
+		elseif s.points <= pointsLeft then
+			pointsLeft = pointsLeft - s.points
+			now[#now + 1] = s
+		end
+	end
+	local free = top({ now, goal ~= "survive" and Upgrade.supports(goal, baseOut) or {} }, 4)
+	local craft = top({ Upgrade.runes(goal, calcFunc, baseOut), Upgrade.quality(goal, calcFunc, baseOut), Upgrade.anoints(goal, calcFunc, baseOut, 1) }, 5)
+	-- An empty socket costs nothing if the player already has the rune, so it comes before anything that replaces something
+	table.sort(craft, function(a, b)
+		if (a.emptySocket == true) ~= (b.emptySocket == true) then return a.emptySocket == true end
+		return byScore(a, b)
+	end)
+	local slots = budget and math.max(1, math.min(3, math.floor(budget))) or 3
+	local trade = Upgrade.gear(goal, calcFunc, baseOut, slots)
+	for _, s in ipairs(trade) do
+		if budget then
+			local cap = budget / #trade
+			s.maxPrice, s.currency = cap >= 1 and math.floor(cap) or budget, currency
+		end
+		s.tradeMode = goal == "survive" and "weakestHit" or goal == "damage" and "dps" or "balanced"
+	end
+	build.calcsTab:BuildOutput()
+	local settings = {}
+	for _, h in ipairs(extractCoachHints(baseOut, extractResistState(baseOut))) do
+		if h.kind == "config" then settings[#settings + 1] = h end
+	end
+	return { goal = goal, budget = budget, currency = currency, unspentPoints = Upgrade.unspentPoints(),
+		free = free, craft = craft, trade = trade, later = later, settings = settings }
+end
+
+survivalSummary = Upgrade.survival
+
 -- Command dispatcher
-local function dispatch(cmd, params)
+dispatch = function(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "1.5.1",
+			version = "1.6.0",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -3571,6 +4300,11 @@ local function dispatch(cmd, params)
 		if type(params.options) == "table" then
 			for k, v in pairs(params.options) do
 				build.configTab.input[tostring(k)] = v
+			end
+		end
+		if type(params.unset) == "table" then
+			for _, k in ipairs(params.unset) do
+				build.configTab.input[tostring(k)] = nil
 			end
 		end
 		if params.key ~= nil then
@@ -4147,7 +4881,7 @@ local function dispatch(cmd, params)
 					end
 				end
 				if anyAllowed then allowedWeaponTypes = map end
-			elseif ge and ge.skillTypes and data and data.skillTypes and data.skillTypes.Spell and ge.skillTypes[data.skillTypes.Spell] then
+			elseif ge and ge.skillTypes and ge.skillTypes[SkillType.Spell] then
 				allowedWeaponTypes = { ["Wand"] = true, ["Staff"] = true, ["Sceptre"] = true, ["Focus"] = true, ["Shield"] = true }
 			end
 		end
@@ -4494,7 +5228,7 @@ local function dispatch(cmd, params)
 			if rankAnoints then
 				calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
 				baseOut = baseOut or build.calcsTab.mainOutput or {}
-				baseDps = num(baseOut.CombinedDPS > 0 and baseOut.CombinedDPS or baseOut.TotalDPS)
+				baseDps = dpsOf(baseOut)
 				baseEhp = num(baseOut.TotalEHP)
 				basePhysHit = num(evalStatValue(baseOut, "PhysicalMaximumHitTaken"))
 				baseWeakHit = num(evalStatValue(baseOut, "LowestMaxHit"))
@@ -4520,7 +5254,7 @@ local function dispatch(cmd, params)
 					anointCheckedCount = anointCheckedCount + 1
 					local okRun, out = pcall(calcFunc, { addNodes = { [n] = true } })
 					if okRun and out then
-						local nd = num(out.CombinedDPS > 0 and out.CombinedDPS or out.TotalDPS)
+						local nd = dpsOf(out)
 						local ne = num(out.TotalEHP)
 						local np = num(evalStatValue(out, "PhysicalMaximumHitTaken"))
 						local nw = num(evalStatValue(out, "LowestMaxHit"))
@@ -5153,7 +5887,7 @@ local function dispatch(cmd, params)
 			local okBO, bo = pcall(calcFunc, { repSlotName = evalSlotName, repItem = blankItem })
 			if okBO and bo then baselineOut = bo end
 		end
-		local baseDps = num(baselineOut.CombinedDPS > 0 and baselineOut.CombinedDPS or baselineOut.TotalDPS)
+		local baseDps = dpsOf(baselineOut)
 		local baseEhp = num(baselineOut.TotalEHP)
 		local basePhysHit = num(evalStatValue(baselineOut, "PhysicalMaximumHitTaken"))
 		local baseWeakHit = num(evalStatValue(baselineOut, "LowestMaxHit"))
@@ -5239,7 +5973,7 @@ local function dispatch(cmd, params)
 					if okP and probeItem and probeItem.base then
 						local okCalc, outWith = pcall(calcFunc, { repSlotName = evalSlotName, repItem = probeItem })
 						if okCalc and outWith then
-							local dDps = pctDiff(num(outWith.CombinedDPS > 0 and outWith.CombinedDPS or outWith.TotalDPS), baseDps)
+							local dDps = pctDiff(dpsOf(outWith), baseDps)
 							local dEhp = pctDiff(num(outWith.TotalEHP), baseEhp)
 							local dPhys = pctDiff(num(evalStatValue(outWith, "PhysicalMaximumHitTaken")), basePhysHit)
 							local dWeak = pctDiff(num(evalStatValue(outWith, "LowestMaxHit")), baseWeakHit)
@@ -5516,42 +6250,7 @@ local function dispatch(cmd, params)
 			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
 			baseOut = baseOut or build.calcsTab.mainOutput or {}
 			local baseVal = pickStat(baseOut)
-			local ascName = build.spec.curAscendClass and build.spec.curAscendClass.name or ""
-			local usedPassives, ascUsed = build.spec:CountAllocNodes()
-			local ascMax = num(build.maxAscendancyPoints or 8)
-			if ascMax <= 0 then ascMax = 8 end
-			local curAllocMode = num(build.spec.allocMode)
-			local candidates = {}
-			for nid, n in pairs(build.spec.nodes or {}) do
-				if type(nid) == "number" and not n.alloc and n.path and #n.path >= 1 and #n.path <= maxDepth then
-					local visible = true
-					if n.variantRequirement and build.spec.IsNodeVariantVisible and not build.spec:IsNodeVariantVisible(n) then
-						visible = false
-					elseif type(n.unlockConstraint) == "table" and type(n.unlockConstraint.nodes) == "table" then
-						for _, reqId in ipairs(n.unlockConstraint.nodes) do
-							if not (build.spec.allocNodes and build.spec.allocNodes[reqId]) then
-								visible = false
-								break
-							end
-						end
-					end
-					if n.isOnlyWeaponSet and curAllocMode == 0 then
-						visible = false
-					end
-					local isAsc = (n.ascendancyName ~= nil and n.ascendancyName ~= "")
-					if isAsc and (n.ascendancyName ~= ascName or (num(ascUsed) + #n.path) > ascMax) then
-						visible = false
-					end
-					if visible and (n.type == "Notable" or n.type == "Keystone") then
-						candidates[#candidates + 1] = n
-					end
-				end
-			end
-			-- Deterministic sort by path length then node ID
-			table.sort(candidates, function(a, b)
-				if #a.path ~= #b.path then return #a.path < #b.path end
-				return num(a.id) < num(b.id)
-			end)
+			local candidates = reachableNotables(maxDepth)
 			local results = {}
 			local maxPerPt = 0
 			local maxEval = math.min(#candidates, 220)
@@ -5652,9 +6351,9 @@ local function dispatch(cmd, params)
 			local override = {}
 			if isAlloc then
 				local rem = {}
-				for _, dn in ipairs(node.depends or { node }) do
-					rem[dn] = true
-					deltaList[#deltaList + 1] = dn.id
+				if not isStartNode(node) then
+					deltaList = refundedNodes(node)
+					for _, id in ipairs(deltaList) do rem[build.spec.nodes[id]] = true end
 				end
 				override = { removeNodes = rem }
 			else
@@ -5669,7 +6368,7 @@ local function dispatch(cmd, params)
 			return {
 				nodeId = nodeId,
 				name = stripColorCodes(node.dn or node.name or ""),
-				action = isAlloc and "refund" or "allocate",
+				action = isStartNode(node) and "start" or isAlloc and "refund" or "allocate",
 				pointDelta = isAlloc and -(#deltaList) or (#deltaList),
 				affectedIds = deltaList,
 				base = extractVitals(baseOut),
@@ -5682,72 +6381,12 @@ local function dispatch(cmd, params)
 				build.spec.allocMode = math.max(0, math.min(maxAllocMode, math.floor(tonumber(params.allocMode) or 0)))
 			end
 			if node.alloc then
+				if isStartNode(node) then
+					error("This is a starting point of your class or ascendancy, so it cannot be refunded.")
+				end
 				build.spec:DeallocNode(node)
 			else
-				local newlyAllocAttrs = {}
-				for _, pn in ipairs(node.path or {}) do
-					if pn and not pn.alloc and pn.isAttribute then
-						newlyAllocAttrs[#newlyAllocAttrs + 1] = pn.id
-					end
-				end
-				build.spec:AllocNode(node)
-				-- B13: Choose travel attributes that clear unmet STR/DEX/INT deficits first, else main skill's primary attribute
-				if #newlyAllocAttrs > 0 and build.spec.SwitchAttributeNode and build.spec.GetAttributeIndexForNodeId then
-					local out = (build.calcsTab and build.calcsTab.mainOutput) or {}
-					local strDef = math.max(0, num(out.ReqStr) - num(out.Str))
-					local dexDef = math.max(0, num(out.ReqDex) - num(out.Dex))
-					local intDef = math.max(0, num(out.ReqInt) - num(out.Int))
-					-- Fallback preference from active main skill gem or class primary attribute
-					local fallbackAttr = "Strength"
-					local clsName = (build.spec.curClass and build.spec.curClass.name) or ""
-					if clsName == "Witch" or clsName == "Sorceress" then fallbackAttr = "Intelligence"
-					elseif clsName == "Ranger" or clsName == "Huntress" or clsName == "Monk" or clsName == "Shadow" then fallbackAttr = "Dexterity" end
-					local gi = math.floor(tonumber(build.mainSocketGroup or 1))
-					local grp = build.skillsTab and build.skillsTab.socketGroupList and build.skillsTab.socketGroupList[gi]
-					if grp and grp.gemList then
-						for _, gm in ipairs(grp.gemList) do
-							local gd = gm.gemData
-							local ge = gm.grantedEffect or (gd and gd.grantedEffect)
-							if gd and ge and not ge.support then
-								local rs, rd, ri = num(gd.reqStr), num(gd.reqDex), num(gd.reqInt)
-								if ri > rs and ri >= rd then fallbackAttr = "Intelligence"
-								elseif rd > rs and rd >= ri then fallbackAttr = "Dexterity"
-								elseif rs > 0 then fallbackAttr = "Strength" end
-								break
-							end
-						end
-					end
-					local anySwitched = false
-					for _, nid in ipairs(newlyAllocAttrs) do
-						local choice = fallbackAttr
-						if strDef > 0 or dexDef > 0 or intDef > 0 then
-							if intDef >= strDef and intDef >= dexDef then
-								choice = "Intelligence"
-								intDef = math.max(0, intDef - 5)
-							elseif dexDef >= strDef and dexDef >= intDef then
-								choice = "Dexterity"
-								dexDef = math.max(0, dexDef - 5)
-							else
-								choice = "Strength"
-								strDef = math.max(0, strDef - 5)
-							end
-						end
-						local aIdx = build.spec:GetAttributeIndexForNodeId(nid, choice)
-						if aIdx and aIdx > 0 then
-							pcall(function()
-								build.spec:SwitchAttributeNode(nid, aIdx)
-								local tn = build.spec.nodes[nid]
-								if tn and build.spec.hashOverrides and build.spec.hashOverrides[nid] then
-									build.spec:ReplaceNode(tn, build.spec.hashOverrides[nid])
-								end
-								anySwitched = true
-							end)
-						end
-					end
-					if anySwitched and build.spec.BuildAllDependsAndPaths then
-						pcall(function() build.spec:BuildAllDependsAndPaths() end)
-					end
-				end
+				allocPassive(node)
 			end
 			if params.allocMode ~= nil then
 				build.spec.allocMode = prevMode
@@ -5795,7 +6434,7 @@ local function dispatch(cmd, params)
 			local slotName = "Jewel " .. tostring(nodeId)
 			local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
 			baseOut = baseOut or build.calcsTab.mainOutput or {}
-			local baseDps = num(baseOut.CombinedDPS > 0 and baseOut.CombinedDPS or baseOut.TotalDPS)
+			local baseDps = dpsOf(baseOut)
 			local baseEhp = num(baseOut.TotalEHP)
 			local slotCtrl = build.itemsTab.slots and build.itemsTab.slots[slotName]
 			local curId = slotCtrl and num(slotCtrl.selItemId) or 0
@@ -5812,7 +6451,7 @@ local function dispatch(cmd, params)
 					if slotCtrl then
 						local okC, newOut = pcall(calcFunc, { repSlotName = slotName, repItem = it })
 						if okC and newOut then
-							local nd = num(newOut.CombinedDPS > 0 and newOut.CombinedDPS or newOut.TotalDPS)
+							local nd = dpsOf(newOut)
 							local ne = num(newOut.TotalEHP)
 							dpsDiff = nd - baseDps
 							dpsPct = pctDiff(nd, baseDps)
@@ -5848,6 +6487,10 @@ local function dispatch(cmd, params)
 		else
 			error("Unknown tree_action op: " .. tostring(op))
 		end
+	elseif cmd == "survival_fixes" then
+		return Upgrade.survivalFixes()
+	elseif cmd == "budget_plan" then
+		return Upgrade.budgetPlan(params)
 	elseif cmd == "coach_analyze" then
 		local mainOut = build.calcsTab and build.calcsTab.mainOutput or {}
 		local rs = extractResistState(mainOut)
@@ -5856,7 +6499,7 @@ local function dispatch(cmd, params)
 		local gi = math.floor(tonumber(build.mainSocketGroup or 1))
 		local grp = build.skillsTab and build.skillsTab.socketGroupList and build.skillsTab.socketGroupList[gi]
 		local activeSkill = grp and findActiveSkillForGroup(grp) or nil
-		local baseDps = num(mainOut.CombinedDPS > 0 and mainOut.CombinedDPS or mainOut.TotalDPS)
+		local baseDps = dpsOf(mainOut)
 		if grp and activeSkill and baseDps > 0 then
 			local existingNames = {}
 			for _, og in ipairs(build.skillsTab.socketGroupList) do

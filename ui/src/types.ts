@@ -38,6 +38,8 @@ export interface Vitals {
   Dex: number;
   Int: number;
   MovementSpeedMod: number;
+  /** Damage of one minion, when the main skill is a minion skill. */
+  MinionDPS?: number;
   [key: string]: number | undefined;
 }
 
@@ -85,6 +87,63 @@ export interface CoachSupportUpgrade {
 export interface CoachReport {
   hints: CoachHint[];
   supportUpgrades: CoachSupportUpgrade[];
+}
+
+export type HitType = "Physical" | "Fire" | "Cold" | "Lightning" | "Chaos";
+
+export interface SurvivalSummary {
+  /** Biggest single hit survived, weakest first. */
+  hits: Array<{ type: HitType; hit: number; immune: boolean }>;
+  why: string;
+  risks: Array<{ id: string; title: string; detail: string }>;
+  unspentPoints: number;
+}
+
+export interface UpgradeMeasure {
+  dps: number;
+  ehp: number;
+  hit: number;
+  hitType: string;
+}
+
+export interface UpgradeStep {
+  id: string;
+  kind: "passive" | "support" | "rune" | "quality" | "anoint" | "trade";
+  effort: "free" | "craft" | "trade";
+  ready: boolean;
+  title: string;
+  detail: string;
+  before: UpgradeMeasure;
+  after: UpgradeMeasure;
+  dpsPct: number;
+  ehpPct: number;
+  hitPct: number;
+  slotName?: string;
+  emotions?: string[];
+  wantedStats?: string[];
+  tradeMode?: string;
+  maxPrice?: number;
+  currency?: string;
+  apply?:
+    | { kind: "passive"; nodeId: number }
+    | { kind: "item"; slotName: string; rawText: string }
+    | { kind: "support"; groupIndex: number; gemId: string; replaceGemIndex?: number; level: number };
+}
+
+export interface SurvivalFixes {
+  fixes: UpgradeStep[];
+}
+
+export interface BudgetPlan {
+  goal: "survive" | "damage" | "balanced";
+  budget?: number;
+  currency: "exalted" | "divine";
+  unspentPoints: number;
+  free: UpgradeStep[];
+  craft: UpgradeStep[];
+  trade: UpgradeStep[];
+  later: UpgradeStep[];
+  settings: CoachHint[];
 }
 
 export interface BuildMeta {
@@ -402,6 +461,8 @@ export interface ConfigOption {
   type: string;
   value: string | number | boolean | null;
   placeholder?: number | string | null;
+  /** Highest stack count PoB 2 states, if it states one. */
+  max?: number | null;
   shown: boolean;
   alreadyActiveFrom: string | null;
   list?: Array<{ val: string | number; label: string }> | null;
@@ -415,6 +476,7 @@ export interface BuildSnapshot {
   vitals: Vitals;
   resistState?: ResistState;
   coachHints?: CoachHint[];
+  survival?: SurvivalSummary;
   warnings: string[];
   gear: GearSlot[];
   benchItems?: BenchItem[];
@@ -499,7 +561,7 @@ export interface ItemPreviewPayload {
 export interface TreePreviewPayload {
   nodeId: number;
   name: string;
-  action: "allocate" | "refund";
+  action: "allocate" | "refund" | "start";
   pointDelta: number;
   affectedIds: number[];
   base: Vitals;

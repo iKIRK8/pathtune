@@ -3,6 +3,7 @@
 
 import json
 import os
+import tempfile
 import urllib.request
 from playwright.sync_api import sync_playwright
 
@@ -253,6 +254,7 @@ def main():
         with page.expect_response(lambda r: "/api/compare/load" in r.url and r.status == 200):
             page.click("#btn-cmp-load")
         page.wait_for_selector("#cmp-summary-list li", timeout=20000)
+        assert page.locator(".cmp-assumptions .assumptions-strip").count() == 2, "F04 Compare shows what both builds assume"
         page.click("#btn-cmp-tree-diff")
         page.wait_for_selector(".tree-diff-banner", timeout=10000)
         page.click("#btn-clear-tree-diff")
@@ -471,13 +473,13 @@ def main():
 
         # 12a. Zero banned developer jargon across all player-facing tabs (B20)
         banned = ["GetMiscCalculator", "MAINOUTPUT KEY", "varControls", "Worker PID", "0.00% Verified", "removed-slot"]
-        for tab_id in ["overview", "skills", "gear", "tree", "config", "calcs", "compare"]:
+        for tab_id in ["overview", "skills", "gear", "tree", "config", "calcs", "compare", "plan"]:
             page.click(f'[data-tab="{tab_id}"]')
             page.wait_for_timeout(180)
             body_txt = page.inner_text("body")
             for b in banned:
                 assert b.lower() not in body_txt.lower(), f"B20 banned jargon '{b}' visible on tab '{tab_id}'"
-        print("OK: B20 zero developer jargon across all 7 player tabs verified")
+        print("OK: B20 zero developer jargon across all 8 player tabs verified")
 
         # 12b. Assumptions strip (F04) + tab scroll-to-top reset (B23)
         page.click('[data-tab="overview"]')
@@ -529,11 +531,76 @@ def main():
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v15_crafter_boots.png"), full_page=False)
         print("OK: v1.5.0 B20/B21/B23/F04, Guided Trade, Sticky Slots & Floating Vitals HUD verified")
 
+        # 13. v1.6: Ask box (B15), Survival Coach (F02), Upgrade Planner (F03), assumption presets (F04)
+        api_json("/api/build/load-golden", "POST", {"id": "invoker_monk"})
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.wait_for_selector("#btn-open-survival", timeout=15000)
+
+        def ask(question):
+            page.fill("#ask-input", question)
+            with page.expect_response(lambda r: "/api/ask" in r.url and r.status == 200):
+                page.press("#ask-input", "Enter")
+            page.wait_for_timeout(200)
+            return page.inner_text("body")
+
+        assert "Your Weakest Point" in ask("why do I die to bosses?")
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v16_ask.png"), full_page=False)
+        assert "can't answer that question yet" in ask("is my setup good?")
+        page.click('[data-tab="gear"]')
+        page.wait_for_timeout(150)
+        assert "can't answer that question yet" not in page.inner_text("body"), "B15 an answer must not follow you to another tab"
+        print("OK: v1.6 B15 Ask box verified")
+
+        page.click('[data-tab="overview"]')
+        page.click("#btn-open-survival")
+        page.wait_for_selector("#survival-coach .plan-hit", timeout=10000)
+        assert page.locator("#survival-coach .plan-hit").count() == 5
+        page.fill("#hit-amount", "1")
+        assert "Survives" in page.inner_text("#hit-verdict")
+        page.fill("#hit-amount", "99999999")
+        assert "Dies" in page.inner_text("#hit-verdict")
+        page.click("#btn-find-fixes")
+        page.wait_for_selector("#survival-fixes", timeout=60000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v16_survival.png"), full_page=True)
+        print("OK: v1.6 F02 Survival Coach verified")
+
+        page.click('[data-plan-goal="damage"]')
+        page.fill("#plan-budget", "10")
+        page.select_option("#plan-currency", "divine")
+        page.click("#btn-make-plan")
+        page.wait_for_selector("#plan-results", timeout=60000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v16_planner.png"), full_page=True)
+        apply_btn = page.locator("#plan-results [data-plan-apply]").first
+        promised = apply_btn.locator("xpath=ancestor::div[contains(@class,'plan-step')]").locator(".plan-numbers strong").first.inner_text()
+        apply_btn.click()
+        page.wait_for_selector("#btn-make-plan:not([disabled])", timeout=30000)
+        page.wait_for_function("() => !document.querySelector('#plan-results')", timeout=30000)
+        weakest_now = page.locator("#survival-coach .plan-hit strong").first.inner_text()
+        assert weakest_now == promised, f"F03 promised weakest hit {promised}, got {weakest_now}"
+        page.click("#btn-undo")
+        page.wait_for_timeout(500)
+        print("OK: v1.6 F03 Upgrade Planner verified")
+
+        # The sample with Tailwind stacks, so that Best case has something to change
+        api_json("/api/build/load-golden", "POST", {"id": "deadeye_la"})
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.wait_for_selector("#btn-save-typical", timeout=10000)
+        dps_text = page.inner_text("#vital-dps")
+        page.click("#btn-save-typical")
+        page.wait_for_selector('[data-preset="typical"][aria-pressed="true"]', timeout=10000)
+        for preset in ["best", "worst", "typical"]:
+            page.click(f'[data-preset="{preset}"]')
+            page.wait_for_selector(f'[data-preset="{preset}"][aria-pressed="true"]', timeout=10000)
+            page.wait_for_timeout(150)
+        assert page.inner_text("#vital-dps") == dps_text, "F04 Typical must bring back the exact same damage"
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v16_presets.png"), full_page=False)
+        print("OK: v1.6 F04 presets verified")
+
         browser.close()
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v1.5.1 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v1.6.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

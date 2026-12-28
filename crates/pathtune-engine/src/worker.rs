@@ -1154,6 +1154,25 @@ impl EngineSupervisor {
         Ok(data)
     }
 
+    pub fn survival_fixes(&self) -> Result<Value, EngineError> {
+        self.cached_worker_call("survival_fixes", json!({}))
+    }
+
+    pub fn budget_plan(&self, params: Value) -> Result<Value, EngineError> {
+        self.cached_worker_call("budget_plan", params)
+    }
+
+    fn cached_worker_call(&self, cmd: &str, params: Value) -> Result<Value, EngineError> {
+        let rev = self.state.lock().unwrap().build_rev;
+        let key = CalcCache::key(rev, cmd, &params.to_string());
+        if let Some((data, _)) = self.cache.get(&key) {
+            return Ok(data);
+        }
+        let (data, _) = self.call_worker(cmd, params, false)?;
+        self.cache.insert(key, data.clone());
+        Ok(data)
+    }
+
     pub fn share_pobbin(&self) -> Result<Value, EngineError> {
         let (code, bytes) = self.export_share_code()?;
         let url = crate::import_url::upload_to_pobbin(&code)?;

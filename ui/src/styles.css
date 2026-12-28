@@ -2883,9 +2883,12 @@ html {
 }
 
 .craft-mod-preview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 
 .craft-mod-meta {
@@ -3082,4 +3085,93 @@ html {
   pointer-events: none;
 }
 
+/* Survive & Upgrade tab (F02, F03) and assumption presets (F04) */
+.survival-teaser {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 
+.plan-group {
+  margin: 14px 0 4px;
+  font-size: 13px;
+}
+
+.plan-detail {
+  margin: 2px 0 6px;
+  font-size: 12px;
+}
+
+.plan-numbers,
+.plan-form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 12.5px;
+}
+
+.plan-hits {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0;
+  max-width: 560px;
+}
+
+.plan-hit {
+  display: grid;
+  grid-template-columns: 150px 1fr 70px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+}
+
+.plan-hit > strong {
+  text-align: right;
+}
+
+.plan-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  overflow: hidden;
+}
+
+.plan-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--text-muted);
+}
+
+.plan-bar > .is-weakest {
+  background: var(--negative);
+}
+
+.plan-risks {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+}
+
+.preset-pills,
+.plan-form .seg-group {
+  display: inline-flex;
+}
+
+.preset-pills .seg-btn {
+  font-size: 11.5px;
+  padding: 2px 8px;
+}
+
+.cmp-assumptions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 6px 18px;
+}
+
+.cmp-assumptions-grid .assumption-chip {
+  cursor: default;
+}

@@ -36,6 +36,22 @@ function fmtVal(v: number, fmt: "num" | "pct" | "dec"): string {
   return Math.round(v).toLocaleString("en-US");
 }
 
+/** Both builds' assumptions side by side; what only one build assumes is highlighted (F04). */
+function renderAssumptionStrips(report: CompareReport, esc: CompareViewCtx["esc"]): string {
+  const mine = report.mineAssumptions || [];
+  const ref = report.refAssumptions || [];
+  const same = mine.length === ref.length && mine.every((a) => ref.includes(a));
+  const strip = (title: string, own: string[], other: string[]) => `
+    <div class="assumptions-strip"><span class="assumptions-kicker">${title}</span>
+      ${own.map((a) => `<span class="assumption-chip ${other.includes(a) ? "" : "assumption-chip-hint"}">${esc(a)}</span>`).join("") || `<span class="muted">Default</span>`}
+    </div>`;
+  return `
+    <article class="card cmp-assumptions" style="margin-bottom:14px;">
+      <div class="cmp-assumptions-grid">${strip("Yours assumes:", mine, ref)}${strip("Reference assumes:", ref, mine)}</div>
+      <p class="small-label muted" style="margin:6px 0 0;">${same ? "Both builds use the same assumptions." : "Highlighted assumptions are not the same in both builds, so part of the difference can come from them."}</p>
+    </article>`;
+}
+
 export function renderCompareView(ctx: CompareViewCtx): string {
   const { report, library, snapshot, esc, fmtSignedPct, deltaClass } = ctx;
   const libBuilds = library?.builds || [];
@@ -95,6 +111,7 @@ export function renderCompareView(ctx: CompareViewCtx): string {
       !report
         ? `<article class="card"><p class="muted">Pick a saved build, stage, or guide link above and click <strong>Compare</strong> to see plain-English differences, vitals deltas, gear swaps, and a green/red passive tree overlay.</p></article>`
         : `
+        ${renderAssumptionStrips(report, esc)}
         <article class="card" style="margin-bottom:14px;">
           <div class="panel-header-row" style="margin-bottom:8px;">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -111,16 +128,6 @@ export function renderCompareView(ctx: CompareViewCtx): string {
           <ul class="summary-bullets" id="cmp-summary-list">
             ${report.summary.map((b) => `<li>${esc(b)}</li>`).join("")}
           </ul>
-          <div class="cmp-assumptions-row" style="display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:11.5px;">
-            <div>
-              <span class="muted"><strong>Yours assumes:</strong></span>
-              ${(report.mineAssumptions || []).map((a) => `<span class="badge badge-neutral" style="margin-left:4px;">${esc(a)}</span>`).join("") || `<span class="muted">Default</span>`}
-            </div>
-            <div>
-              <span class="muted"><strong>Reference assumes:</strong></span>
-              ${(report.refAssumptions || []).map((a) => `<span class="badge badge-neutral" style="margin-left:4px;">${esc(a)}</span>`).join("") || `<span class="muted">Default</span>`}
-            </div>
-          </div>
           <p class="small-label muted" style="margin-top:8px;">
             Comparing <strong>${esc(report.mineMeta.name)}</strong> (Lv${report.mineMeta.level} ${esc(report.mineMeta.ascendClassName || report.mineMeta.className)})
             vs <strong>${esc(report.refMeta.name)}</strong> (Lv${report.refMeta.level} ${esc(report.refMeta.ascendClassName || report.refMeta.className)})

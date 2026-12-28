@@ -699,6 +699,21 @@ export const api = {
     return httpJson<import("./types").CoachReport>("/api/build/coach");
   },
 
+  async survivalFixes(): Promise<import("./types").SurvivalFixes> {
+    const t = tauriInvoke<import("./types").SurvivalFixes>("survival_fixes");
+    if (t) return t;
+    return httpJson<import("./types").SurvivalFixes>("/api/build/survival-fixes");
+  },
+
+  async budgetPlan(params: Record<string, unknown>): Promise<import("./types").BudgetPlan> {
+    const t = tauriInvoke<import("./types").BudgetPlan>("budget_plan", { params });
+    if (t) return t;
+    return httpJson<import("./types").BudgetPlan>("/api/build/budget-plan", {
+      method: "POST",
+      body: JSON.stringify(params),
+    });
+  },
+
   async guidesList(refresh = false): Promise<import("./types").GuidesState> {
     const t = tauriInvoke<import("./types").GuidesState>("guides_list", { refresh });
     if (t) return t;

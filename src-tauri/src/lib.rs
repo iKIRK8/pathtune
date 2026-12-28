@@ -575,6 +575,16 @@ async fn coach_analyze(st: State<'_, AppState>) -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn survival_fixes(st: State<'_, AppState>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), |eng| eng.survival_fixes().map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn budget_plan(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.budget_plan(params).map_err(err_str)).await
+}
+
+#[tauri::command]
 async fn guides_list(st: State<'_, AppState>, refresh: Option<bool>) -> Result<Value, String> {
     let guides = st.guides.clone();
     let eng = st.engine.clone();
@@ -750,6 +760,8 @@ pub fn run() {
             manage_sets,
             share_pobbin,
             coach_analyze,
+            survival_fixes,
+            budget_plan,
             build_undo,
             build_redo,
             oauth_prepare,

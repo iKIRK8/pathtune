@@ -431,7 +431,7 @@ fn normalized_item_key(item: Option<&Value>) -> (String, String, String, u64, u6
     )
 }
 
-fn summarize_assumptions(snap: &Value) -> Vec<String> {
+pub(crate) fn summarize_assumptions(snap: &Value) -> Vec<String> {
     let mut chips = Vec::new();
     let boss = snap
         .get("config")
@@ -449,8 +449,15 @@ fn summarize_assumptions(snap: &Value) -> Vec<String> {
         for o in opts {
             let Some(var) = o.get("var").and_then(|x| x.as_str()) else { continue };
             let label = o.get("label").and_then(|x| x.as_str()).unwrap_or(var);
+            let label = label.trim_end_matches([':', ' ']);
+            if label.starts_with("Current ") {
+                continue;
+            }
             let val = o.get("value");
-            if let Some(b) = val.and_then(|v| v.as_bool()) {
+            let rage_unset = var == "multiplierRage" && val.map_or(true, |v| v.is_null());
+            if rage_unset && o.get("shown").and_then(|s| s.as_bool()) == Some(true) {
+                chips.push("Rage 0 (can gain)".to_string());
+            } else if let Some(b) = val.and_then(|v| v.as_bool()) {
                 if b && (var.contains("Moving") || var.contains("Leech") || var.contains("Charge") || var.contains("LowLife") || var.contains("FullLife") || var.contains("Onslaught")) {
                     chips.push(label.to_string());
                 }
