@@ -3190,12 +3190,9 @@ html {
 }
 
 .undo-row #btn-undo {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
   height: auto;
   white-space: normal;
+  overflow-wrap: anywhere;
   text-align: left;
 }
 

@@ -854,6 +854,7 @@ function render(): void {
   const prevScrollY = preserveScroll ? window.scrollY : 0;
   lastRenderedTab = state.tab;
 
+  const railScroll = document.querySelector(".rail")?.scrollTop ?? 0;
   let treeFocus: number | null | undefined;
   if (state.treeController) {
     if (document.activeElement?.id === "tree-canvas") treeFocus = state.treeController.getCursor();
@@ -1198,6 +1199,9 @@ function render(): void {
 
     ${renderDialogs(s)}
   `;
+
+  // Keep the side bar where it was, so Undo stays under the mouse
+  document.querySelector(".rail")?.scrollTo({ top: railScroll, behavior: "instant" as ScrollBehavior });
 
   installClosedByFallback(app);
   bindEvents(s);
