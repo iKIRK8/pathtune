@@ -456,6 +456,16 @@ return function(Upgrade, h)
 		return g
 	end
 
+	-- The reviewed note in words for the player: sentences about the review itself are left out
+	function Upgrade.playerNote(lab)
+		local parts = {}
+		for sentence in ((lab.note or "") .. " "):gmatch("(.-%.)%s+") do
+			if not (sentence:find("%u_%u") or sentence:find("%f[%a][Tt]ext%f[%A]") or sentence:find("[Dd]escription") or sentence:find("%f[%a]stat%f[%A]") or sentence:find("not stated")) then parts[#parts + 1] = sentence end
+		end
+		if (lab.context or "") ~= "" then parts[#parts + 1] = lab.context end
+		return table.concat(parts, " ")
+	end
+
 	-- ---------- does this build meet what a support asks for? ----------
 	local READY, CLOSE, SOMETIMES, CANT, NOFIT = "Ready", "Close", "Sometimes", "Can't tell", "Not a fit"
 	local function otherSkill(ctx, T, ...)
@@ -530,7 +540,7 @@ return function(Upgrade, h)
 	local function judge(ctx, T, ge, id, inUse)
 		local lab = Upgrade.label(id)
 		if not lab then return CANT, "PathTune has not reviewed this gem yet." end
-		if lab.confidence ~= "ok" then return CANT, lab.context ~= "" and lab.context or "The game text does not say how this works." end
+		if lab.confidence ~= "ok" then return CANT, Upgrade.playerNote(lab) ~= "" and Upgrade.playerNote(lab) or "The game text does not say how this works." end
 		local rows = Upgrade.resourceRows(ge)
 		local v, why, wait
 		for _, r in ipairs(rows) do
@@ -572,7 +582,8 @@ return function(Upgrade, h)
 					end
 				end
 			end
-			if not v then v, why = lab.when == "moment" and SOMETIMES or CANT, lab.note ~= "" and lab.note or (lines[1] or "") .. "." end
+			if not v then local note = Upgrade.playerNote(lab)
+				v, why = lab.when == "moment" and SOMETIMES or CANT, note ~= "" and note or (lines[1] or "") .. "." end
 		end
 		if inUse and v == NOFIT then v = CANT end
 		return v or READY, why or "", wait
@@ -591,7 +602,7 @@ return function(Upgrade, h)
 		for _, n in ipairs(act and Upgrade.needs(ge, act) or {}) do parts[#parts + 1] = n.text end
 		if lab.play ~= "free" or #lab.loses > 0 then
 			if #parts == 0 or lab.play == "adjust" then
-				local text = lab.note ~= "" and lab.note or lab.context
+				local text = Upgrade.playerNote(lab)
 				if text ~= "" then parts[#parts + 1] = text end
 			end
 			local lost = {}
@@ -688,9 +699,765 @@ return function(Upgrade, h)
 		return res
 	end
 
+	-- ---------- the planner ----------
+	local WIDTH, SHORT = 5, 22
+	-- shortcut: only the 3 strongest left-out supports of each kind are tried in every place, the rest are judged by one test
+	local LEFT_TRIES = 3
+	local POOLS = { energy_shield = "Energy Shield", runic_ward = "Runic Ward", flask = "Flask charges", mana = "a share of your Mana", minion = "Life of your minions" }
+
+	-- Why a support may not go into a plan by itself: { groups }, reason. No groups = allowed.
+	local function gate(ctx, T, c, req)
+		local lab, groups, why = Upgrade.label(c.id), {}, nil
+		local function add(id, text)
+			for _, g in ipairs(groups) do if g == id then return end end
+			groups[#groups + 1] = id
+			why = why or text
+		end
+		local v, reason, wait = judge(ctx, T, c.ge, c.id, c.now)
+		c.verdict, c.why = v, reason
+		if not lab or lab.confidence ~= "ok" then add("unclear", reason) return groups, why end
+		if lab.play == "stops" and not req.flow then add("flow") end
+		if lab.when == "moment" and not req.sometimes then add("sometimes") end
+		if #lab.loses > 0 and not req.givesup then add("givesup") end
+		local glory = false
+		for _, n in ipairs(lab.needs) do
+			if POOLS[n.what] and n.how ~= "fed" and (n.how == "pays" or n.what == "minion") then
+				add("pool", "It spends " .. POOLS[n.what] .. ", and PathTune cannot tell how long that lasts.")
+			elseif n.what == "life" and n.how == "pays" and not req.life then add("life")
+			elseif n.what == "rage" and not req.rage then add("rage")
+			elseif n.what == "glory" then
+				glory = true
+				if not req.glory then add("glory") end
+				-- The main skill cannot fill its own Glory, so stopping to charge it is the player's choice
+				if v ~= READY and not (v == CLOSE and T.gi ~= ctx.main) or (T.gi == ctx.main and not wait) then add("condition", reason) end
+			elseif n.what == "combo" and n.how == "locked" then add("condition", reason) end
+		end
+		for _, n in ipairs(Upgrade.needs(c.ge, T.act)) do
+			if (n.id == "cooldown" or n.id == "move" or n.id == "reload") and not req.flow then add("flow", n.text)
+			elseif n.id == "cost" then add("pool", n.text)
+			elseif n.id == "combo" or n.id == "ranged" or n.id == "melee" or n.id == "corpse" or n.id == "minion" then
+				add("condition", n.text)
+				if n.text:find("you have no", 1, true) and not c.now then c.verdict = NOFIT end
+			end
+		end
+		-- The player knows better than the text whether a support in use works
+		if not glory and not c.now and v ~= READY and not (lab.when == "moment" and v == SOMETIMES) then add("condition", reason) end
+		return groups, why
+	end
+
+	-- Would the change leave another skill waiting for something nothing causes any more?
+	local function harms(ctx, T, f)
+		for st, users in pairs(ctx.wanted) do
+			if STATES[st] and num(T.now.states[st]) > 0 and num(f.states[st]) <= 0 then
+				for _, V in ipairs(ctx.skills) do
+					if V ~= T and users[V.gi] then
+						local other
+						-- the skill that waits for the state cannot be the one that causes it
+						for _, S in ipairs(ctx.skills) do other = other or (S ~= T and S ~= V and num((S.live or S.now).states[st]) > 0) end
+						if not other then return string.format("%s needs %s, and then nothing in the build would cause it.", V.name, st:gsub("_", " ")) end
+					end
+				end
+			end
+		end
+	end
+	local function wantedStates(ctx)
+		ctx.wanted = {}
+		for _, T in ipairs(ctx.skills) do
+			local ids = { T.id }
+			for _, c in ipairs(T.current) do ids[#ids + 1] = c.id end
+			for _, id in ipairs(ids) do
+				for _, n in ipairs((Upgrade.label(id) or {}).needs_state or {}) do
+					ctx.wanted[n.state] = ctx.wanted[n.state] or {}
+					if n.by ~= "self" then ctx.wanted[n.state][T.gi] = true end
+				end
+			end
+		end
+	end
+
+	local function readRequest(params)
+		local allow, use = params.allow or {}, params.use or {}
+		local req = { flow = allow.flow == true, sometimes = allow.sometimes == true, givesup = allow.givesup ~= false,
+			mana = use.mana ~= false, rage = use.rage ~= false, life = use.life == true, glory = use.glory == true,
+			lull = tonumber(params.lullSeconds), lineage = params.lineage == true, focus = params.focus or "main",
+			only = tonumber(params.groupIndex), sockets = params.sockets or {}, replaceUnseen = params.replaceUnseen == true,
+			accept = {}, refuse = {}, locked = {} }
+		for _, k in ipairs({ "accept", "refuse" }) do
+			for _, x in ipairs(params[k] or {}) do req[k][num(x.groupIndex) .. "|" .. tostring(x.gemId)] = true end
+		end
+		for _, x in ipairs(params.locked or {}) do req.locked[num(x.groupIndex) .. "|" .. num(x.gemIndex)] = true end
+		return req
+	end
+
+	-- Which supports stay whatever happens: locked, switched off, feeding another skill, or doing something DPS does not show
+	local function fixedGems(ctx, T, req)
+		local fixed, room = {}, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)
+		local locked = 0
+		for _, c in ipairs(T.current) do if req.locked[T.gi .. "|" .. c.index] or c.off then locked = locked + 1 end end
+		T.sockets = math.max(locked, math.min(room, math.max(0, math.floor(tonumber(req.sockets[tostring(T.gi)]) or #T.current))))
+		local links, own = Upgrade.buildLinks(T.grp), Upgrade.links(T.ge)
+		local later = {}
+		for _, c in ipairs(T.current) do
+			local key = T.gi .. "|" .. c.id
+			if req.locked[T.gi .. "|" .. c.index] then
+				c.locked, c.stays = true, "You locked it."
+				fixed[#fixed + 1] = c
+				if #gate(ctx, T, c, req) > 0 then
+					T.notes[#T.notes + 1] = string.format("%s is locked, so it stays. %s", c.name, (Upgrade.tradeoffs(c.id, T.act) or {}).cost or "")
+				end
+			elseif c.off then
+				c.stays = "Switched off, so PathTune left it alone."
+				fixed[#fixed + 1] = c
+			elseif not req.refuse[key] then
+				c.groups, c.gateWhy = gate(ctx, T, c, req)
+				-- What it does for the player is not in the damage number, so "only works sometimes" or "gives something up" is no reason to drop it
+				local soft = #c.groups > 0 and not req.replaceUnseen
+				for _, g in ipairs(c.groups) do soft = soft and (g == "sometimes" or g == "givesup") end
+				if #c.groups == 0 or soft or req.accept[key] then
+					local gives, feeds = Upgrade.links(c.ge), {}
+					for _, res in ipairs(Upgrade.RESOURCES) do
+						if (gives[res] or (gives.more and own[res])) and #links[res].uses > 0 then feeds[#feeds + 1] = res .. " for " .. table.concat(links[res].uses, ", ") end
+					end
+					if #feeds > 0 then
+						c.stays = "Gives " .. table.concat(feeds, ", and ") .. "."
+					elseif not req.replaceUnseen then
+						local without = {}
+						for _, x in ipairs(T.current) do if x ~= c then without[#without + 1] = x end end
+						put(T, without)
+						local f = T.quick()
+						-- the same or more damage without it: it is there for something else
+						if f and f.dps > 0.999 * T.now.dps then c.stays = "It does something the damage number does not show." end
+					end
+					if req.accept[key] then c.stays = c.stays or "You chose it." end
+					if c.stays then c.groups = {} end
+					if c.stays then later[#later + 1] = c end
+				end
+			end
+		end
+		for _, c in ipairs(later) do if #fixed < T.sockets then fixed[#fixed + 1] = c end end
+		return fixed
+	end
+
+	-- Every support this skill could hold: allowed ones and gated ones
+	local function candidates(ctx, T, req, fixed)
+		local open, shut = {}, {}
+		local oneUse = num(T.out.Cooldown) > 0 and num(T.out.StoredUses) <= 1
+		local inUse = {}
+		for _, c in ipairs(T.current) do inUse[c.id] = c end
+		for _, g in pairs(data.gems) do
+			local ge = g.grantedEffect
+			if ge and ge.support and g.name and (inUse[g.id] or Upgrade.gemExists(g)) and not req.refuse[T.gi .. "|" .. g.id] and fitsSkill(ge, T.act) then
+				local c = inUse[g.id]
+				local lineage = isLineage(g)
+				local held = c ~= nil and familyIn(fixed, c)
+				-- a Lineage support exists once in the whole build
+				local barred = lineage and (ctx.taken[g.id] or (not req.lineage and not c))
+				local spendsUse = oneUse and num(Upgrade.supportStats(ge)["base_added_cooldown_count"]) < 0
+				if not held and not barred and not (c and c.off) and not (spendsUse and not c) then
+					if not c then c = { id = g.id, name = stripColorCodes(g.name), ge = ge, data = g, lineage = lineage, inst = h.newGemInstance(g, nil, 0) } end
+					c.groups, c.gateWhy = gate(ctx, T, c, req)
+					local list = #c.groups == 0 and open or shut
+					if req.accept[T.gi .. "|" .. g.id] then
+						if c.verdict ~= NOFIT or c.now then
+							c.stays, c.accepted = "You chose it.", true
+							if #fixed < T.sockets and not familyIn(fixed, c) then fixed[#fixed + 1] = c
+							else T.notes[#T.notes + 1] = "There is no room for " .. c.name .. "." end
+						else
+							T.notes[#T.notes + 1] = c.name .. " was not added. " .. (c.why or "")
+						end
+					else
+						list[#list + 1] = c
+					end
+				end
+			end
+		end
+		local function byId(a, b) return a.id < b.id end
+		table.sort(open, byId)
+		table.sort(shut, byId)
+		return open, shut
+	end
+
+	local function with(list, c)
+		local out = { unpack(list) }
+		out[#out + 1] = c
+		return out
+	end
+	local function keyOf(list)
+		local ids = {}
+		for i, c in ipairs(list) do ids[i] = c.id end
+		table.sort(ids)
+		return table.concat(ids, "|")
+	end
+	-- Can the player keep using the skill with these supports? `tight` false: no worse than today is enough.
+	local function lasts(ctx, T, f, req, bare, tight)
+		local now = T.now
+		if not req.life and bare.life + bare.lifeS <= 0 and f.life + f.lifeS > 0 then return false end
+		if not req.mana and (f.manaS > now.manaS * 1.001 + 0.01 or f.mana > now.mana * 1.001 + 0.01) then return false end
+		if T.gi == ctx.main or now.held or req.only == T.gi then
+			local want = tight and T.lull or math.min(T.lull, now.lull)
+			return f.lull >= want * 0.98 and f.hold >= now.hold * 0.98
+		end
+		return (f.mana <= f.manaPool * 0.5 or f.mana <= now.mana * 1.001) and (f.life <= f.lifePool * 0.1 or f.life <= now.life * 1.001)
+	end
+
+	local function search(ctx, T, req, fixed, open)
+		put(T, fixed)
+		local bare = T.quick()
+		if not bare then return nil end
+		T.bare = bare
+		local short = {}
+		if #fixed < T.sockets then
+			local family = {}
+			for _, c in ipairs(open) do
+				if not familyIn(fixed, c) then
+					put(T, with(fixed, c))
+					c.f = T.quick()
+					if c.f then family[#family + 1] = c end
+				end
+			end
+			table.sort(family, function(a, b)
+				if a.f.dps ~= b.f.dps then return a.f.dps > b.f.dps end
+				return a.id < b.id
+			end)
+			local function spend(f) return f.manaS + f.lifeS + f.mana + f.life end
+			local savers, feeders = 0, 0
+			for _, c in ipairs(family) do
+				local better
+				for _, x in ipairs(short) do if Upgrade.sameFamily(x.ge, c.ge) then better = x end end
+				-- the best tier of each support, and a cheaper tier only when it saves something
+				local fresh = not better or spend(c.f) < spend(better.f) * 0.98
+				if c.now or (fresh and #short < SHORT) then
+					short[#short + 1] = c
+				elseif fresh and savers < 3 and c.f.dps > bare.dps * 0.95 and spend(c.f) < spend(bare) * 0.8 then
+					savers = savers + 1
+					short[#short + 1] = c
+				elseif fresh and feeders < 2 and ctx.rageUsed and Upgrade.links(c.ge).Rage then
+					feeders = feeders + 1
+					short[#short + 1] = c
+				end
+			end
+		end
+		local seen, good = {}, {}
+		local function eval(list)
+			local key = keyOf(list)
+			if seen[key] then return nil end
+			seen[key] = true
+			put(T, list)
+			local f = T.quick()
+			if not f then return nil end
+			ctx.tried = ctx.tried + 1
+			return { list = list, f = f, ok = lasts(ctx, T, f, req, bare, true), soft = lasts(ctx, T, f, req, bare, false), harm = harms(ctx, T, f) }
+		end
+		local function keep(x) if x and x.soft and not x.harm then good[#good + 1] = x end end
+		local first = eval(fixed)
+		keep(first)
+		local current, whole = {}, true
+		for _, c in ipairs(T.current) do
+			local there = false
+			for _, x in ipairs(fixed) do there = there or x == c end
+			for _, x in ipairs(open) do there = there or x == c end
+			whole = whole and there
+			current[#current + 1] = c
+		end
+		for _, x in ipairs(fixed) do if not x.now then whole = false end end
+		if whole and #current <= T.sockets then
+			keep(eval(current))
+			T.currentKey = keyOf(current)
+		end
+		local beam = { first }
+		for _ = #fixed + 1, T.sockets do
+			local nxt = {}
+			for _, b in ipairs(beam) do
+				for _, c in ipairs(short) do
+					if not familyIn(b.list, c) then
+						local x = eval(with(b.list, c))
+						if x then nxt[#nxt + 1] = x keep(x) end
+					end
+				end
+			end
+			table.sort(nxt, function(a, b)
+				if a.f.dps ~= b.f.dps then return a.f.dps > b.f.dps end
+				return keyOf(a.list) < keyOf(b.list)
+			end)
+			beam = {}
+			local n, bad = 0, 0
+			for _, x in ipairs(nxt) do
+				if x.ok and not x.harm and n < WIDTH then n = n + 1 beam[#beam + 1] = x
+				-- a set that runs dry may still be saved by the next support
+				elseif not x.ok and bad < 2 then bad = bad + 1 beam[#beam + 1] = x end
+			end
+			if #beam == 0 then break end
+		end
+		local function best(kind)
+			local list = {}
+			for _, x in ipairs(good) do if x[kind] then list[#list + 1] = x end end
+			table.sort(list, function(a, b)
+				if a.f.dps ~= b.f.dps then return a.f.dps > b.f.dps end
+				if #a.list ~= #b.list then return #a.list < #b.list end
+				return keyOf(a.list) < keyOf(b.list)
+			end)
+			-- today's supports stay unless the change is worth it
+			for i, x in ipairs(list) do
+				if T.currentKey and keyOf(x.list) == T.currentKey and list[1].f.dps < x.f.dps * 1.005 then table.insert(list, 1, table.remove(list, i)) break end
+			end
+			-- The full calculation has the last word: it knows attributes, resistances and Spirit
+			for i = 1, math.min(40, #list) do
+				put(T, list[i].list)
+				local out, act = calculate(T.gi)
+				if out and act and not Upgrade.breaks(T.out, out, true) then
+					list[i].f = facts(out, act)
+					return list[i]
+				end
+			end
+		end
+		local top = best("ok")
+		if not top then
+			top = best("soft")
+			if top and top.f.lull < T.lull * 0.98 then
+				T.notes[#T.notes + 1] = string.format("No allowed set lasts %.0f seconds with nothing to hit. This one runs dry after about %.0f seconds.", T.lull, top.f.lull)
+			end
+		end
+		return top
+	end
+
+	-- The bonuses PoB leaves out for these supports: list of bonus texts, and the damage with all of them
+	local function hiddenBonus(T, list, dps)
+		local mods, gems = {}, {}
+		for i, c in ipairs(list) do
+			local p = not c.off and Upgrade.promises(c.ge)[1]
+			if p and p.size >= 3 then
+				local rest = {}
+				for j, x in ipairs(list) do if j ~= i then rest[#rest + 1] = x end end
+				put(T, rest)
+				local plain = h.dpsOf((calculate(T.gi)))
+				local full = Upgrade.withMod(p.mod, function() return h.dpsOf((calculate(T.gi))) end)
+				if plain > 0 and full > plain * 1.02 and dps - plain < (full - plain) / 2 then
+					mods[#mods + 1] = p.mod
+					gems[#gems + 1] = c.name
+				end
+			end
+		end
+		put(T, list)
+		if #mods == 0 then return nil end
+		return Upgrade.withMod(table.concat(mods, "\n"), function() return h.dpsOf((calculate(T.gi))) end), gems
+	end
+
+	-- What the gated supports would add to the finished set
+	local function leftOut(ctx, T, top, shut, open, req)
+		local list, base = {}, top.f.dps
+		for _, c in ipairs(open) do
+			-- allowed, but its bonus waits for something PoB has switched off
+			if c.f and not familyIn(top.list, c) and #Upgrade.promises(c.ge) > 0 then
+				local lab = Upgrade.label(c.id)
+				if lab.when ~= "always" then c.groups = { "condition" } shut[#shut + 1] = c end
+			end
+		end
+		for _, c in ipairs(shut) do
+			if not c.now and (c.verdict == NOFIT or familyIn(top.list, c)) then
+				c.pot = -1
+			else
+				local p = Upgrade.promises(c.ge)[1]
+				put(T, with(top.list, c))
+				local f = T.quick()
+				c.pot = f and (f.dps / math.max(1, base) - 1) * 100 or -1
+				if p and p.size >= 3 and c.pot < p.size / 2 then c.pot, c.mod = math.max(c.pot, p.size), p.mod end
+			end
+		end
+		table.sort(shut, function(a, b)
+			if a.pot ~= b.pot then return a.pot > b.pot end
+			return a.id < b.id
+		end)
+		local tried, families = {}, {}
+		for _, c in ipairs(shut) do
+			local dup = false
+			for _, x in ipairs(families) do dup = dup or Upgrade.sameFamily(x.ge, c.ge) end
+			local kind = c.groups[1]
+			if c.now or (c.pot >= 5 and not dup and num(tried[kind]) < LEFT_TRIES) then
+				tried[kind] = num(tried[kind]) + 1
+				families[#families + 1] = c
+				local bestDps, harm = 0, nil
+				local function try(set)
+					put(T, set)
+					local out, act = calculate(T.gi)
+					if not out or Upgrade.breaks(T.out, out, true) then return end
+					local d = h.dpsOf(out)
+					if d > bestDps then bestDps, harm = d, harms(ctx, T, facts(out, act)) end
+				end
+				local function all()
+					if familyIn(top.list, c) then return end
+					if #top.list < T.sockets then try(with(top.list, c)) end
+					for i, x in ipairs(top.list) do
+						if not x.locked and not x.off then
+							local set = { unpack(top.list) }
+							set[i] = c
+							try(set)
+						end
+					end
+				end
+				if c.mod then Upgrade.withMod(c.mod, all) else all() end
+				local gain = (bestDps / math.max(1, base) - 1) * 100
+				if c.now or gain >= 5 then
+					local t = Upgrade.tradeoffs(c.id, T.act)
+					list[#list + 1] = { groupIndex = T.gi, skill = T.name, gemId = c.id, name = c.name, lineage = c.lineage, groups = c.groups, verdict = c.verdict,
+						why = harm or c.gateWhy or c.why, cost = t.cost ~= "" and t.cost or c.gateWhy or c.why, gain = gain, usedNow = c.now == true, hidden = c.mod ~= nil,
+						needsTest = t.needsTest and not c.now, everySeconds = t.everySeconds, play = t.play }
+				end
+			end
+		end
+		table.sort(list, function(a, b)
+			if a.usedNow ~= b.usedNow then return a.usedNow end
+			if a.gain ~= b.gain then return a.gain > b.gain end
+			return a.gemId < b.gemId
+		end)
+		-- one for each kind of trade-off, so a strong kind cannot hide the others
+		local shown, out = {}, {}
+		for _, x in ipairs(list) do
+			local kind = x.groups[1]
+			if x.usedNow or not shown[kind] then
+				out[#out + 1] = x
+				if not x.usedNow then shown[kind] = true end
+			end
+		end
+		put(T, top.list)
+		return out
+	end
+
+	local function planSkill(ctx, T, req, forced)
+		T.notes, T.quick = {}, fastCalc(T)
+		T.lull = req.lull or math.min(8, T.now.lull)
+		local fixed = fixedGems(ctx, T, req)
+		local open, shut = candidates(ctx, T, req, fixed)
+		local top
+		if forced and #fixed < T.sockets then
+			for _, c in ipairs(open) do
+				if c.id == forced and not familyIn(fixed, c) then top = search(ctx, T, req, with(fixed, c), open) end
+			end
+		end
+		top = top or search(ctx, T, req, fixed, open)
+		if not top then
+			T.notes[#T.notes + 1] = "No set of supports fits these choices, so nothing changes here."
+			top = { list = T.current, f = T.now }
+			T.failed = true
+		end
+		T.top, T.open, T.shut = top, open, shut
+		put(T, top.list)
+		T.live = top.f
+		for _, c in ipairs(top.list) do if c.lineage then ctx.taken[c.id] = true end end
+	end
+
+	-- Supports of one kind that fit skill S
+	local function feedersFor(S, kind)
+		local list = {}
+		for _, g in pairs(data.gems) do
+			local ge = g.grantedEffect
+			if ge and ge.support and g.name and Upgrade.gemExists(g) and not isLineage(g) and fitsSkill(ge, S.act) then
+				local lab = Upgrade.label(g.id)
+				local yes
+				if kind == "life" then yes = num(Upgrade.supportStats(ge)["base_skill_cost_life_instead_of_mana_%"]) > 0 else yes = Upgrade.links(ge).Rage end
+				if yes and lab and lab.play == "free" and lab.when == "always" then
+					list[#list + 1] = { id = g.id, name = stripColorCodes(g.name), ge = ge, data = g, inst = h.newGemInstance(g, nil, 0) }
+				end
+			end
+		end
+		table.sort(list, function(a, b) return a.id < b.id end)
+		return list
+	end
+
+	-- One skill only: a change to another skill that would make a left-out support work
+	local function helpersFor(ctx, T, req)
+		local found = {}
+		local wants = {}
+		for _, c in ipairs(T.shut) do
+			for _, n in ipairs((Upgrade.label(c.id) or {}).needs or {}) do
+				if (n.what == "glory" and req.glory and req.life and c.verdict ~= READY) or (n.what == "rage" and req.rage and not ctx.rage.covered) then
+					wants[#wants + 1] = { c = c, kind = n.what == "glory" and "life" or "rage" }
+				end
+			end
+		end
+		for _, w in ipairs(wants) do
+			local gain = 0
+			local mod = (Upgrade.promises(w.c.ge)[1] or {}).mod
+			local function value()
+				for i = 0, #T.top.list do
+					local set = { unpack(T.top.list) }
+					if i > 0 then set[i] = w.c else set[#set + 1] = w.c end
+					local x = i > 0 and T.top.list[i] or {}
+					if #set <= T.sockets and not x.locked and not familyIn(T.top.list, w.c, x) then
+						put(T, set)
+						gain = math.max(gain, (h.dpsOf((calculate(T.gi))) / math.max(1, T.top.f.dps) - 1) * 100)
+					end
+				end
+			end
+			value()
+			if gain < 5 and mod then Upgrade.withMod(mod, value) end
+			put(T, T.top.list)
+			if gain >= 5 then
+				local best
+				for _, S in ipairs(ctx.skills) do
+					if S ~= T and #S.current < math.min(MAX_SUPPORTS, MAX_GEMS - S.actives) then
+						for _, g in ipairs(feedersFor(S, w.kind)) do
+							if not familyIn(S.current, g) then
+								local list = with(S.current, g)
+								local liveS, rage = S.live, ctx.rage
+								put(S, list)
+								local out, act = calculate(S.gi)
+								if out and act and not Upgrade.breaks(S.out, out, true) then
+									S.live = facts(out, act)
+									ctx.rage = rageIncome(ctx)
+									local v, why = judge(ctx, T, w.c.ge, w.c.id, false)
+									if (v == READY or v == CLOSE) and (not best or (v == READY and best.v ~= READY)) then
+										local _, apply = arrange(S, list)
+										best = { v = v, groupIndex = S.gi, name = S.name, change = "Add " .. g.name .. " to " .. S.name .. ".",
+											why = string.format("Then %s could work on %s. %s", w.c.name, T.name, why), gain = gain, wants = w.c.name, needsTest = Upgrade.label(w.c.id).needs_test == true,
+											freeSocket = true, apply = { groups = { { groupIndex = S.gi, gems = apply, remove = {} } } } }
+									end
+								end
+								S.live, ctx.rage = liveS, rage
+								put(S, S.current)
+							end
+						end
+					end
+				end
+				if best then found[#found + 1] = best end
+			end
+		end
+		table.sort(found, function(a, b)
+			if a.gain ~= b.gain then return a.gain > b.gain end
+			return a.change .. a.wants < b.change .. b.wants
+		end)
+		local out, seen = {}, {}
+		for _, x in ipairs(found) do
+			if not seen[x.change] and #out < 3 then seen[x.change] = true x.v = nil out[#out + 1] = x end
+		end
+		return out
+	end
+
+	local function empty(why, ctx)
+		return { skills = {}, helpers = {}, leftOut = {}, notes = {}, emptyReason = why, apply = { groups = {} }, resources = ctx and resourcesOf(ctx) or nil }
+	end
+	local function plan(params)
+		local req = readRequest(params)
+		if not (req.mana or req.life or req.rage or req.glory) then return empty("Switch on at least one resource.") end
+		local ctx = prepare()
+		ctx.tried, ctx.taken = 0, {}
+		wantedStates(ctx)
+		local best = 0
+		for _, T in ipairs(ctx.skills) do best = math.max(best, T.now.dps) end
+		if best <= 0 then return empty("No skill in this build deals damage.", ctx) end
+		local partner = {}
+		for _, T in ipairs(ctx.skills) do
+			local others = {}
+			for _, S in ipairs(ctx.skills) do if S ~= T then others[#others + 1] = S.ge end end
+			for _, kinds in ipairs(T.id and Upgrade.partnersFor(T.id, others) or {}) do
+				-- only when it is the one skill that fits
+				if #kinds == 1 then partner[kinds[1]] = T.name end
+			end
+		end
+		local todo, setup = {}, {}
+		for _, T in ipairs(ctx.skills) do
+			local damage = T.now.dps > 0 and T.now.dps >= best * 0.1
+			if damage and partner[T.ge.name] and T.gi ~= ctx.main then damage = false end
+			if req.only then
+				if T.gi == req.only then todo[#todo + 1] = T end
+			elseif damage then todo[#todo + 1] = T
+			else setup[#setup + 1] = T end
+		end
+		if req.only and #todo == 0 then return empty("Choose a skill that is switched on first.", ctx) end
+		if req.only and todo[1].now.dps <= 0 then return empty("This skill deals no damage, so PathTune cannot rank supports for it.", ctx) end
+
+		ctx.rageUsed = false
+		for _, T in ipairs(ctx.skills) do
+			for _, c in ipairs(T.current) do
+				for _, row in ipairs(Upgrade.resourceRows(c.ge)) do ctx.rageUsed = ctx.rageUsed or (row.res == "rage" and row.dir == "uses") end
+			end
+		end
+		local function bar()
+			ctx.taken = {}
+			for _, grp in ipairs(build.skillsTab.socketGroupList) do
+				local planned = false
+				for _, T in ipairs(todo) do planned = planned or T.grp == grp end
+				for i, gm in ipairs(grp.gemList) do
+					local gi = 0
+					for _, T in ipairs(todo) do if T.grp == grp then gi = T.gi end end
+					if isLineage(gm.gemData) and (not planned or req.locked[gi .. "|" .. i]) then ctx.taken[gm.gemId or gm.gemData.id] = true end
+				end
+			end
+		end
+		-- With Life and Glory on, the main skill pays with Life when that fills the Glory of another skill
+		local payer
+		if not req.only and req.life and req.glory and ctx.mainSkill and ctx.mainSkill.now.held and #todo > 1 then
+			local g = feedersFor(ctx.mainSkill, "life")[1]
+			payer = g and g.id
+		end
+		local function run(order)
+			for _, T in ipairs(todo) do put(T, T.current) T.live, T.failed = nil, nil end
+			bar()
+			for _, T in ipairs(order) do planSkill(ctx, T, req, T.gi == ctx.main and payer or nil) end
+			local sum = 0
+			for _, T in ipairs(order) do sum = sum + T.top.f.dps / math.max(1, T.now.dps) end
+			return sum
+		end
+		local function ordered(mainFirst)
+			local list = { unpack(todo) }
+			table.sort(list, function(a, b)
+				if (a.gi == ctx.main) ~= (b.gi == ctx.main) then return (a.gi == ctx.main) == mainFirst end
+				if a.now.dps ~= b.now.dps then return a.now.dps > b.now.dps end
+				return a.gi < b.gi
+			end)
+			return list
+		end
+		-- The order only decides who gets a support that exists once, so both orders are tried only when that matters
+		if req.focus == "balanced" and req.lineage and #todo > 1 then
+			local a = run(ordered(true))
+			if run(ordered(false)) > a then else run(ordered(true)) end
+		else
+			run(ordered(req.focus ~= "finisher"))
+		end
+
+		local out = empty(nil, ctx)
+		local apply = out.apply.groups
+		local final = {}
+		for _, T in ipairs(ctx.skills) do
+			local o, act = calculate(T.gi)
+			final[T.gi] = facts(o, act)
+		end
+		for _, T in ipairs(todo) do
+			local f, now = final[T.gi], T.now
+			local inn, outs, keep, used = {}, {}, {}, {}
+			for _, c in ipairs(T.top.list) do
+				if c.now then
+					used[c.index] = true
+					keep[#keep + 1] = { name = c.name, gemId = c.id, gemIndex = c.index, why = c.stays or "" }
+				else
+					local t = Upgrade.tradeoffs(c.id, T.act)
+					inn[#inn + 1] = { gemId = c.id, name = c.name, level = c.inst.level, lineage = c.lineage, verdict = c.verdict, why = c.why or "", groups = c.groups or {},
+						play = t.play, cost = t.cost, everySeconds = t.everySeconds, needsTest = t.needsTest, accepted = c.accepted == true, text = select(2, Upgrade.supportStats(c.ge)) }
+				end
+			end
+			for _, c in ipairs(T.current) do if not used[c.index] then outs[#outs + 1] = c.name end end
+			local met, waits = hiddenBonus(T, T.top.list, f.dps)
+			local left = leftOut(ctx, T, { list = T.top.list, f = f }, T.shut, T.open, req)
+			for _, x in ipairs(left) do out.leftOut[#out.leftOut + 1] = x end
+			if T.sockets == 0 then T.notes[#T.notes + 1] = "This skill has no supports now. Set how many support sockets it has." end
+			local function spend(x) return { mana = x.held and x.manaS or x.mana, life = x.held and x.lifeS or x.life, perSecond = x.held } end
+			out.skills[#out.skills + 1] = { groupIndex = T.gi, name = T.name, part = T.part, isMain = T.gi == ctx.main, role = "damage", sockets = T.sockets,
+				maxSockets = math.min(MAX_SUPPORTS, MAX_GEMS - T.actives), before = now.dps, after = f.dps, ifMet = met, waitsFor = waits,
+				["in"] = inn, out = outs, keep = keep, costBefore = spend(now), costAfter = spend(f), lullBefore = now.lull, lullAfter = f.lull,
+				lastsHitting = f.hold >= NONSTOP, notes = T.notes }
+			if #inn + #outs > 0 then
+				local _, gems, remove = arrange(T, T.top.list)
+				apply[#apply + 1] = { groupIndex = T.gi, gems = gems, remove = remove }
+			end
+			T.top.f = f
+		end
+		if req.only then
+			out.helpers = helpersFor(ctx, todo[1], req)
+		else
+			for _, T in ipairs(setup) do
+				out.skills[#out.skills + 1] = { groupIndex = T.gi, name = T.name, part = T.part, isMain = T.gi == ctx.main, role = "setup", sockets = #T.current, maxSockets = #T.current,
+					before = T.now.dps, after = final[T.gi].dps, ["in"] = {}, out = {}, keep = {}, notes = {}, partnerOf = partner[T.ge.name] }
+			end
+		end
+		local M = ctx.mainSkill
+		if M then
+			out.main = { groupIndex = M.gi, name = M.name, before = M.now.dps, after = final[M.gi].dps }
+			out.lullSeconds = req.lull or math.min(8, M.now.lull)
+			-- a Glory support in the plan, and who fills it
+			for _, T in ipairs(todo) do
+				for _, c in ipairs(T.top.list) do
+					local rows = Upgrade.resourceRows(c.ge)
+					for _, r in ipairs(rows) do
+						if r.res == "glory" and r.dir == "uses" and not out.glory then
+							for _, S in ipairs(ctx.skills) do S.live = final[S.gi] end
+							local g = gloryIncome(ctx, T, rows)
+							out.glory = { support = c.name, skill = T.name, fedBy = table.concat(g.parts, " "), seconds = g.perSec > 0 and r.n / g.perSec or nil }
+						end
+					end
+				end
+			end
+		end
+		out.stillCauses = {}
+		for st in pairs(STATES) do
+			for _, T in ipairs(ctx.skills) do 
+				if num(final[T.gi].states[st]) > 0 then
+					out.stillCauses[st] = out.stillCauses[st] or {}
+					table.insert(out.stillCauses[st], T.name)
+				end
+			end
+		end
+		out.tried = ctx.tried
+		return out
+	end
+
+	-- For tests: the fast calculator against the full one
+	local function compareSpeed(params)
+		local ctx = survey()
+		local T = ctx.byGroup[num(params.groupIndex)]
+		T.quick = fastCalc(T)
+		local res = { tried = 0, different = {} }
+		local ids = {}
+		for id, g in pairs(data.gems) do if g.grantedEffect and g.grantedEffect.support and Upgrade.gemExists(g) and fitsSkill(g.grantedEffect, T.act) then ids[#ids + 1] = id end end
+		table.sort(ids)
+		for i = 1, math.min(80, #ids) do
+			local g = data.gems[ids[i]]
+			put(T, { { id = g.id, ge = g.grantedEffect, inst = h.newGemInstance(g, nil, 0) } })
+			local out, act = calculate(T.gi)
+			local a, b = facts(out, act), T.quick()
+			res.tried = res.tried + 1
+			for _, k in ipairs({ "dps", "mana", "manaS", "life", "lifeS", "lull", "hold" }) do
+				if math.abs(a[k] - b[k]) > 0.001 * math.max(1, math.abs(a[k])) then res.different[#res.different + 1] = g.name .. " " .. k end
+			end
+		end
+		return res
+	end
+
+	-- Puts a plan into the build. Every group is checked before the first one changes.
+	function Upgrade.applySupportPlan(params)
+		local groups = params.groups
+		if type(groups) ~= "table" or #groups == 0 then error("This plan has nothing to change.", 0) end
+		local ready, seen = {}, {}
+		for _, p in ipairs(groups) do
+			local gi = math.floor(num(p.groupIndex))
+			local grp = build.skillsTab.socketGroupList[gi]
+			if not grp or grp.source or seen[gi] then error("This plan does not fit the build any more. Search again.", 0) end
+			seen[gi] = true
+			local gems, gone = {}, {}
+			for i, gm in ipairs(grp.gemList) do gems[i] = gm end
+			for _, g in ipairs(p.gems or {}) do
+				local gd = data.gems[tostring(g.gemId)]
+				local i = math.floor(num(g.gemIndex))
+				if not (gd and gd.grantedEffect and gd.grantedEffect.support) then error("Support gem not found: " .. tostring(g.gemId), 0) end
+				if i < 1 or i > #gems + 1 or (gems[i] and not isSupport(gems[i])) then error("This plan does not fit the build any more. Search again.", 0) end
+				gems[i] = h.newGemInstance(gd, g.level, g.quality or 0)
+			end
+			for _, i in ipairs(p.remove or {}) do
+				if not (gems[num(i)] and isSupport(gems[num(i)])) then error("This plan does not fit the build any more. Search again.", 0) end
+				gone[num(i)] = true
+			end
+			local list, supports = {}, {}
+			for i, gm in ipairs(gems) do
+				if not gone[i] then
+					list[#list + 1] = gm
+					if isSupport(gm) then
+						for _, ge in ipairs(supports) do if Upgrade.sameFamily(ge, effectOf(gm)) then error("Two supports of the same kind cannot share a skill.", 0) end end
+						supports[#supports + 1] = effectOf(gm)
+					end
+				end
+			end
+			if #supports > MAX_SUPPORTS or #list > MAX_GEMS then error("A skill can hold at most 5 support gems.", 0) end
+			ready[#ready + 1] = { grp = grp, list = list }
+		end
+		for _, r in ipairs(ready) do
+			r.grp.gemList = r.list
+			build.skillsTab:ProcessSocketGroup(r.grp)
+		end
+		build.skillsTab:AddUndoState()
+	end
+
 	function Upgrade.supportPlan(params)
 		if params.mode == "check" then return safely(check) end
 		if params.mode == "switch" then return safely(function() return compareSwitch(params) end) end
-		error("Unknown support_plan mode: " .. tostring(params.mode))
+		if params.mode == "speed" then return safely(function() return compareSpeed(params) end) end
+		if params.mode then error("Unknown support_plan mode: " .. tostring(params.mode)) end
+		return safely(function() return plan(params) end)
 	end
 end

@@ -1992,6 +1992,260 @@ Requires: Level 99, 280 (unmet) Str
         }
     }
 
+    fn golden(sup: &EngineSupervisor, name: &str) {
+        let xml = std::fs::read_to_string(repo_root().join(format!("engine/golden_builds/{name}.xml"))).unwrap();
+        sup.load_xml(&xml, name).unwrap();
+    }
+
+    /// Runs a plan and checks what must be true of every plan
+    fn plan(sup: &EngineSupervisor, params: Value) -> Value {
+        let before = live_xml(sup);
+        let t = std::time::Instant::now();
+        let r = sup.support_plan(params.clone()).unwrap_or_else(|e| panic!("{params}: {e:?}"));
+        let shown = r.to_string();
+        for code in ["G_", "R_", "S_", "F_", "Text does", "Description says"] {
+            assert!(!shown.contains(code), "review words in the answer: {code}");
+        }
+        println!("plan took {:.1}s for {params}", t.elapsed().as_secs_f32());
+        assert_eq!(live_xml(sup), before, "planning changes nothing");
+        let labels = read_json("engine/gem_classes.json");
+        let mut lineage: Vec<String> = vec![];
+        for s in r["skills"].as_array().unwrap() {
+            let (ins, keep) = (s["in"].as_array().unwrap(), s["keep"].as_array().unwrap());
+            println!("  {} [{}] {:.0} -> {:.0} in {:?} out {} keep {}", s["name"], s["role"], s["before"].as_f64().unwrap(), s["after"].as_f64().unwrap(),
+                ins.iter().map(|g| g["name"].as_str().unwrap()).collect::<Vec<_>>(), s["out"], keep.len());
+            if s["role"] == "damage" {
+                assert!((ins.len() + keep.len()) as u64 <= s["sockets"].as_u64().unwrap(), "{s}");
+            }
+            for g in ins {
+                let l = labels.iter().find(|l| l["id"] == g["gemId"]).expect("only reviewed gems");
+                let needs = |what: &str| l["needs"].as_array().unwrap().iter().any(|n| n["what"] == what && n["how"] == "pays");
+                if params["accept"].is_null() {
+                    assert_eq!(l["confidence"], "ok", "{g}");
+                    assert!(l["play"] != "stops" || params["allow"]["flow"] == true, "{g}");
+                    assert!(!needs("life") || params["use"]["life"] == true, "{g}");
+                    for pool in ["energy_shield", "runic_ward", "flask"] {
+                        assert!(!needs(pool), "no switch for {pool}: {g}");
+                    }
+                }
+                if g["lineage"] == true {
+                    assert_eq!(params["lineage"], true, "{g}");
+                    let name = g["name"].as_str().unwrap().to_string();
+                    assert!(!lineage.contains(&name), "{name} twice");
+                    lineage.push(name);
+                }
+            }
+        }
+        r
+    }
+
+    fn skill(r: &Value, group: u64) -> Value {
+        r["skills"].as_array().unwrap().iter().find(|s| s["groupIndex"] == group).unwrap_or_else(|| panic!("no group {group}: {r}")).clone()
+    }
+
+    fn names(list: &Value) -> Vec<String> {
+        list.as_array().unwrap().iter().map(|g| g["name"].as_str().unwrap_or_default().to_string()).collect()
+    }
+
+    fn check_all_skills(name: &str) {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        if name == "duelist" { duelist(&sup); } else { golden(&sup, name); }
+        let r = plan(&sup, json!({}));
+        let main = r["skills"].as_array().unwrap().iter().find(|s| s["isMain"] == true).unwrap().clone();
+        let before = main["before"].as_f64().unwrap();
+        assert!(main["after"].as_f64().unwrap() >= before * 0.999, "{main}");
+        let lasts = main["lullAfter"].as_f64().unwrap() >= r["lullSeconds"].as_f64().unwrap() * 0.979;
+        assert!(lasts || main["notes"].to_string().contains("runs dry"), "{main}");
+    }
+
+    #[test]
+    fn test_f12_plan_all_titan() { check_all_skills("titan_warrior"); }
+    #[test]
+    fn test_f12_plan_all_monk() { check_all_skills("invoker_monk"); }
+    #[test]
+    fn test_f12_plan_all_deadeye() { check_all_skills("deadeye_la"); }
+    #[test]
+    fn test_f12_plan_all_duelist() { check_all_skills("duelist"); }
+
+    /// Applies the plan, measures every skill again, and takes it back with one undo
+    fn apply_check(sup: &EngineSupervisor, params: Value) -> Value {
+        let r = plan(sup, params.clone());
+        let before = live_xml(sup);
+        sup.skill_action(json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "one": false })).unwrap();
+        assert_ne!(live_xml(sup), before, "something changed: {r}");
+        let mut again = params;
+        again["accept"] = json!([]);
+        again["locked"] = json!([]);
+        let now = sup.support_plan(again).unwrap();
+        for s in r["skills"].as_array().unwrap() {
+            let (promised, got) = (s["after"].as_f64().unwrap(), skill(&now, s["groupIndex"].as_u64().unwrap())["before"].as_f64().unwrap());
+            assert!((promised - got).abs() <= promised.abs() * 0.001 + 0.001, "{}: promised {promised}, got {got}", s["name"]);
+        }
+        sup.undo().unwrap();
+        assert_eq!(live_xml(sup), before, "one undo takes back everything");
+        r
+    }
+
+    fn check_apply(name: &str) {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, name);
+        let r = apply_check(&sup, json!({ "lineage": true, "sockets": { "1": 5, "2": 3 } }));
+        // the number on the main screen is the promised one too
+        let main = r["skills"].as_array().unwrap().iter().find(|s| s["isMain"] == true).unwrap().clone();
+        assert!(main["part"].is_null());
+        let snap = sup.skill_action(json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"] })).unwrap();
+        let shown = snap["vitals"]["combinedDps"].as_f64().unwrap_or_else(|| panic!("{}", snap["vitals"]));
+        assert!((shown / main["after"].as_f64().unwrap() - 1.0).abs() < 0.001, "{shown} {main}");
+    }
+
+    #[test]
+    fn test_f12_apply_is_what_was_promised_titan() { check_apply("titan_warrior"); }
+    #[test]
+    fn test_f12_apply_is_what_was_promised_monk() { check_apply("invoker_monk"); }
+    #[test]
+    fn test_f12_apply_is_what_was_promised_deadeye() { check_apply("deadeye_la"); }
+
+    #[test]
+    fn test_f12_apply_is_what_was_promised_duelist() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        // Sandblast opens on a part that deals no damage; Momentum's switch is off
+        apply_check(&sup, json!({ "sockets": { "1": 4, "2": 2, "3": 3 }, "use": { "mana": true, "rage": true, "life": true, "glory": true }, "lineage": true }));
+        apply_check(&sup, json!({ "sockets": { "1": 4 }, "accept": [{ "groupIndex": 1, "gemId": gem_id("Momentum") }] }));
+    }
+
+    #[test]
+    fn test_f12_bad_plan_changes_nothing() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, "titan_warrior");
+        let before = live_xml(&sup);
+        let good = json!({ "groupIndex": 2, "gems": [{ "gemIndex": 3, "gemId": gem_id("Concentrated Area"), "level": 1 }], "remove": [] });
+        for bad in [
+            json!({ "groupIndex": 99, "gems": [], "remove": [] }),
+            json!({ "groupIndex": 1, "gems": [{ "gemIndex": 1, "gemId": gem_id("Heft") }] }),
+            json!({ "groupIndex": 1, "gems": [{ "gemIndex": 2, "gemId": "nothing" }] }),
+            json!({ "groupIndex": 1, "gems": [], "remove": [1] }),
+            json!({ "groupIndex": 1, "gems": [{ "gemIndex": 3, "gemId": gem_id("Heavy Swing") }] }),
+        ] {
+            assert!(sup.skill_action(json!({ "op": "apply_support_plan", "groups": [good, bad] })).is_err(), "{bad}");
+            assert_eq!(live_xml(&sup), before, "{bad}");
+        }
+        assert!(sup.skill_action(json!({ "op": "apply_support_plan", "groups": [] })).is_err());
+    }
+
+    #[test]
+    fn test_f12_plan_edges() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, "invoker_monk");
+        let none = plan(&sup, json!({ "use": { "mana": false, "rage": false, "life": false, "glory": false } }));
+        assert_eq!(none["emptyReason"], "Switch on at least one resource.");
+        // fewer sockets than supports in use
+        let two = plan(&sup, json!({ "sockets": { "1": 2 } }));
+        assert!(skill(&two, 1)["in"].as_array().unwrap().len() + skill(&two, 1)["keep"].as_array().unwrap().len() <= 2);
+
+        duelist(&sup);
+        // a locked gem wins over the switches, and the plan says so
+        add_gem(&sup, 1, "Lifetap");
+        let locked = plan(&sup, json!({ "groupIndex": 1, "locked": [{ "groupIndex": 1, "gemIndex": 3 }] }));
+        let s = skill(&locked, 1);
+        assert!(names(&s["keep"]).contains(&"Lifetap".to_string()), "{s}");
+        assert!(s["notes"].to_string().contains("Life"), "{}", s["notes"]);
+        // the same skill twice is planned twice, and a group that is off is left alone
+        sup.skill_action(json!({ "op": "create_group", "label": "" })).unwrap();
+        add_gem(&sup, 5, "Cyclone"); // 4 is the attack that comes with the sword
+        sup.skill_action(json!({ "op": "toggle_group", "groupIndex": 3, "enabled": false })).unwrap();
+        let r = plan(&sup, json!({ "sockets": { "1": 1, "5": 1 } }));
+        skill(&r, 5);
+        assert!(r["skills"].as_array().unwrap().iter().all(|s| s["groupIndex"] != 3));
+
+        sup.new_blank_build(0, "x").unwrap();
+        assert_eq!(plan(&sup, json!({}))["emptyReason"], "No skill in this build deals damage.");
+    }
+
+    #[test]
+    fn test_f12_plan_one_skill() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        let one = plan(&sup, json!({ "groupIndex": 1, "sockets": { "1": 2 } }));
+        assert!(one["apply"]["groups"].as_array().unwrap().iter().all(|g| g["groupIndex"] == 1), "{}", one["apply"]);
+        assert_eq!(one["skills"].as_array().unwrap().len(), 1);
+        let two = plan(&sup, json!({ "groupIndex": 2 }));
+        assert!(names(&skill(&two, 2)["keep"]).contains(&"Rage II".to_string()), "Cyclone needs its Rage: {two}");
+        assert!(two["main"]["before"].as_f64().unwrap() > 0.0);
+        let life = plan(&sup, json!({ "groupIndex": 1, "sockets": { "1": 2 }, "use": { "mana": true, "rage": true, "life": true, "glory": true }, "lineage": true }));
+        let helpers = life["helpers"].as_array().unwrap();
+        assert!(helpers.iter().any(|h| h["change"].as_str().unwrap().contains("Lifetap") && h["groupIndex"] != 1), "{}", life["helpers"]);
+        assert!(life["apply"]["groups"].as_array().unwrap().iter().all(|g| g["groupIndex"] == 1));
+    }
+
+    #[test]
+    fn test_f12_tradeoffs() {
+        let labels = read_json("engine/gem_classes.json");
+        let get = |n: &str| labels.iter().find(|g| g["name"] == n && g["kind"] == "support").unwrap().clone();
+        for n in ["Hit and Run", "Hourglass", "Expanse", "Echoing Cry", "Cadence", "Ratha's Assault"] { assert_eq!(get(n)["play"], "stops", "{n}"); }
+        for n in ["Zerphi's Infamy", "Combo Finisher II"] { assert_eq!(get(n)["play"], "charge_first", "{n}"); }
+        for n in ["Ambrosia II", "Sacrificial Offering"] { assert_eq!(get(n)["play"], "adjust", "{n}"); }
+        assert!(get("Execute II")["play"] == "free" && get("Execute II")["when"] == "moment");
+        assert_eq!(get("Heavy Swing")["play"], "free");
+        assert!(!get("Concentrated Area")["loses"].as_array().unwrap().is_empty());
+        for (n, t) in [("Hit and Run", true), ("Zerphi's Infamy", true), ("Rageforged I", true), ("Heavy Swing", false)] { assert_eq!(get(n)["needs_test"], t, "{n}"); }
+
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        let hit = gem_id("Hit and Run");
+        let base = json!({ "groupIndex": 1, "sockets": { "1": 3 }, "allow": { "flow": false, "sometimes": false, "givesup": false } });
+        let r = plan(&sup, base.clone());
+        let left = r["leftOut"].as_array().unwrap().iter().find(|g| g["name"] == "Hit and Run").unwrap_or_else(|| panic!("{}", r["leftOut"])).clone();
+        assert!(left["cost"].as_str().unwrap().contains("10 metres"), "{left}");
+        assert_eq!(left["needsTest"], true);
+        let mut yes = base.clone();
+        yes["accept"] = json!([{ "groupIndex": 1, "gemId": hit }]);
+        let r = plan(&sup, yes);
+        assert!(names(&skill(&r, 1)["in"]).contains(&"Hit and Run".to_string()), "{r}");
+        assert!(!names(&skill(&r, 1)["in"]).contains(&"Hourglass".to_string()));
+        let mut no = base.clone();
+        no["refuse"] = json!([{ "groupIndex": 1, "gemId": hit }]);
+        assert!(!plan(&sup, no)["leftOut"].to_string().contains("Hit and Run"));
+        add_gem(&sup, 1, "Hit and Run");
+        let r = plan(&sup, base.clone());
+        let left = r["leftOut"].as_array().unwrap().iter().find(|g| g["name"] == "Hit and Run").unwrap().clone();
+        assert_eq!(left["usedNow"], true);
+        let mut lock = base;
+        lock["locked"] = json!([{ "groupIndex": 1, "gemIndex": 3 }]);
+        assert!(names(&skill(&plan(&sup, lock), 1)["keep"]).contains(&"Hit and Run".to_string()));
+    }
+
+    #[test]
+    fn test_f12_no_hidden_harm() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, "deadeye_la");
+        let r = plan(&sup, json!({ "sockets": { "1": 5 } }));
+        assert!(names(&skill(&r, 1)["keep"]).contains(&"Fork".to_string()), "its worth is not in the damage number: {r}");
+        assert!(r["stillCauses"]["shock"].as_array().unwrap().iter().any(|n| n != "Herald of Thunder"), "Herald of Thunder needs it: {r}");
+
+        duelist(&sup);
+        assert!(sup.support_plan(json!({ "mode": "check" })).unwrap()["resources"]["rage"]["perSec"].as_f64().unwrap() <= 2.0);
+        // 3 active gems leave room for 3 supports
+        add_gem(&sup, 1, "Engage");
+        add_gem(&sup, 1, "Sandblast");
+        let r = plan(&sup, json!({ "groupIndex": 1, "sockets": { "1": 5 } }));
+        assert_eq!(skill(&r, 1)["sockets"], 3);
+        // a free socket and no Mana trouble: a support that costs more is still allowed
+        golden(&sup, "titan_warrior");
+        let r = plan(&sup, json!({ "groupIndex": 2, "sockets": { "2": 3 } }));
+        let s = skill(&r, 2);
+        assert!(!s["in"].as_array().unwrap().is_empty() && s["after"].as_f64() > s["before"].as_f64(), "{s}");
+    }
+
+    #[test]
+    fn test_f12_fast_search_gives_the_same_numbers() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, "invoker_monk");
+        let r = sup.support_plan(json!({ "mode": "speed", "groupIndex": 1 })).unwrap();
+        assert!(r["tried"].as_u64().unwrap() >= 60, "{r}");
+        assert_eq!(r["different"].as_array().unwrap().len(), 0, "{r}");
+    }
+
     #[test]
     fn test_f07_refuses_a_sixth_support() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();

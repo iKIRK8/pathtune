@@ -3225,7 +3225,7 @@ end
 
 -- Guardrails: true when a change lowers a resistance that is not capped afterwards, overspends Spirit,
 -- leaves attributes unmet or makes mana run dry (B10, B14).
-function Upgrade.breaks(base, new)
+function Upgrade.breaks(base, new, skipMana)
 	for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
 		local after = num(new[e .. "Resist"])
 		if after < num(base[e .. "Resist"]) and after < num(new[e .. "ResistMax"]) then return true end
@@ -3236,6 +3236,7 @@ function Upgrade.breaks(base, new)
 		local short = num(new["Req" .. a]) - num(new[a])
 		if short > 0 and short > num(base["Req" .. a]) - num(base[a]) then return true end
 	end
+	if skipMana then return false end
 	if num(base.ManaLeechGainRate) >= 1 and num(new.ManaLeechGainRate) <= 0.1 then return true end
 	local function manaGap(o) return num(o.ManaPerSecondCost) - num(o.ManaRegenRecovery) - num(o.ManaLeechGainRate) end
 	return manaGap(new) > math.max(0, manaGap(base)) * 1.05 + 0.01
@@ -4636,6 +4637,9 @@ function Upgrade.changeName(cmd, params)
 		if op == "set_gem_stats" then return "changed " .. gem() .. (params.level and (" to level " .. num(params.level)) or params.quality and (" to " .. num(params.quality) .. "% quality") or "") end
 		if op == "bulk_gem_level_quality" then return "changed all gem levels" end
 		if op == "paste_group" then return "pasted a skill group" end
+		if op == "apply_support_plan" then
+			return params.one and "optimized supports for " .. group(((params.groups or {})[1] or {}).groupIndex) or "optimized all supports"
+		end
 		if op == "apply_supports" then
 			local names = {}
 			for i, g in ipairs(params.gems or {}) do names[i] = newGem(g.gemId) end
@@ -6530,6 +6534,8 @@ dispatch = function(cmd, params)
 			build.skillsTab:AddUndoState()
 		elseif op == "apply_supports" then
 			Upgrade.applySupports(params)
+		elseif op == "apply_support_plan" then
+			Upgrade.applySupportPlan(params)
 		elseif op == "set_main_skill_context" then
 			local gi = math.floor(tonumber(params.groupIndex) or 0)
 			local grp = groups[gi]
