@@ -1,5 +1,5 @@
 import { api } from "./api";
-import { leagueSelect, loadLeagues } from "./leagues";
+import { currentLeague, leagueSelect, loadLeagues } from "./leagues";
 import type { BudgetPlan, BuildSnapshot, HitType, SurvivalFixes, UpgradeStep } from "./types";
 
 /** Survival Coach (F02) and Upgrade Planner (F03). */
@@ -183,7 +183,7 @@ export function renderPlanView(ctx: PlanViewCtx): string {
           <option value="exalted" ${view.currency === "exalted" ? "selected" : ""}>Exalted</option>
           <option value="divine" ${view.currency === "divine" ? "selected" : ""}>Divine</option>
         </select>
-        <label>League ${leagueSelect("plan-league", view.league, esc)}</label>
+        <label>League ${leagueSelect("plan-league", view.league || currentLeague(), esc)}</label>
         <button type="button" id="btn-make-plan" class="btn btn-sm btn-primary" ${view.busy ? "disabled" : ""}>Make My Plan</button>
       </div>
       ${view.busy === "plan" ? wait : renderPlan(ctx)}
@@ -283,7 +283,7 @@ export function bindPlanView(ctx: PlanViewCtx): void {
       try {
         const res = await api.tradeGenerateQuery({
           slotName: st.slotName,
-          league: view.league || undefined,
+          league: view.league || currentLeague(),
           mode: st.tradeMode || "weakestHit",
           maxPrice: st.maxPrice,
           currency: st.currency,

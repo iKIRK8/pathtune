@@ -4,6 +4,9 @@ import { api } from "./api";
 let known: string[] = ["Standard", "Hardcore"];
 let asked: Promise<void> | null = null;
 
+/** The trade site lists the newest league first. */
+export const currentLeague = (): string => known[0];
+
 /** `value` always stays in the list, so a private league from the build is not lost. */
 export function leagueSelect(id: string, value: string, esc: (v: unknown) => string, attrs = ""): string {
   const list = value && !known.includes(value) ? [value, ...known] : known;

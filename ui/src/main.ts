@@ -1,4 +1,5 @@
 import { startGemTips } from "./gemTip";
+import { currentLeague } from "./leagues";
 import { api } from "./api";
 import { activePreset, hasTypical, patchIsEmpty, presetPatch, rememberBeforePreset, saveTypical, type PresetId } from "./assumptionPresets";
 import { bindCalcsView, loadStatBreakdown, renderBreakdownContent, renderCalcsView } from "./calcsView";
@@ -1335,7 +1336,7 @@ function getGearCtx(s: BuildSnapshot) {
   return {
     snapshot: s,
     selectedSlot: state.selectedSlot,
-    defaultLeague: s.meta.league || state.oauthSession?.lastLeague || "Standard",
+    defaultLeague: s.meta.league || state.oauthSession?.lastLeague || currentLeague(),
     esc,
     fmtInt,
     fmtSigned,

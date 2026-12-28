@@ -78,5 +78,6 @@ export function startGemTips(esc: (v: unknown) => string): void {
     if (e.key === "Escape") hide();
   });
   document.addEventListener("click", hide, true);
-  document.addEventListener("scroll", hide, true);
+  // Tabbing to a gem further down scrolls the page, so the description moves along
+  document.addEventListener("scroll", () => target && box && !box.hidden && place(target), true);
 }
