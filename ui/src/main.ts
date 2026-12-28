@@ -8,7 +8,7 @@ import { bindCompareView, renderCompareView } from "./compareView";
 import { bindGearCrafterView, openSlotCompare, prepareCrafterSlot, renderGearCrafterView } from "./gearCrafter";
 import { bindGuidesDialogEvents, renderGuidesDialog } from "./guidesModal";
 import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog } from "./notesParty";
-import { openWizard, stageTable } from "./wizard";
+import { openWizard, passiveOrder, stageTable } from "./wizard";
 import { bindOptimizers, renderSupportPlanner, renderTreePlanner } from "./optimizers";
 import { bindPlanView, renderPlanView } from "./planView";
 import { bindSkillsView, renderSkillsView } from "./skillsView";
@@ -88,17 +88,7 @@ const state: {
   partyState: PartyState | null;
   treeStatic: TreeStaticPayload | null;
   treeAllocMode: number;
-  treeHeatmapStat:
-    | "off"
-    | "CombinedDPS"
-    | "TotalEHP"
-    | "Life"
-    | "PhysicalMaximumHitTaken"
-    | "FireMaximumHitTaken"
-    | "ColdMaximumHitTaken"
-    | "LightningMaximumHitTaken"
-    | "ChaosMaximumHitTaken"
-    | "LowestMaxHit";
+  treeHeatmapStat: string;
   treeHeatmapDepth: 6 | 8;
   treeHeatmapLoading: boolean;
   treePowerReport: TreePowerReport | null;
@@ -841,6 +831,7 @@ function renderAssumptionsStrip(s: BuildSnapshot): string {
   `;
 }
 
+let passiveOrderOpen = false;
 let averageOpen = false;
 function renderAverage(s: BuildSnapshot): string {
   const key = presetBuildKey(s);
@@ -1780,6 +1771,33 @@ function renderOverview(s: BuildSnapshot): string {
   `;
 }
 
+const HEAT_NAMES: Record<string, string> = {
+  CombinedDPS: "DPS",
+  TotalEHP: "Survival (eHP)",
+  Life: "Life",
+  LowestMaxHit: "Weakest Max Hit",
+  Speed: "Attack or Cast Speed",
+  CritChance: "Critical Hit Chance",
+  AreaOfEffectMod: "Area of Effect",
+  Rage: "Rage",
+  Glory: "Glory",
+  ManaRegenRecovery: "Mana Regeneration",
+  LifeRegenRecovery: "Life Regeneration",
+  EffectiveMovementSpeedMod: "Movement Speed",
+  PhysicalMaximumHitTaken: "Biggest Physical Hit",
+  FireMaximumHitTaken: "Biggest Fire Hit",
+  ColdMaximumHitTaken: "Biggest Cold Hit",
+  LightningMaximumHitTaken: "Biggest Lightning Hit",
+  ChaosMaximumHitTaken: "Biggest Chaos Hit",
+};
+const HEAT_MAIN = ["CombinedDPS", "TotalEHP", "Life", "LowestMaxHit"];
+const HEAT_MORE: Array<[string, string[]]> = [
+  ["Main skill", ["Speed", "CritChance", "AreaOfEffectMod"]],
+  ["Resources", ["Rage", "Glory", "ManaRegenRecovery", "LifeRegenRecovery"]],
+  ["Movement", ["EffectiveMovementSpeedMod"]],
+  ["Hits you can take", ["PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken", "LightningMaximumHitTaken", "ChaosMaximumHitTaken"]],
+];
+
 function renderTree(s: BuildSnapshot): string {
   const hp = state.treeHoverNode;
   const tp = state.treePreview?.data;
@@ -1841,21 +1859,23 @@ function renderTree(s: BuildSnapshot): string {
 
     ${renderTreePlanner(getPlanCtx(s))}
 
+    ${
+      s.sets?.passiveOrder
+        ? `<details class="section-card passive-order" id="passive-order" ${passiveOrderOpen ? "open" : ""}>
+            <summary><strong>Which passives first?</strong> <span class="text-muted">The order for each leveling stage</span></summary>
+            ${passiveOrder(s.sets.passiveOrder, esc, true)}
+          </details>`
+        : ""
+    }
+
     <div class="heatmap-bar" role="region" aria-label="Passive Tree Upgrade Heatmap">
       <div class="btn-row" style="flex-wrap:wrap">
         <span class="heatmap-bar-label">Upgrade Heatmap:</span>
         <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "off" ? "active" : ""}" data-heatmap-stat="off" aria-pressed="${state.treeHeatmapStat === "off"}">Off</button>
-        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "CombinedDPS" ? "active" : ""}" data-heatmap-stat="CombinedDPS" aria-pressed="${state.treeHeatmapStat === "CombinedDPS"}">Best DPS</button>
-        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "TotalEHP" ? "active" : ""}" data-heatmap-stat="TotalEHP" aria-pressed="${state.treeHeatmapStat === "TotalEHP"}">Best Survival (eHP)</button>
-        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "Life" ? "active" : ""}" data-heatmap-stat="Life" aria-pressed="${state.treeHeatmapStat === "Life"}">Best Life</button>
-        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "PhysicalMaximumHitTaken" ? "active" : ""}" data-heatmap-stat="PhysicalMaximumHitTaken" aria-pressed="${state.treeHeatmapStat === "PhysicalMaximumHitTaken"}">Biggest Phys Hit</button>
-        <button type="button" class="heatmap-pill ${state.treeHeatmapStat === "LowestMaxHit" ? "active" : ""}" data-heatmap-stat="LowestMaxHit" aria-pressed="${state.treeHeatmapStat === "LowestMaxHit"}">Weakest Max Hit</button>
-        <select id="tree-heatmap-extra-stat" class="field-select field-xs" style="width:auto;min-width:128px" aria-label="More max-hit metrics">
-          <option value="">More hit types…</option>
-          <option value="FireMaximumHitTaken" ${state.treeHeatmapStat === "FireMaximumHitTaken" ? "selected" : ""}>Biggest Fire Hit</option>
-          <option value="ColdMaximumHitTaken" ${state.treeHeatmapStat === "ColdMaximumHitTaken" ? "selected" : ""}>Biggest Cold Hit</option>
-          <option value="LightningMaximumHitTaken" ${state.treeHeatmapStat === "LightningMaximumHitTaken" ? "selected" : ""}>Biggest Lightning Hit</option>
-          <option value="ChaosMaximumHitTaken" ${state.treeHeatmapStat === "ChaosMaximumHitTaken" ? "selected" : ""}>Biggest Chaos Hit</option>
+        ${HEAT_MAIN.map((k) => `<button type="button" class="heatmap-pill ${state.treeHeatmapStat === k ? "active" : ""}" data-heatmap-stat="${k}" aria-pressed="${state.treeHeatmapStat === k}">Best ${HEAT_NAMES[k]}</button>`).join("")}
+        <select id="tree-heatmap-extra-stat" class="field-select field-xs" style="width:auto;min-width:128px" aria-label="More heatmaps">
+          <option value="">More…</option>
+          ${HEAT_MORE.map(([group, keys]) => `<optgroup label="${group}">${keys.map((k) => `<option value="${k}" ${state.treeHeatmapStat === k ? "selected" : ""}>${HEAT_NAMES[k]}</option>`).join("")}</optgroup>`).join("")}
         </select>
       </div>
       ${
@@ -1875,7 +1895,7 @@ function renderTree(s: BuildSnapshot): string {
                 }
               </span>
             </div>`
-          : `<span class="small-label muted">Click Best DPS, Best Survival, or Best Life to highlight glowing upgrade trails &amp; ranked notables.</span>`
+          : `<span class="small-label muted">Choose what you want more of to highlight glowing upgrade trails &amp; ranked notables.</span>`
       }
     </div>
 
@@ -2028,21 +2048,10 @@ function renderTree(s: BuildSnapshot): string {
         state.treeHeatmapStat !== "off"
           ? `<div class="tree-heatmap-panel" aria-label="Top Passive Tree Upgrades">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-                <strong>Best Next Notables (${esc(
-                  ({
-                    CombinedDPS: "DPS",
-                    TotalEHP: "eHP",
-                    Life: "Life",
-                    PhysicalMaximumHitTaken: "Biggest Phys Hit",
-                    FireMaximumHitTaken: "Biggest Fire Hit",
-                    ColdMaximumHitTaken: "Biggest Cold Hit",
-                    LightningMaximumHitTaken: "Biggest Lightning Hit",
-                    ChaosMaximumHitTaken: "Biggest Chaos Hit",
-                    LowestMaxHit: "Weakest Max Hit",
-                  } as Record<string, string>)[state.treeHeatmapStat] || state.treeHeatmapStat
-                )})</strong>
+                <strong>Best Next Notables (${esc(HEAT_NAMES[state.treeHeatmapStat])})</strong>
                 <span class="text-muted" style="font-size:11px">≤${state.treeHeatmapDepth} pts</span>
               </div>
+              ${state.treeHeatmapStat === "Rage" || state.treeHeatmapStat === "Glory" ? `<p class="muted small-label" style="margin:4px 0">Path of Building has no number for how fast you gain ${state.treeHeatmapStat}. These are the closest notables that mention it. Read each one first.</p>` : ""}
               ${
                 state.treeHeatmapLoading
                   ? `<p class="muted small-label" style="margin:4px 0">Calculating exact PoB 2 node upgrades…</p>`
@@ -2055,9 +2064,10 @@ function renderTree(s: BuildSnapshot): string {
                           <div class="heatmap-row-wrap">
                             <button type="button" class="heatmap-row" data-focus-node="${r.nodeId}">
                               <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><strong class="tabular">#${r.rank || idx + 1}</strong> ${esc(r.name)} <span class="text-muted">(${r.points}pt)</span></span>
-                              <span class="text-pos tabular" style="font-weight:600;white-space:nowrap">+${r.pct.toFixed(1)}%</span>
+                              ${r.text ? "" : `<span class="text-pos tabular" style="font-weight:600;white-space:nowrap">+${r.pct.toFixed(1)}${report.baseValue === 0 ? "" : "%"}</span>`}
                             </button>
                             <button type="button" class="btn btn-xs btn-primary" data-alloc-heatmap="${r.nodeId}" title="Allocate ${esc(r.name)} (+${r.points} pts)">+ Alloc</button>
+                            ${r.text ? `<span class="small-label muted" style="flex-basis:100%">${esc(r.text)}</span>` : ""}
                           </div>`
                         )
                         .join("")
@@ -2632,6 +2642,7 @@ function renderDialogs(s: BuildSnapshot): string {
           <button type="submit" id="btn-stage-make" class="btn btn-sm btn-primary" ${state.stagesBusy || s.meta.level <= 5 ? "disabled" : ""}>${state.stagesBusy ? "Making Stages…" : "Make Leveling Stages"}</button>
         </div>
         ${state.stagesMade ? stageTable(state.stagesMade, esc, fmtInt) : ""}
+        ${s.sets?.passiveOrder ? `<details class="passive-order"><summary>Which passives first?</summary>${passiveOrder(s.sets.passiveOrder, esc)}</details>` : ""}
       </form>
       <div style="display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto">
         ${(s.sets?.loadouts || [])
@@ -3519,6 +3530,7 @@ function bindEvents(s: BuildSnapshot): void {
       }
     });
   });
+  document.getElementById("passive-order")?.addEventListener("toggle", (e) => (passiveOrderOpen = (e.currentTarget as HTMLDetailsElement).open));
   document.getElementById("average-details")?.addEventListener("toggle", (e) => (averageOpen = (e.currentTarget as HTMLDetailsElement).open));
   document.getElementById("btn-save-typical")?.addEventListener("click", () => {
     saveTypical(s, presetBuildKey(s));
@@ -3973,7 +3985,7 @@ function bindEvents(s: BuildSnapshot): void {
 
   document.querySelectorAll<HTMLButtonElement>("[data-heatmap-stat]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const val = (btn.dataset.heatmapStat || "off") as typeof state.treeHeatmapStat;
+      const val = btn.dataset.heatmapStat || "off";
       state.treeHeatmapStat = val;
       if (val === "off") {
         state.treePowerReport = null;
@@ -3987,7 +3999,7 @@ function bindEvents(s: BuildSnapshot): void {
   });
 
   document.getElementById("tree-heatmap-extra-stat")?.addEventListener("change", (e) => {
-    const val = ((e.target as HTMLSelectElement).value || "off") as typeof state.treeHeatmapStat;
+    const val = (e.target as HTMLSelectElement).value || "off";
     state.treeHeatmapStat = val;
     if (val === "off") {
       state.treePowerReport = null;

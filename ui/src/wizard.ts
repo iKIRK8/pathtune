@@ -1,5 +1,5 @@
 import { api } from "./api";
-import type { BuildSnapshot, WizardInfo, WizardSkill } from "./types";
+import type { BuildSnapshot, PassiveStage, WizardInfo, WizardSkill } from "./types";
 
 /** Guided New Build (F09): eight steps from nothing to a build that is legal for its level. */
 export interface WizardCtx {
@@ -265,6 +265,25 @@ export function stageTable(info: WizardInfo, esc: (v: unknown) => string, fmtInt
       .map((s) => `<tr><td><strong>${esc(s.name)}</strong></td><td>${esc(s.skill)}${s.instead ? ` <span class="text-muted">until yours unlocks</span>` : ""}</td><td>${s.points}</td><td>${fmtInt(s.dps)}</td><td>${fmtInt(s.ehp)}</td></tr>`)
       .join("")}
     </tbody></table></div>`;
+}
+
+/** Notables in the order to take them, stage by stage. With `links`, each one shows itself on the tree. */
+export function passiveOrder(stages: PassiveStage[], esc: (v: unknown) => string, links = false): string {
+  return `${stages
+    .map(
+      (st) => `<h4>${esc(st.stage)}</h4>${
+        st.steps.length
+          ? `<ol>${st.steps
+              .map(
+                (x) =>
+                  `<li>${links ? `<button type="button" class="btn-link" data-focus-node="${x.nodeId}">${esc(x.name)}</button>` : `<strong>${esc(x.name)}</strong>`}${x.type === "Keystone" ? " (keystone)" : ""} <span class="text-muted">${x.points} point${x.points === 1 ? "" : "s"}, done at level ${x.level}</span></li>`
+              )
+              .join("")}</ol>`
+          : `<p class="text-muted">No new passives.</p>`
+      }`
+    )
+    .join("")}
+    <p class="text-muted">The points include the small passives on the way. Ascendancy and weapon set passives are not in this list.</p>`;
 }
 
 /** The main button does the step's work first and becomes Next once there is a result. */

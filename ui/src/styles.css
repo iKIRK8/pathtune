@@ -1131,6 +1131,7 @@ dialog[open] {
 
 .heatmap-row-wrap {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
@@ -3402,3 +3403,8 @@ body:has(#try-bar) .toast {
 .average-details ul { margin: 4px 0; padding-left: 18px; }
 .average-details p { margin: 4px 0; }
 .tip-kinds [aria-pressed="false"], .plan-filters [aria-pressed="false"] { opacity: 0.6; text-decoration: line-through; }
+.passive-order summary { cursor: pointer; }
+.passive-order h4 { margin: 10px 0 2px; font-size: 13px; }
+.passive-order ol { margin: 0; padding-left: 24px; columns: 260px; font-size: 12.5px; }
+.heatmap-row-wrap .heatmap-row { flex: 1; min-width: 0; }
+.btn-link { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }

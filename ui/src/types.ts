@@ -598,6 +598,8 @@ export interface TreePowerEntry {
   diff: number;
   pct: number;
   perPointPct: number;
+  /** What the passive says about Rage or Glory */
+  text?: string;
   dpsPct: number;
   ehpPct: number;
 }
@@ -662,6 +664,14 @@ export interface SetsState {
   skillSets: Array<{ id: number; title: string; active: boolean }>;
   itemSets: Array<{ id: number; title: string; active: boolean }>;
   configSets: Array<{ id: number; title: string; active: boolean }>;
+  /** Which passives to take in each leveling stage, first one first. Only when PathTune made stages. */
+  passiveOrder?: PassiveStage[];
+}
+
+export interface PassiveStage {
+  stage: string;
+  level: number;
+  steps: Array<{ nodeId: number; name: string; type: string; points: number; point: number; level: number }>;
 }
 
 export interface ConfigOption {

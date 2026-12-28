@@ -320,10 +320,17 @@ end
 
 -- Evaluates supported ranking stats for tree, unique, anoint, and trade rankings (F01).
 -- Returns nil for unknown stat keys so callers error explicitly instead of silently falling back (B20).
+-- More heat maps, by the name PoB 2 gives the number
+local HEAT_STATS = { Speed = true, CritChance = true, AreaOfEffectMod = true, ManaRegenRecovery = true, LifeRegenRecovery = true, EffectiveMovementSpeedMod = true }
+-- PoB 2 has no number for how fast these build up, so their heat maps go by the text of the passive
+local HEAT_WORDS = { Rage = "%f[%a]Rage%f[%A]", Glory = "%f[%a]Glory%f[%A]" }
+
 local function evalStatValue(out, statKey)
 	if not out then return 0 end
 	if statKey == "CombinedDPS" or statKey == "dps" then
 		return dpsOf(out)
+	elseif HEAT_STATS[statKey] then
+		return num(out[statKey] or (out.MainHand or {})[statKey])
 	elseif statKey == "TotalDPS" then
 		return num(out.TotalDPS)
 	elseif statKey == "TotalEHP" or statKey == "ehp" then
@@ -1291,6 +1298,7 @@ local function stageLevelOf(configSetId)
 	return set and tonumber(set.input.pathtuneStageLevel) or nil
 end
 
+local passiveOrderByStage
 local function extractSets()
 	local rawNames = getLoadoutNames()
 	local loadouts = {}
@@ -1355,6 +1363,7 @@ local function extractSets()
 		skillSets = skillSets,
 		itemSets = itemSets,
 		configSets = configSets,
+		passiveOrder = passiveOrderByStage(),
 	}
 end
 
@@ -5626,6 +5635,49 @@ function Upgrade.W.makeStages(params)
 	return stages
 end
 
+-- The order to take the final stage's passives in: for every passive that is still in the tree its point and level
+function Upgrade.W.orderOf(last)
+	local spec = build.treeTab.specList[last.lo.specId]
+	local list, l = {}, 1
+	for id in tostring(last.order):gmatch("%d+") do
+		local n = spec and spec.allocNodes[tonumber(id)]
+		if n then
+			while Upgrade.W.pointsAt(l) < #list + 1 and l < last.level do l = l + 1 end
+			list[#list + 1] = { node = n, level = l }
+		end
+	end
+	return list
+end
+
+-- The same order for the screen, stage by stage. Small passives count toward the notable they lead to.
+passiveOrderByStage = function()
+	local stages = Upgrade.W.markedStages()
+	local last = stages[#stages]
+	if #stages < 2 or not last.final then return nil end
+	local out, at, small = {}, 0, 0
+	local order = Upgrade.W.orderOf(last)
+	for _, st in ipairs(stages) do
+		local row = { stage = stripColorCodes(st.raw), level = st.level, steps = {} }
+		local upTo = st == last and #order or math.min(#order, Upgrade.W.pointsAt(st.level))
+		while at < upTo do
+			at = at + 1
+			local n = order[at].node
+			small = small + 1
+			if n.type ~= "Normal" then
+				row.steps[#row.steps + 1] = { nodeId = n.id, name = stripColorCodes(n.dn or n.name or n.type), type = n.type, points = small, point = at, level = order[at].level }
+				small = 0
+			end
+		end
+		-- What is left at the end of a stage leads to a notable of the next one, or is only small passives
+		if small > 0 then
+			row.steps[#row.steps + 1] = { nodeId = order[at].node.id, name = "Small passives", type = "Normal", points = small, point = at, level = order[at].level }
+			small = 0
+		end
+		out[#out + 1] = row
+	end
+	return out
+end
+
 -- One planner file for all stages: every passive, skill and slot carries the levels it is for.
 function Upgrade.W.plannerTable()
 	local stages = Upgrade.W.markedStages()
@@ -5645,15 +5697,9 @@ function Upgrade.W.plannerTable()
 	root.description = string.format("Made with PathTune for level 1 to %d. Skills and gear change with your level. Passives show the level to take them.", last.level)
 
 	local spec = build.treeTab.specList[last.lo.specId]
-	local level, point = {}, 0
-	for id in tostring(last.order):gmatch("%d+") do
-		local n = spec.allocNodes[tonumber(id)]
-		if n and n.stringId then
-			point = point + 1
-			local l = 1
-			while Upgrade.W.pointsAt(l) < point and l < last.level do l = l + 1 end
-			level[n.stringId] = { l = l, point = point }
-		end
+	local level = {}
+	for point, p in ipairs(Upgrade.W.orderOf(last)) do
+		if p.node.stringId then level[p.node.stringId] = { l = p.level, point = point } end
 	end
 	local free, asc = {}, {}
 	for _, n in pairs(spec.allocNodes) do
@@ -8368,8 +8414,9 @@ dispatch = function(cmd, params)
 			local stat = tostring(params.stat or "CombinedDPS")
 			local maxDepth = math.max(1, math.min(8, math.floor(tonumber(params.maxDepth) or 6)))
 			local limit = math.max(5, math.min(40, math.floor(tonumber(params.limit) or 15)))
+			local word = HEAT_WORDS[stat]
 			local function pickStat(out)
-				local v = evalStatValue(out, stat)
+				local v = word and 0 or evalStatValue(out, stat)
 				if v == nil then
 					error("Unknown ranking stat: " .. tostring(stat))
 				end
@@ -8395,15 +8442,22 @@ dispatch = function(cmd, params)
 					add[pn] = true
 					pathIds[#pathIds + 1] = pn.id
 				end
-				local okRun, newOut = pcall(calcFunc, { addNodes = add })
+				local text
+				for _, sl in ipairs(word and n.sd or {}) do
+					local line = stripColorCodes(sl)
+					if line:find(word) then text = text and (text .. "; " .. line) or line end
+				end
+				local okRun, newOut
+				if text or not word then okRun, newOut = pcall(calcFunc, { addNodes = add }) end
 				if okRun and newOut then
-					local newVal = pickStat(newOut)
+					local newVal = text and 1 or pickStat(newOut)
 					local diff = newVal - baseVal
-					local pct = pctDiff(newVal, baseVal)
+					-- There is no percentage of nothing: from 0 the gain itself is ranked
+					local pct = baseVal == 0 and diff or pctDiff(newVal, baseVal)
 					local pts = #n.path
 					local perPt = pct / math.max(1, pts)
 					if perPt > maxPerPt then maxPerPt = perPt end
-					if diff > 0.01 then
+					if diff > 0.01 or pct > 0.5 then
 						results[#results + 1] = {
 							rank = 0,
 							nodeId = n.id,
@@ -8414,6 +8468,7 @@ dispatch = function(cmd, params)
 							diff = diff,
 							pct = pct,
 							perPointPct = perPt,
+							text = text,
 							dpsPct = pctDiff(evalStatValue(newOut, "CombinedDPS"), evalStatValue(baseOut, "CombinedDPS")),
 							ehpPct = pctDiff(num(newOut.TotalEHP), num(baseOut.TotalEHP)),
 						}
@@ -8438,6 +8493,8 @@ dispatch = function(cmd, params)
 			if #top == 0 then
 				if (stat == "CombinedDPS" or stat == "TotalDPS") and baseVal <= 0 then
 					emptyReason = "Choose a damaging Main Skill first."
+				elseif word then
+					emptyReason = string.format("No notable within %d passive points mentions %s.", maxDepth, stat)
 				elseif maxDepth >= 8 then
 					emptyReason = "No notables within maximum reach (8 pts) increase this stat from your current tree."
 				else

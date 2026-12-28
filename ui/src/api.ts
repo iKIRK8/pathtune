@@ -294,16 +294,7 @@ export const api = {
   },
 
   async treePowerReport(
-    stat:
-      | "CombinedDPS"
-      | "TotalEHP"
-      | "Life"
-      | "PhysicalMaximumHitTaken"
-      | "FireMaximumHitTaken"
-      | "ColdMaximumHitTaken"
-      | "LightningMaximumHitTaken"
-      | "ChaosMaximumHitTaken"
-      | "LowestMaxHit" = "CombinedDPS",
+    stat: string = "CombinedDPS",
     maxDepth = 4,
     limit = 15
   ): Promise<CachedResponse<import("./types").TreePowerReport>> {

@@ -2032,6 +2032,22 @@ Requires: Level 99, 280 (unmet) Str
     }
 
     #[test]
+    fn test_f13_more_heat_maps() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        for golden in ["deadeye_la", "titan_warrior"] {
+            sup.load_golden(golden).unwrap();
+            for stat in ["Speed", "CritChance", "AreaOfEffectMod", "ManaRegenRecovery", "LifeRegenRecovery", "EffectiveMovementSpeedMod", "Rage", "Glory"] {
+                let r = sup.tree_power_report(stat, 8, 15).unwrap().data;
+                let top = r["top"].as_array().unwrap();
+                eprintln!("{golden} {stat} from {}: {:?} {}", r["baseValue"], top.iter().take(3).map(|t| format!("{} {:.1} {}", t["name"], t["pct"].as_f64().unwrap(), t["text"])).collect::<Vec<_>>(), r["emptyReason"]);
+                assert!(!top.is_empty() || !r["emptyReason"].as_str().unwrap().is_empty());
+                let words = stat == "Rage" || stat == "Glory";
+                assert!(top.iter().all(|t| t["text"].as_str().is_some_and(|x| x.contains(stat)) == words), "{stat}: {top:?}");
+            }
+        }
+    }
+
+    #[test]
     fn test_f13_gem_info() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();
         for g in read_json("engine/gem_classes.json") {
@@ -2671,10 +2687,23 @@ Requires: Level 99, 280 (unmet) Str
         let snap = wizard_step(&sup, json!({ "op": "stages", "goal": "balanced", "levels": [15, 45] }));
         assert_eq!(snap["wizard"]["stages"].as_array().unwrap().len(), 2);
         assert_eq!(alloc_ids(&snap), alloc_ids(&start), "the open stage keeps its tree");
+        assert!(start["sets"]["passiveOrder"].is_null(), "no order without stages");
+        let order = snap["sets"]["passiveOrder"].as_array().unwrap();
+        assert_eq!(order.len(), 3, "two stages and the final build");
+        let mut taken = 0;
+        for st in order {
+            for step in st["steps"].as_array().unwrap() {
+                taken += step["points"].as_u64().unwrap();
+                assert_eq!(step["point"].as_u64().unwrap(), taken, "points add up: {step}");
+                assert!(step["level"].as_u64().unwrap() <= st["level"].as_u64().unwrap(), "{} {step}", st["stage"]);
+            }
+        }
         assert!((main_dps(&snap) - main_dps(&start)).abs() <= main_dps(&start) * 0.0001, "and its damage");
-        for st in snap["wizard"]["stages"].as_array().unwrap() {
+        for (i, st) in snap["wizard"]["stages"].as_array().unwrap().iter().enumerate() {
             let on = sup.set_loadout(json!({ "name": st["name"] })).unwrap();
             assert_legal(&on, st["level"].as_u64().unwrap(), st["name"].as_str().unwrap());
+            let ids = alloc_ids(&on);
+            assert!(order[i]["steps"].as_array().unwrap().iter().all(|x| ids.contains(&x["nodeId"].as_u64().unwrap())), "{}: the stage has what its list names", st["name"]);
             assert!((main_dps(&on) - st["dps"].as_f64().unwrap()).abs() < 1.0, "{}", st["name"]);
         }
         sup.undo_steps(2).unwrap();
