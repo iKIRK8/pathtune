@@ -2229,6 +2229,21 @@ Requires: Level 99, 280 (unmet) Str
     }
 
     #[test]
+    fn test_f12_equal_damage_keeps_what_you_have() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        let sword = "Rarity: RARE\nRage Sword\nGreatsword\nImplicits: 0\nAdds 50 to 90 Physical Damage\n+200 to Strength\n+200 to Dexterity\n+200 to Intelligence\nGain 3 Rage on Melee Hit";
+        sup.equip_item(sword, Some("Weapon 1")).unwrap();
+        sup.set_config(json!({ "key": "multiplierRage", "value": 20 })).unwrap();
+        for (now, twin) in [("Rageforged I", "Rageforged II"), ("Rageforged II", "Rageforged I")] {
+            sup.skill_action(json!({ "op": "remove_gem", "groupIndex": 1, "gemIndex": 2 })).unwrap();
+            add_gem(&sup, 1, now);
+            let k = skill(&plan(&sup, json!({ "groupIndex": 1, "sockets": { "1": 3 } })), 1);
+            assert!(!names(&k["in"]).is_empty() && names(&k["keep"]).contains(&now.to_string()), "{now} swapped for {twin}: {k}");
+        }
+    }
+
+    #[test]
     fn test_f12_no_hidden_harm() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();
         golden(&sup, "deadeye_la");

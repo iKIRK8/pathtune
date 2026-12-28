@@ -917,6 +917,16 @@ return function(Upgrade, h)
 		table.sort(ids)
 		return table.concat(ids, "|")
 	end
+	-- Sets of supports, best first. With the same damage, the one that changes the least wins.
+	local function bySet(a, b)
+		local da, db = math.floor(a.f.dps + 0.5), math.floor(b.f.dps + 0.5)
+		if da ~= db then return da > db end
+		local function new(list) local k = 0 for _, c in ipairs(list) do if not c.now then k = k + 1 end end return k end
+		local na, nb = new(a.list), new(b.list)
+		if na ~= nb then return na < nb end
+		if #a.list ~= #b.list then return #a.list < #b.list end
+		return keyOf(a.list) < keyOf(b.list)
+	end
 	-- Can the player keep using the skill with these supports? `tight` false: no worse than today is enough.
 	local function lasts(ctx, T, f, req, bare, tight)
 		local now = T.now
@@ -1004,10 +1014,7 @@ return function(Upgrade, h)
 					end
 				end
 			end
-			table.sort(nxt, function(a, b)
-				if a.f.dps ~= b.f.dps then return a.f.dps > b.f.dps end
-				return keyOf(a.list) < keyOf(b.list)
-			end)
+			table.sort(nxt, bySet)
 			beam = {}
 			local n, bad = 0, 0
 			for _, x in ipairs(nxt) do
@@ -1020,11 +1027,7 @@ return function(Upgrade, h)
 		local function best(kind)
 			local list = {}
 			for _, x in ipairs(good) do if x[kind] then list[#list + 1] = x end end
-			table.sort(list, function(a, b)
-				if a.f.dps ~= b.f.dps then return a.f.dps > b.f.dps end
-				if #a.list ~= #b.list then return #a.list < #b.list end
-				return keyOf(a.list) < keyOf(b.list)
-			end)
+			table.sort(list, bySet)
 			-- today's supports stay unless the change is worth it
 			for i, x in ipairs(list) do
 				if T.currentKey and keyOf(x.list) == T.currentKey and list[1].f.dps < x.f.dps * 1.005 then table.insert(list, 1, table.remove(list, i)) break end
