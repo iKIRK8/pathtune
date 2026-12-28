@@ -156,6 +156,73 @@ export interface SupportSwaps {
   left: Array<{ name: string; text: string }>;
 }
 
+export type SupportResource = "mana" | "life" | "rage" | "glory";
+
+/** What Optimize Supports is asked for (2.1). Anything left out uses the engine's own default. */
+export interface SupportPlanRequest {
+  groupIndex?: number;
+  use?: Partial<Record<SupportResource, boolean>>;
+  allow?: { flow: boolean; sometimes: boolean; givesup: boolean };
+  lullSeconds?: number;
+  lineage?: boolean;
+  replaceUnseen?: boolean;
+  focus?: "main" | "finisher" | "balanced";
+  sockets?: Record<string, number>;
+  locked?: Array<{ groupIndex: number; gemIndex: number }>;
+  accept?: Array<{ groupIndex: number; gemId: string }>;
+  refuse?: Array<{ groupIndex: number; gemId: string }>;
+}
+
+export interface SupportResources {
+  skill: string;
+  uses: Record<SupportResource, boolean>;
+  mana: { spent: number; back: number; lull: number; hold: number };
+  life: { spent: number; back: number };
+  rage: { perSec: number; steady: number; max: number; covered: boolean; set: number };
+  glory: string[];
+}
+
+export interface SupportCheck {
+  resources?: SupportResources;
+  lullSeconds: number;
+  skills: Array<{ groupIndex: number; name: string; planned: boolean; deals: boolean; isMain: boolean; maxSockets: number }>;
+}
+
+export interface SupportPlanSkill {
+  groupIndex: number;
+  name: string;
+  part?: string;
+  isMain: boolean;
+  role: "damage" | "setup";
+  sockets: number;
+  before: number;
+  after: number;
+  /** Damage with the bonuses PoB 2 leaves out, when their conditions are met */
+  ifMet?: number;
+  waitsFor?: string[];
+  in: Array<{ gemId: string; name: string; lineage: boolean; why: string; cost: string; everySeconds?: number; needsTest: boolean; accepted: boolean; text: string[] }>;
+  out: string[];
+  keep: Array<{ name: string; gemId: string; gemIndex: number; why: string }>;
+  lullBefore?: number;
+  lullAfter?: number;
+  notes: string[];
+}
+
+export interface SupportPlan {
+  emptyReason?: string;
+  lullSeconds?: number;
+  skills: SupportPlanSkill[];
+  main?: { groupIndex: number; name: string; before: number; after: number };
+  glory?: { support: string; skill: string; fedBy: string; seconds?: number };
+  helpers: Array<{ change: string; why: string; gain: number; wants: string; needsTest: boolean; apply: SupportPlanApply }>;
+  leftOut: Array<{ groupIndex: number; skill: string; gemId: string; name: string; lineage: boolean; groups: string[]; cost: string; why?: string; gain: number; usedNow: boolean; hidden: boolean; needsTest: boolean; everySeconds?: number; play: string }>;
+  apply: SupportPlanApply;
+}
+
+export interface SupportPlanApply {
+  groups: Array<{ groupIndex: number; gems: Array<{ gemIndex: number; gemId: string; level: number; quality: number }>; remove: number[] }>;
+}
+
 export interface SupportNeed {
   id: string;
   text: string;

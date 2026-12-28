@@ -1974,6 +1974,8 @@ Requires: Level 99, 280 (unmet) Str
         assert_eq!(of(&check(), 1, "Zerphi's Infamy")["verdict"], "Can't tell", "Cyclone's own spin gives it no Glory");
         add_gem(&sup, 2, "Lifetap");
         add_gem(&sup, 3, "Lifetap");
+        let uses = check()["resources"]["uses"].clone();
+        assert!(uses["life"] == true && uses["glory"] == true, "switched on when the build already pays with them: {uses}");
         let z = of(&check(), 1, "Zerphi's Infamy");
         assert!(z["verdict"] == "Ready" || z["verdict"] == "Close", "{z}");
         assert!(z["why"].as_str().unwrap().contains("Glory"), "{z}");
@@ -2148,7 +2150,7 @@ Requires: Level 99, 280 (unmet) Str
         duelist(&sup);
         // a locked gem wins over the switches, and the plan says so
         add_gem(&sup, 1, "Lifetap");
-        let locked = plan(&sup, json!({ "groupIndex": 1, "locked": [{ "groupIndex": 1, "gemIndex": 3 }] }));
+        let locked = plan(&sup, json!({ "groupIndex": 1, "use": { "mana": true, "rage": true, "life": false }, "locked": [{ "groupIndex": 1, "gemIndex": 3 }] }));
         let s = skill(&locked, 1);
         assert!(names(&s["keep"]).contains(&"Lifetap".to_string()), "{s}");
         assert!(s["notes"].to_string().contains("Life"), "{}", s["notes"]);

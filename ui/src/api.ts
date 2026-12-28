@@ -737,6 +737,20 @@ export const api = {
     });
   },
 
+  /** `check` only reads what the build has. Without it, it searches. Nothing in the build changes. */
+  async supportPlan(params: import("./types").SupportPlanRequest): Promise<import("./types").SupportPlan> {
+    const t = tauriInvoke<import("./types").SupportPlan>("support_plan", { params });
+    if (t) return t;
+    return httpJson<import("./types").SupportPlan>("/api/build/support-plan", { method: "POST", body: JSON.stringify(params) });
+  },
+
+  async supportCheck(): Promise<import("./types").SupportCheck> {
+    const params = { mode: "check" };
+    const t = tauriInvoke<import("./types").SupportCheck>("support_plan", { params });
+    if (t) return t;
+    return httpJson<import("./types").SupportCheck>("/api/build/support-plan", { method: "POST", body: JSON.stringify(params) });
+  },
+
   async treePlan(params: { goal: string; points: number; refunds: number }): Promise<import("./types").TreePlans> {
     const t = tauriInvoke<import("./types").TreePlans>("tree_plan", { params });
     if (t) return t;

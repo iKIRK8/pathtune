@@ -6,7 +6,7 @@ import { bindGearCrafterView, openSlotCompare, prepareCrafterSlot, renderGearCra
 import { bindGuidesDialogEvents, renderGuidesDialog } from "./guidesModal";
 import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog } from "./notesParty";
 import { openWizard, stageTable } from "./wizard";
-import { bindOptimizers, renderSupportSwaps, renderTreePlanner } from "./optimizers";
+import { bindOptimizers, renderSupportPlanner, renderTreePlanner } from "./optimizers";
 import { bindPlanView, renderPlanView } from "./planView";
 import { bindSkillsView, renderSkillsView } from "./skillsView";
 import {
@@ -976,7 +976,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.0.1-beta">v2.0.1</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.1.0-beta">v2.1.0</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -1090,7 +1090,7 @@ function render(): void {
                     })()
                   : `<span>${esc(s.meta.ascendClassName)} (${esc(s.meta.className)})</span>`
               }
-              <span>· Weapon Set ${weaponSetRoman(s.meta.weaponSet)} · ${s.meta.pointsUsed} / ${s.meta.pointsMax} passives${s.survival?.unspentPoints ? ` (${s.survival.unspentPoints} to spend)` : ""}${s.warnings.some((w) => w.includes("too many passive points")) ? ` <span class="text-neg">(exceeds max for Lv ${s.meta.level})</span>` : ""}, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
+              <span>· Weapon Set ${weaponSetRoman(s.meta.weaponSet)} · ${s.meta.pointsUsed} / ${s.meta.pointsMax} passives${s.survival?.unspentPoints ? ` (about ${s.survival.unspentPoints} to spend)` : ""}${s.warnings.some((w) => w.includes("too many passive points")) ? ` <span class="text-neg">(exceeds max for Lv ${s.meta.level})</span>` : ""}, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
             </div>
             <div class="loadout-bar">
               <label for="header-main-skill-select" class="text-muted" style="font-size:11.5px;font-weight:600">Main Skill:</label>
@@ -1185,7 +1185,7 @@ function render(): void {
               resShortfalls > 0
                 ? `<span class="text-neg">${resShortfalls} elemental below cap</span>`
                 : lockedElemLabels.length > 0
-                  ? `${lockedElemLabels.length < 3 ? `<span class="text-pos">Others capped</span>, ` : ""}<span class="text-caution">${esc(lockedElemLabels.join(", "))}</span>`
+                  ? `${lockedElemLabels.length < 3 ? `<span class="text-pos">Others capped,</span> ` : ""}<span class="text-caution">${esc(lockedElemLabels.join(", "))}</span>`
                   : `<span class="text-pos">Elemental capped</span>`
             }</span>
           </button>
@@ -1546,7 +1546,7 @@ function renderTabBody(s: BuildSnapshot): string {
     case "overview":
       return renderOverview(s);
     case "skills":
-      return renderSupportSwaps(getPlanCtx(s)) + renderSkillsView(getSkillsCtx(s));
+      return renderSupportPlanner(getPlanCtx(s)) + renderSkillsView(getSkillsCtx(s));
     case "gear":
       return renderGearCrafterView(getGearCtx(s));
     case "tree":

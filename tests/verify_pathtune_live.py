@@ -614,7 +614,38 @@ def main():
             return row.locator(".plan-numbers strong").first.inner_text()
 
         start = vitals()
+
+        # Optimize Supports (F12): the plan is what you get, one Undo takes it back, and untested gems ask first
         page.click('[data-tab="skills"]')
+        page.wait_for_selector("[data-plan-lock]", timeout=30000)
+        assert page.is_checked("[data-plan-use-res=mana]") and not page.is_checked("[data-plan-use-res=life]"), "F12 Life starts off when the build does not pay with it"
+        page.click("#btn-find-plan")
+        page.wait_for_selector("#support-plan", timeout=60000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v21_supports.png"), full_page=True)
+        assert vitals() == start, "F12 looking changes nothing"
+        promised = page.locator("[data-plan-result]", has_text="(main)").locator(".plan-numbers strong").first.inner_text()
+        page.click("#btn-plan-apply")
+        if page.locator("#plan-ask").count():
+            page.click("#btn-plan-back")
+            assert vitals() == start, "F12 Go Back changes nothing"
+            page.click("#btn-plan-apply")
+            page.click("#btn-plan-anyway")
+        wait_undo("Undo: optimized all supports")
+        assert page.inner_text("#vital-dps").split()[0] == promised, f"F12 promised {promised}, got {page.inner_text('#vital-dps')}"
+        page.click("#btn-undo")
+        page.wait_for_function("() => document.querySelector('#btn-undo')?.disabled", timeout=30000)
+        assert vitals() == start, "F12 one Undo must bring everything back"
+        for res in ["mana", "rage"]:
+            page.uncheck(f"[data-plan-use-res={res}]")
+        page.click("#btn-find-plan")
+        page.wait_for_selector("#support-plan", timeout=60000)
+        assert page.inner_text("#support-plan") == "Switch on at least one resource."
+        for res in ["mana", "rage"]:
+            page.check(f"[data-plan-use-res={res}]")
+        print("OK: v2.1 F12 Optimize Supports verified")
+
+        page.click("[data-plan-scope=one]")
+        page.click("#support-ideas summary")
         page.click("#btn-find-swaps")
         page.wait_for_selector("#support-swaps [data-support-swap]", timeout=60000)
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v17_supports.png"), full_page=True)
@@ -635,6 +666,7 @@ def main():
         other = page.eval_on_selector_all("#swap-skill option", "o => o.find((x) => !x.textContent.includes('(main)')).value")
         page.select_option("#swap-skill", other)
         assert page.locator("#support-swaps").count() == 0, "F11 another skill clears the old answer"
+        page.click("#plan-more summary")
         page.check("#swap-lineage")
         page.click("#btn-find-swaps")
         page.wait_for_selector("#support-swaps", timeout=60000)

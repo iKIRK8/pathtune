@@ -3265,6 +3265,52 @@ html {
   padding-left: 16px;
 }
 
+.plan-resources {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 6px 16px;
+}
+
+.plan-resources .checkbox-inline {
+  align-items: flex-start;
+}
+
+.plan-drawer {
+  display: block;
+  margin-top: 8px;
+}
+
+.plan-skill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 6px;
+}
+
+.plan-locks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.plan-locks [aria-pressed="true"] {
+  border-color: var(--accent-neutral);
+  font-weight: 600;
+}
+
+.plan-gem {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: 6px;
+}
+
+.plan-gem > .btn {
+  flex-shrink: 0;
+}
+
 .tree-planner {
   display: block;
   padding: 9px 12px;

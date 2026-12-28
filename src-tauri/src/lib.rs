@@ -586,6 +586,11 @@ async fn support_swaps(st: State<'_, AppState>, params: Value) -> Result<Value, 
 }
 
 #[tauri::command]
+async fn support_plan(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.support_plan(params).map_err(err_str)).await
+}
+
+#[tauri::command]
 async fn tree_plan(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
     run_blocking(st.engine.clone(), move |eng| eng.tree_plan(params).map_err(err_str)).await
 }
@@ -784,6 +789,7 @@ pub fn run() {
             survival_fixes,
             budget_plan,
             support_swaps,
+            support_plan,
             wizard,
             tree_plan,
             tree_apply_plan,

@@ -644,7 +644,32 @@ return function(Upgrade, h)
 			if ctx.power == 0 then ctx.power = num(env.modDB:Sum("BASE", nil, "Multiplier:EnemyPower")) end
 		end
 		ctx.rage = rageIncome(ctx)
+		-- Life and Glory start switched on only for a build that already pays with them
+		ctx.uses = { mana = true, rage = true, life = false, glory = false }
+		for _, T in ipairs(ctx.skills) do
+			if T.now.life + T.now.lifeS > 0 then ctx.uses.life = true end
+			for _, c in ipairs(T.current) do
+				for _, row in ipairs(Upgrade.resourceRows(c.ge)) do if row.res == "glory" and row.dir == "uses" then ctx.uses.glory = true end end
+			end
+		end
 		return ctx
+	end
+	-- Marks the skills a plan for the whole build works on. A skill another one needs beside it is left as it is.
+	local function roles(ctx)
+		local best, partner = 0, {}
+		for _, T in ipairs(ctx.skills) do best = math.max(best, T.now.dps) end
+		for _, T in ipairs(ctx.skills) do
+			local others = {}
+			for _, S in ipairs(ctx.skills) do if S ~= T then others[#others + 1] = S.ge end end
+			for _, kinds in ipairs(T.id and Upgrade.partnersFor(T.id, others) or {}) do
+				-- only when it is the one skill that fits
+				if #kinds == 1 then partner[kinds[1]] = T.name end
+			end
+		end
+		for _, T in ipairs(ctx.skills) do
+			T.damage = T.now.dps > 0 and T.now.dps >= best * 0.1 and (T.gi == ctx.main or not partner[T.ge.name])
+		end
+		return best, partner
 	end
 	local function resourcesOf(ctx)
 		local M = ctx.mainSkill
@@ -659,7 +684,7 @@ return function(Upgrade, h)
 			end
 		end
 		return {
-			skill = M.name,
+			skill = M.name, uses = ctx.uses,
 			mana = { spent = f.manaS, back = f.manaReg + f.manaLeech, lull = f.lull, hold = f.hold },
 			life = { spent = f.lifeS, back = f.lifeReg + f.lifeLeech },
 			rage = { perSec = r.perSec, steady = r.steady, max = r.max, covered = r.covered, set = r.set, sources = r.sources, others = r.others },
@@ -668,15 +693,17 @@ return function(Upgrade, h)
 	end
 	local function check()
 		local ctx = prepare()
-		local supports = {}
+		roles(ctx)
+		local supports, skills = {}, {}
 		for _, T in ipairs(ctx.skills) do
+			skills[#skills + 1] = { groupIndex = T.gi, name = T.name, planned = T.damage, deals = T.now.dps > 0, isMain = T.gi == ctx.main, maxSockets = math.max(0, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)) }
 			for _, c in ipairs(T.current) do
 				local v, why = judge(ctx, T, c.ge, c.id, true)
 				local bonus = Upgrade.promises(c.ge)[1]
 				supports[#supports + 1] = { groupIndex = T.gi, skill = T.name, name = c.name, verdict = v, why = why, bonus = bonus and bonus.line or nil }
 			end
 		end
-		return { resources = resourcesOf(ctx), supports = supports }
+		return { resources = resourcesOf(ctx), supports = supports, skills = skills, lullSeconds = ctx.mainSkill and math.min(8, ctx.mainSkill.now.lull) or 8 }
 	end
 	-- For tests: the bonus read from a support's text, against PoB's own switch for the same condition
 	local function compareSwitch(params)
@@ -777,7 +804,7 @@ return function(Upgrade, h)
 	local function readRequest(params)
 		local allow, use = params.allow or {}, params.use or {}
 		local req = { flow = allow.flow == true, sometimes = allow.sometimes == true, givesup = allow.givesup ~= false,
-			mana = use.mana ~= false, rage = use.rage ~= false, life = use.life == true, glory = use.glory == true,
+			mana = use.mana ~= false, rage = use.rage ~= false, life = use.life, glory = use.glory,
 			lull = tonumber(params.lullSeconds), lineage = params.lineage == true, focus = params.focus or "main",
 			only = tonumber(params.groupIndex), sockets = params.sockets or {}, replaceUnseen = params.replaceUnseen == true,
 			accept = {}, refuse = {}, locked = {} }
@@ -1134,7 +1161,11 @@ return function(Upgrade, h)
 		end
 		top = top or search(ctx, T, req, fixed, open)
 		if not top then
-			T.notes[#T.notes + 1] = "No set of supports fits these choices, so nothing changes here."
+			local b, why = T.bare, ""
+			if b and b.mana > b.manaPool * 0.5 and b.mana > T.now.mana * 1.001 then
+				why = string.format(" With the supports you locked or chose, one use costs %.0f of your %.0f Mana.", b.mana, b.manaPool)
+			end
+			T.notes[#T.notes + 1] = "No set of supports fits these choices, so nothing changes here." .. why
 			top = { list = T.current, f = T.now }
 			T.failed = true
 		end
@@ -1236,29 +1267,18 @@ return function(Upgrade, h)
 	end
 	local function plan(params)
 		local req = readRequest(params)
-		if not (req.mana or req.life or req.rage or req.glory) then return empty("Switch on at least one resource.") end
 		local ctx = prepare()
+		for _, k in ipairs({ "life", "glory" }) do if req[k] == nil then req[k] = ctx.uses[k] end end
+		if not (req.mana or req.life or req.rage or req.glory) then return empty("Switch on at least one resource.", ctx) end
 		ctx.tried, ctx.taken = 0, {}
 		wantedStates(ctx)
-		local best = 0
-		for _, T in ipairs(ctx.skills) do best = math.max(best, T.now.dps) end
+		local best, partner = roles(ctx)
 		if best <= 0 then return empty("No skill in this build deals damage.", ctx) end
-		local partner = {}
-		for _, T in ipairs(ctx.skills) do
-			local others = {}
-			for _, S in ipairs(ctx.skills) do if S ~= T then others[#others + 1] = S.ge end end
-			for _, kinds in ipairs(T.id and Upgrade.partnersFor(T.id, others) or {}) do
-				-- only when it is the one skill that fits
-				if #kinds == 1 then partner[kinds[1]] = T.name end
-			end
-		end
 		local todo, setup = {}, {}
 		for _, T in ipairs(ctx.skills) do
-			local damage = T.now.dps > 0 and T.now.dps >= best * 0.1
-			if damage and partner[T.ge.name] and T.gi ~= ctx.main then damage = false end
 			if req.only then
 				if T.gi == req.only then todo[#todo + 1] = T end
-			elseif damage then todo[#todo + 1] = T
+			elseif T.damage then todo[#todo + 1] = T
 			else setup[#setup + 1] = T end
 		end
 		if req.only and #todo == 0 then return empty("Choose a skill that is switched on first.", ctx) end
@@ -1334,6 +1354,7 @@ return function(Upgrade, h)
 				end
 			end
 			for _, c in ipairs(T.current) do if not used[c.index] then outs[#outs + 1] = c.name end end
+			if f.dps < now.dps * 0.995 then T.notes[#T.notes + 1] = "This is less damage than now, because your choices rule out something this skill uses today." end
 			local met, waits = hiddenBonus(T, T.top.list, f.dps)
 			local left = leftOut(ctx, T, { list = T.top.list, f = f }, T.shut, T.open, req)
 			for _, x in ipairs(left) do out.leftOut[#out.leftOut + 1] = x end
