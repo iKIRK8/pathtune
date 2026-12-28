@@ -1632,6 +1632,288 @@ Requires: Level 99, 280 (unmet) Str
         assert!((main_dps(&start) - main_dps(&back)).abs() < 0.5, "clearing a setting restores the damage");
     }
 
+    fn hash(sup: &EngineSupervisor) -> String {
+        sup.health().unwrap().xml_hash
+    }
+
+    fn alloc_ids(snap: &Value) -> std::collections::BTreeSet<u64> {
+        snap["tree"]["allocNodes"].as_array().unwrap().iter().filter_map(|n| n.as_u64().or(n["id"].as_u64())).collect()
+    }
+
+    #[test]
+    fn test_f06_undo_names_every_change_and_goes_back_several_steps() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let snap = sup.load_golden("titan_warrior").unwrap();
+        assert!(sup.health().unwrap().history.is_empty());
+        let start = hash(&sup);
+        let gi = snap["skills"]["mainSocketGroup"].as_u64().unwrap();
+        let gem = &snap["skills"]["groups"][gi as usize - 1]["gems"][1];
+        let gem_name = gem["name"].as_str().unwrap().to_string();
+
+        sup.skill_action(json!({ "op": "toggle_gem", "groupIndex": gi, "gemIndex": 2, "enabled": false })).unwrap();
+        let after_gem = hash(&sup);
+        sup.set_config(json!({ "key": "conditionEnemyShocked", "value": true })).unwrap();
+        sup.equip_item("Rarity: RARE\nDoom Loop\nRuby Ring\n--------\nItem Level: 80\n--------\n+30 to maximum Life", Some("Ring 1")).unwrap();
+        let end = hash(&sup);
+        let h = sup.health().unwrap().history;
+        assert_eq!(h.len(), 3, "{h:?}");
+        assert!(h[0].starts_with("equipped") && h[0].contains("Doom Loop"), "{h:?}");
+        assert!(h[1].starts_with("turned on \"") && h[1].contains("Shocked"), "{h:?}");
+        assert_eq!(h[2], format!("turned off {gem_name}"));
+
+        assert!(sup.undo_steps(4).is_err(), "only three changes were made");
+        assert_eq!(hash(&sup), end, "a refused undo changes nothing");
+        sup.undo_steps(2).unwrap();
+        assert_eq!(hash(&sup), after_gem);
+        assert_eq!(sup.health().unwrap().history.len(), 1);
+        assert!(sup.health().unwrap().redo_label.unwrap().contains("Shocked"));
+        sup.redo().unwrap();
+        sup.redo().unwrap();
+        assert_eq!(hash(&sup), end, "redo walks forward again");
+        assert_eq!(sup.health().unwrap().history, h, "with the same names");
+        sup.undo_steps(3).unwrap();
+        assert_eq!(hash(&sup), start);
+    }
+
+    #[test]
+    fn test_f06_party_change_keeps_build_name_and_snapshot() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let snap = sup.load_golden("titan_warrior").unwrap();
+        sup.party_action(json!({ "op": "set", "common": ["intimidated"] })).unwrap();
+        assert_eq!(sup.health().unwrap().history, ["changed party buffs"]);
+        assert!(format!("{:?}", sup.ask("how much damage do I do?").unwrap()).contains("DPS"));
+        let back = sup.undo().unwrap();
+        assert_eq!(back["meta"]["name"], snap["meta"]["name"]);
+        sup.redo().unwrap();
+        sup.undo().unwrap();
+        assert!((main_dps(&back) - main_dps(&snap)).abs() < 0.5);
+    }
+
+    #[test]
+    fn test_f11_discard_is_exact_and_tried_changes_never_reach_the_file() {
+        let dir = temp_builds("sandbox");
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        sup.load_golden("deadeye_la").unwrap();
+        sup.set_character(json!({ "level": 80 })).unwrap();
+        sup.save_build(&dir, "Mine.xml", None).unwrap();
+        let file = std::fs::read(dir.join("Mine.xml")).unwrap();
+        let (start, xml, history) = (hash(&sup), sup.export_xml().unwrap(), sup.health().unwrap().history);
+
+        assert!(sup.sandbox_apply().is_err() && sup.sandbox_discard().is_err(), "nothing to finish yet");
+        let snap = sup.sandbox_begin().unwrap();
+        assert!(sup.sandbox_begin().is_err(), "no second one inside the first");
+        assert!(!sup.health().unwrap().can_undo, "Undo cannot leave the experiment");
+        let gi = snap["skills"]["mainSocketGroup"].as_u64().unwrap();
+        sup.set_character(json!({ "level": 60 })).unwrap();
+        sup.skill_action(json!({ "op": "remove_gem", "groupIndex": gi, "gemIndex": 2 })).unwrap();
+        sup.party_action(json!({ "op": "set", "common": ["despair"] })).unwrap();
+        let sb = sup.health().unwrap().sandbox.expect("trying changes");
+        assert_eq!(sb.changes, 3);
+        assert_eq!(sb.before["CombinedDPS"], snap["vitals"]["CombinedDPS"]);
+
+        assert!(sup.save_build(&dir, "Mine.xml", None).is_err(), "Save waits until the player decides");
+        assert_eq!(std::fs::read(dir.join("Mine.xml")).unwrap(), file);
+
+        sup.sandbox_discard().unwrap();
+        assert_eq!(hash(&sup), start);
+        assert_eq!(sup.export_xml().unwrap(), xml, "Discard leaves the build exactly as it was");
+        assert_eq!(sup.health().unwrap().history, history, "and the Undo list too");
+        assert!(sup.health().unwrap().sandbox.is_none());
+
+        // Save as Copy: the tried build is a new file, the open build is the original again
+        sup.sandbox_begin().unwrap();
+        sup.set_character(json!({ "level": 61 })).unwrap();
+        let tried = hash(&sup);
+        let snap = sup.sandbox_save_copy(&dir).unwrap();
+        assert_eq!(hash(&sup), start);
+        let rel = snap["savedRelPath"].as_str().unwrap();
+        assert_ne!(rel, "Mine.xml");
+        let copy = std::fs::read_to_string(dir.join(rel)).unwrap();
+        assert_eq!(normalized_xml_hash(&copy), tried);
+        assert_eq!(std::fs::read(dir.join("Mine.xml")).unwrap(), file);
+        sup.sandbox_begin().unwrap();
+        sup.set_character(json!({ "level": 62 })).unwrap();
+        assert_ne!(sup.sandbox_save_copy(&dir).unwrap()["savedRelPath"], rel, "a second copy gets its own file");
+        assert_eq!(std::fs::read_to_string(dir.join(rel)).unwrap(), copy);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_f11_apply_all_is_one_undo_and_loading_a_build_ends_the_experiment() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        sup.load_golden("deadeye_la").unwrap();
+        sup.set_character(json!({ "level": 80 })).unwrap();
+        let start = hash(&sup);
+        sup.sandbox_begin().unwrap();
+        sup.set_character(json!({ "level": 60 })).unwrap();
+        sup.set_config(json!({ "key": "conditionEnemyShocked", "value": true })).unwrap();
+        let tried = hash(&sup);
+        sup.sandbox_apply().unwrap();
+        assert_eq!(hash(&sup), tried);
+        assert_eq!(sup.health().unwrap().history, ["applied 2 tried changes", "set level to 80"]);
+        sup.undo().unwrap();
+        assert_eq!(hash(&sup), start);
+        sup.redo().unwrap();
+        assert_eq!(hash(&sup), tried);
+
+        sup.undo().unwrap();
+        sup.sandbox_begin().unwrap();
+        sup.sandbox_apply().unwrap();
+        assert!(sup.health().unwrap().can_redo, "an experiment without changes leaves Redo alone");
+
+        sup.sandbox_begin().unwrap();
+        sup.load_golden("titan_warrior").unwrap();
+        assert!(sup.health().unwrap().sandbox.is_none());
+    }
+
+    fn check_support_swaps(golden: &str) {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let start = sup.load_golden(golden).unwrap();
+        let hash0 = hash(&sup);
+        let r = sup.support_swaps(json!({})).unwrap();
+        assert_eq!(hash(&sup), hash0, "searching changes nothing");
+        assert!(r["checkedGems"].as_u64().unwrap() > 20, "{golden}: {r}");
+        let swaps = r["swaps"].as_array().unwrap();
+        assert!(!swaps.is_empty(), "{golden} has a better support");
+        for sw in swaps {
+            assert!(!sw["changes"].as_array().unwrap().iter().any(|c| c["lineage"] == true), "Lineage gems only when asked");
+            let mut p = sw["apply"].clone();
+            p["op"] = json!("apply_supports");
+            let after = sup.skill_action(p).unwrap();
+            let dps = sw["after"]["dps"].as_f64().unwrap();
+            assert!((main_dps(&after) - dps).abs() <= dps * 1e-3, "{golden}: got {} promised {dps}", main_dps(&after));
+            assert!(main_dps(&after) > main_dps(&start));
+            let gems = after["skills"]["groups"][r["groupIndex"].as_u64().unwrap() as usize - 1]["gems"].as_array().unwrap().clone();
+            assert!(gems.len() <= 6 && gems.iter().filter(|g| g["isSupport"] == true).count() <= 5, "{golden}: too many gems");
+            for a in ["Str", "Dex", "Int"] {
+                let short = |s: &Value| s["vitals"][format!("Req{a}")].as_f64().unwrap_or(0.0) - s["vitals"][a].as_f64().unwrap_or(0.0);
+                assert!(short(&after) <= short(&start).max(0.0), "{golden}: not enough {a}");
+            }
+            let was = start["vitals"]["SpiritUnreserved"].as_f64().unwrap();
+            assert!(after["vitals"]["SpiritUnreserved"].as_f64().unwrap() >= was.min(0.0), "{golden}: Spirit");
+            sup.undo().unwrap();
+            assert_eq!(hash(&sup), hash0, "{golden}: one Undo takes the whole swap back");
+        }
+    }
+
+    #[test]
+    fn test_f07_support_swaps_monk() {
+        check_support_swaps("invoker_monk");
+    }
+
+    #[test]
+    fn test_f07_support_swaps_warrior() {
+        check_support_swaps("titan_warrior");
+    }
+
+    #[test]
+    fn test_f07_refuses_a_sixth_support() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let snap = sup.load_golden("invoker_monk").unwrap();
+        let gi = snap["skills"]["mainSocketGroup"].as_u64().unwrap();
+        let ranked = sup.list_gems_ranked(json!({ "groupIndex": gi, "mode": "support" })).unwrap();
+        let n = snap["skills"]["groups"][gi as usize - 1]["gems"].as_array().unwrap().len();
+        let hash0 = hash(&sup);
+        let gems: Vec<Value> = ranked["gems"].as_array().unwrap().iter().take(6).enumerate()
+            .map(|(i, g)| json!({ "gemIndex": n + 1 + i, "gemId": g["gemId"], "level": 1 })).collect();
+        assert!(sup.skill_action(json!({ "op": "apply_supports", "groupIndex": gi, "gems": gems })).is_err());
+        sup.get_snapshot().unwrap();
+        assert_eq!(hash(&sup), hash0);
+    }
+
+    fn check_tree_plans(golden: &str, goal: &str, points: u64, refunds: u64) -> usize {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let start = sup.load_golden(golden).unwrap();
+        let hash0 = hash(&sup);
+        let tree = sup.get_tree_static().unwrap();
+        let r = sup.tree_plan(json!({ "goal": goal, "points": points, "refunds": refunds })).unwrap();
+        sup.get_snapshot().unwrap();
+        assert_eq!(hash(&sup), hash0, "searching changes nothing");
+        let before = alloc_ids(&start);
+        let plans = r["plans"].as_array().unwrap();
+        assert!(plans.len() <= 3);
+        for plan in plans {
+            let ids = |k: &str| plan[k].as_array().unwrap().iter().map(|n| n["nodeId"].as_u64().unwrap()).collect::<std::collections::BTreeSet<u64>>();
+            let (add, remove) = (ids("add"), ids("remove"));
+            assert!(remove.len() as u64 <= refunds, "{golden}: {} refunds, {refunds} allowed", remove.len());
+            assert!(add.len() <= points as usize + remove.len(), "{golden}: spends too many points");
+            let after = sup.tree_apply_plan(plan["apply"].clone()).unwrap();
+            let now = alloc_ids(&after);
+            let mut want: std::collections::BTreeSet<u64> = before.union(&add).copied().collect();
+            want.retain(|n| !remove.contains(n));
+            assert_eq!(now, want, "{golden}: the tree is the promised tree");
+            let (dps, hit, ehp) = (plan["after"]["dps"].as_f64().unwrap(), plan["after"]["hit"].as_f64().unwrap(), plan["after"]["ehp"].as_f64().unwrap());
+            assert!((main_dps(&after) - dps).abs() <= dps * 1e-3, "{golden}: dps {} promised {dps}", main_dps(&after));
+            assert!((weakest_hit(&after) - hit).abs() < 1.0, "{golden}: hit {} promised {hit}", weakest_hit(&after));
+            assert!((after["vitals"]["TotalEHP"].as_f64().unwrap() - ehp).abs() <= ehp * 1e-3, "{golden}: eHP");
+            // Every new passive hangs together with the tree that was there before
+            let mut reached: std::collections::BTreeSet<u64> = before.intersection(&now).copied().collect();
+            loop {
+                let more: Vec<u64> = tree["edges"].as_array().unwrap().iter()
+                    .filter_map(|e| Some((e[0].as_u64()?, e[1].as_u64()?)))
+                    .flat_map(|(a, b)| [(a, b), (b, a)])
+                    .filter(|(a, b)| reached.contains(a) && now.contains(b) && !reached.contains(b))
+                    .map(|(_, b)| b)
+                    .collect();
+                if more.is_empty() {
+                    break;
+                }
+                reached.extend(more);
+            }
+            assert_eq!(reached, now, "{golden}: connected");
+            sup.undo().unwrap();
+            assert_eq!(hash(&sup), hash0, "{golden}: one Undo takes the whole plan back");
+        }
+        plans.len()
+    }
+
+    #[test]
+    fn test_f08_plans_with_points() {
+        assert!(check_tree_plans("titan_warrior", "damage", 5, 0) > 0);
+    }
+
+    #[test]
+    fn test_f08_plans_with_refunds() {
+        assert!(check_tree_plans("deadeye_la", "balanced", 3, 4) > 0);
+    }
+
+    #[test]
+    fn test_f08_plans_with_refunds_only() {
+        assert!(check_tree_plans("invoker_monk", "survive", 0, 5) > 0);
+    }
+
+    #[test]
+    fn test_f08_a_plan_that_no_longer_fits_changes_nothing() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let start = sup.load_golden("titan_warrior").unwrap();
+        let hash0 = hash(&sup);
+        let leaf = *alloc_ids(&start).iter().find(|id| sup.preview_tree_node(**id).unwrap().data["pointDelta"] == -1).unwrap();
+        assert!(sup.tree_apply_plan(json!({ "refunds": [leaf], "adds": [999999999u64] })).is_err());
+        assert_eq!(alloc_ids(&sup.get_snapshot().unwrap()), alloc_ids(&start));
+        assert_eq!(hash(&sup), hash0);
+    }
+
+    #[test]
+    fn test_b23_party_ticks_add_and_remove_only_their_own_lines() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let start = sup.load_golden("stormweaver_spark").unwrap();
+        let ticks = |r: &Value| -> Vec<String> {
+            r["party"]["common"].as_array().unwrap().iter().filter(|c| c["on"] == true).map(|c| c["id"].as_str().unwrap().into()).collect()
+        };
+        let own = "Condition:Bleeding\nCondition:Maimed";
+        let r = sup.party_action(json!({ "op": "set", "enemyCond": own, "common": ["elemental_weakness", "snipers_mark", "unnerved"] })).unwrap();
+        assert_eq!(ticks(&r), ["elemental_weakness", "snipers_mark", "unnerved"]);
+        assert!(main_dps(&r["snapshot"]) > main_dps(&start) * 1.05, "Elemental Weakness helps a Lightning build: {}", main_dps(&r["snapshot"]));
+        let r = sup.party_action(json!({ "op": "set", "common": ["snipers_mark"] })).unwrap();
+        assert_eq!(ticks(&r), ["snipers_mark"]);
+        assert_eq!(r["party"]["enemyCond"], own, "pasted lines stay");
+        let r = sup.party_action(json!({ "op": "set", "common": [] })).unwrap();
+        assert_eq!(r["party"]["curses"], "");
+        assert_eq!(r["party"]["enemyCond"], own);
+        let r = sup.party_action(json!({ "op": "clear" })).unwrap();
+        assert!((main_dps(&r["snapshot"]) - main_dps(&start)).abs() < 0.5);
+    }
+
     fn safe_cut(xml: &str) -> String {
         builds::safe_head(xml, xml.len() / 2).to_string()
     }

@@ -284,8 +284,8 @@ async fn set_loadout(st: State<'_, AppState>, params: Value) -> Result<Value, St
 }
 
 #[tauri::command]
-async fn build_undo(st: State<'_, AppState>) -> Result<Value, String> {
-    run_blocking(st.engine.clone(), |eng| eng.undo().map_err(err_str)).await
+async fn build_undo(st: State<'_, AppState>, steps: Option<usize>) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.undo_steps(steps.unwrap_or(1)).map_err(err_str)).await
 }
 
 #[tauri::command]
@@ -308,12 +308,8 @@ async fn library_save(
     name: Option<String>,
 ) -> Result<Value, String> {
     run_blocking(st.engine.clone(), move |eng| {
-        if let Some(n) = name.as_deref().filter(|s| !s.trim().is_empty()) {
-            let _ = eng.set_character(serde_json::json!({ "name": n }));
-        }
-        let xml = eng.export_xml().map_err(err_str)?;
         let (dir, _) = pathtune_engine::active_builds_dir();
-        let meta = pathtune_engine::save_build_to(&dir, &rel_path, &xml).map_err(err_str)?;
+        let meta = eng.save_build(&dir, &rel_path, name.as_deref()).map_err(err_str)?;
         let lib = pathtune_engine::list_library().map_err(err_str)?;
         Ok(serde_json::json!({ "saved": meta, "library": lib }))
     })
@@ -580,6 +576,26 @@ async fn survival_fixes(st: State<'_, AppState>) -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn support_swaps(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.support_swaps(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn tree_plan(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.tree_plan(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn tree_apply_plan(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.tree_apply_plan(params).map_err(err_str)).await
+}
+
+#[tauri::command]
+async fn sandbox(st: State<'_, AppState>, op: String) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| eng.sandbox(&op).map_err(err_str)).await
+}
+
+#[tauri::command]
 async fn budget_plan(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
     run_blocking(st.engine.clone(), move |eng| eng.budget_plan(params).map_err(err_str)).await
 }
@@ -762,6 +778,10 @@ pub fn run() {
             coach_analyze,
             survival_fixes,
             budget_plan,
+            support_swaps,
+            tree_plan,
+            tree_apply_plan,
+            sandbox,
             build_undo,
             build_redo,
             oauth_prepare,

@@ -5,6 +5,7 @@ import { bindCompareView, renderCompareView } from "./compareView";
 import { bindGearCrafterView, openSlotCompare, prepareCrafterSlot, renderGearCrafterView } from "./gearCrafter";
 import { bindGuidesDialogEvents, renderGuidesDialog } from "./guidesModal";
 import { bindPartyDialog, partyActiveCount, renderNotesPanel, renderPartyDialog } from "./notesParty";
+import { bindOptimizers, renderSupportSwaps, renderTreePlanner } from "./optimizers";
 import { bindPlanView, renderPlanView } from "./planView";
 import { bindSkillsView, renderSkillsView } from "./skillsView";
 import {
@@ -95,7 +96,7 @@ const state: {
   treeHeatmapDepth: 6 | 8;
   treeHeatmapLoading: boolean;
   treePowerReport: TreePowerReport | null;
-  treeCompareDiff: { onlyInMine: number[]; onlyInRef: number[] } | null;
+  treeCompareDiff: { onlyInMine: number[]; onlyInRef: number[]; isPlan?: boolean } | null;
   treePickerNode: TreeNode | null;
   showQuestDrawer: boolean;
   treeSearch: string;
@@ -291,13 +292,109 @@ async function openGuidesModal(): Promise<void> {
   openDialog("dlg-guides");
 }
 
+/** Opening a build takes a few seconds, so say what is happening (short waits show nothing). */
+async function withOpening(action: () => Promise<void>): Promise<void> {
+  const el = document.createElement("div");
+  el.id = "opening-build";
+  el.className = "opening-build";
+  el.setAttribute("role", "status");
+  const timer = window.setTimeout(() => {
+    el.textContent = "Opening\u2026";
+    document.body.appendChild(el);
+  }, 250);
+  try {
+    await action();
+  } finally {
+    window.clearTimeout(timer);
+    el.remove();
+  }
+}
+
 function confirmDiscardIfDirty(action: () => Promise<void>): void {
+  const go = () => withOpening(action);
   if (!state.isDirty) {
-    void action();
+    void go();
     return;
   }
-  state.pendingGuardAction = action;
+  state.pendingGuardAction = go;
   openDialog("dlg-unsaved-guard");
+}
+
+const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** Undo and Redo from every place: rail, history list, floating bar and keyboard (F06). */
+async function stepHistory(steps: number): Promise<void> {
+  const h = state.health;
+  if (steps > 0 ? !h?.canUndo : !h?.canRedo) return;
+  const what = steps > 1 ? `${steps} changes` : (steps === 1 ? h?.history?.[0] : h?.redoLabel) || "last change";
+  try {
+    state.snapshot = steps > 0 ? await api.undo(steps) : await api.redo();
+    state.calcsOverview = null;
+    state.partyState = null;
+    await ensureTreeStatic(state.snapshot.tree.treeVersion);
+    await refreshHealth();
+    showToast(`${steps > 0 ? "Undid" : "Redid"}: ${what}`);
+    render();
+    void refreshCoachNonBlocking();
+  } catch (err) {
+    showToast((err as Error).message);
+  }
+}
+
+/** Try Changes (F11) */
+async function runSandbox(op: "begin" | "apply" | "discard" | "copy"): Promise<BuildSnapshot | null> {
+  try {
+    const snap = await api.sandbox(op);
+    state.snapshot = snap;
+    state.calcsOverview = null;
+    state.partyState = null;
+    state.treeCompareDiff = null;
+    await ensureTreeStatic(snap.tree.treeVersion);
+    if (op === "copy") await refreshLibrary();
+    await refreshHealth();
+    showToast(
+      op === "begin"
+        ? "Change anything you like. Nothing is kept until you say so."
+        : op === "apply"
+          ? "Changes kept. One Undo takes them all back."
+          : op === "copy"
+            ? `Saved as ${snap.savedRelPath}. Your build is back as it was.`
+            : "Your build is back as it was."
+    );
+    render();
+    void refreshCoachNonBlocking();
+    return snap;
+  } catch (err) {
+    showToast((err as Error).message);
+    return null;
+  }
+}
+
+function renderTryBar(s: BuildSnapshot): string {
+  const sb = state.health?.sandbox;
+  if (!sb) return "";
+  const dpsOf = (v: BuildSnapshot["vitals"]) => (v.CombinedDPS > 0 ? v.CombinedDPS : v.TotalDPS);
+  const part = (label: string, was: number, now: number) => {
+    const pct = was > 0 ? ((now - was) / was) * 100 : 0;
+    return `<span>${label} ${fmtInt(was)} &rarr; <strong>${fmtInt(now)}</strong> <span class="${deltaClass(now - was)}">${fmtSignedPct(pct)}</span></span>`;
+  };
+  return `
+    <section id="try-bar" class="try-bar" aria-label="Trying changes">
+      <div>
+        <strong>Trying changes</strong>
+        <span class="text-muted">${sb.changes} change${sb.changes === 1 ? "" : "s"} so far</span>
+        <div class="plan-numbers tabular">
+          ${part(dpsLabel(s.vitals), dpsOf(sb.before), dpsOf(s.vitals))}
+          ${part("eHP", sb.before.TotalEHP, s.vitals.TotalEHP)}
+          ${part("Life", sb.before.Life, s.vitals.Life)}
+        </div>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-sm btn-primary" data-sandbox="apply">Apply All</button>
+        <button type="button" class="btn btn-sm" data-sandbox="copy">Save as Copy</button>
+        <button type="button" class="btn btn-sm" data-sandbox="discard">Discard</button>
+      </div>
+    </section>`;
 }
 
 function openCrafterForSlot(slot: string): void {
@@ -324,6 +421,7 @@ async function resetBuildViewState(
   state.treeHeatmapStat = "off";
   state.treeHeatmapLoading = false;
   state.treeCompareDiff = null;
+  state.partyState = null;
   state.treePickerNode = null;
   state.treeCamera = null;
   state.calcsOverview = null;
@@ -630,6 +728,7 @@ function renderAssumptionsStrip(s: BuildSnapshot): string {
   `;
 }
 
+let undoHistoryOpen = false;
 let topVitalsObserver: IntersectionObserver | null = null;
 let hudLastVitals: { dps: number; ehp: number; spirit: number } | null = null;
 let hudDeltaTimer: ReturnType<typeof setTimeout> | null = null;
@@ -693,7 +792,10 @@ function updateFloatingVitalsHud(s: BuildSnapshot): void {
     spEl.textContent = `${fmtInt(spUnres)}/${fmtInt(v.Spirit)}`;
     spEl.className = spUnres < 0 ? "tabular text-neg" : "tabular";
   }
-  if (undoEl) undoEl.disabled = !state.health?.canUndo;
+  if (undoEl) {
+    undoEl.disabled = !state.health?.canUndo;
+    undoEl.title = state.health?.history?.[0] ? `Undo: ${state.health.history[0]}` : "Nothing to undo";
+  }
 
   if (hudLastVitals && deltaEl) {
     const dDps = dps - hudLastVitals.dps;
@@ -752,7 +854,9 @@ function render(): void {
   const prevScrollY = preserveScroll ? window.scrollY : 0;
   lastRenderedTab = state.tab;
 
+  let treeFocus: number | null | undefined;
   if (state.treeController) {
+    if (document.activeElement?.id === "tree-canvas") treeFocus = state.treeController.getCursor();
     state.treeCamera = state.treeController.getCamera();
     state.treeController.destroy();
     state.treeController = null;
@@ -804,6 +908,8 @@ function render(): void {
     mainGroup?.gems.find((g) => !g.isSupport)?.name ||
     (mainGroup ? `Skill #${mainGroup.index}` : "Unarmed");
 
+  const history = state.health?.history || [];
+  const undoText = history[0] ? `Undo: ${history[0]}` : "Undo";
   const oauthAuthed = Boolean(state.oauthSession?.authenticated);
   const oauthLastChar = state.oauthSession?.lastCharacter || "";
 
@@ -824,7 +930,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.6.0-beta">v1.6.0</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v1.7.0-beta">v1.7.0</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -863,11 +969,23 @@ function render(): void {
             <button type="button" id="btn-my-builds" class="btn btn-sm">My Builds${state.library?.builds.length ? ` (${state.library.builds.length})` : ""}</button>
             <button type="button" id="btn-rail-share" class="btn btn-sm">Share / Export</button>
           </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:5px">
-            <button type="button" id="btn-save-build" class="btn btn-sm" title="Save to My Builds">Save</button>
-            <button type="button" id="btn-undo" class="btn btn-sm" title="Undo (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>Undo</button>
-            <button type="button" id="btn-redo" class="btn btn-sm" title="Redo (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
+            <button type="button" id="btn-save-build" class="btn btn-sm" ${state.health?.sandbox ? `disabled title="Finish trying changes first"` : `title="Save to My Builds"`}>Save</button>
+            <button type="button" id="btn-try" class="btn btn-sm" data-sandbox="begin" title="Test several changes, then keep or drop them all" ${state.health?.sandbox ? "disabled" : ""}>Try Changes</button>
           </div>
+          <div class="undo-row">
+            <button type="button" id="btn-undo" class="btn btn-sm" title="${esc(undoText)} (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>${esc(undoText)}</button>
+            <button type="button" id="btn-redo" class="btn btn-sm" title="${esc(state.health?.redoLabel ? `Redo: ${state.health.redoLabel}` : "Redo")} (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
+          </div>
+          ${
+            history.length > 0
+              ? `<details id="undo-history" class="undo-history" ${undoHistoryOpen ? "open" : ""}>
+                  <summary>Last ${history.length === 1 ? "change" : `${history.length} changes`}</summary>
+                  <p class="text-muted">Click one to go back to before it.</p>
+                  <ol>${history.map((c, i) => `<li><button type="button" class="btn btn-xs btn-ghost" data-undo-steps="${i + 1}" title="${esc(sentence(c))}">${esc(sentence(c))}</button></li>`).join("")}</ol>
+                </details>`
+              : ""
+          }
         </div>
 
         <div class="rail-section">
@@ -1075,6 +1193,7 @@ function render(): void {
         }
         ${renderTabBody(s)}
       </main>
+      ${renderTryBar(s)}
     </div>
 
     ${renderDialogs(s)}
@@ -1114,6 +1233,10 @@ function render(): void {
       if (state.treeCompareDiff) {
         state.treeController.setCompareDiff(state.treeCompareDiff.onlyInMine, state.treeCompareDiff.onlyInRef);
       }
+      if (treeFocus !== undefined) {
+        canvas.focus({ preventScroll: true });
+        state.treeController.setCursor(treeFocus);
+      }
     }
   }
 
@@ -1121,6 +1244,16 @@ function render(): void {
     window.scrollTo({ top: prevScrollY, behavior: "instant" as ScrollBehavior });
   } else if (!preserveScroll) {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    // The header is tall: on a small window it hides every page, and at any size it pushes the tree out of view
+    const narrow = window.innerWidth < 720;
+    if (state.tab === "tree" || (narrow && state.tab !== "overview")) {
+      document.getElementById("main-content")?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
+    }
+  }
+  if (window.innerWidth < 720) {
+    const cur = document.querySelector<HTMLElement>('.nav-btn[aria-current="page"]');
+    const row = cur?.closest("ul");
+    if (cur && row) row.scrollLeft = cur.offsetLeft - row.offsetLeft - 40;
   }
 }
 
@@ -1232,6 +1365,7 @@ function getPlanCtx(s: BuildSnapshot) {
       state.calcsOverview = null;
       markDirty();
       playItemEquip();
+      if (state.treeCompareDiff?.isPlan) state.treeCompareDiff = null;
       await refreshHealth();
       showToast(`Done: ${title}`);
       void refreshCoachNonBlocking();
@@ -1239,6 +1373,12 @@ function getPlanCtx(s: BuildSnapshot) {
     onOpenConfig: () => {
       state.tab = "config";
       render();
+    },
+    onShowPlan: (add: number[], remove: number[]) => {
+      state.treeCompareDiff = { onlyInMine: add, onlyInRef: remove, isPlan: true };
+      render();
+      state.treeController?.fitTo([...add, ...remove]);
+      document.querySelector(".tree-wrap")?.scrollIntoView({ block: "center" });
     },
     rerender: () => render(),
   };
@@ -1328,7 +1468,7 @@ function renderTabBody(s: BuildSnapshot): string {
     case "overview":
       return renderOverview(s);
     case "skills":
-      return renderSkillsView(getSkillsCtx(s));
+      return renderSupportSwaps(getPlanCtx(s)) + renderSkillsView(getSkillsCtx(s));
     case "gear":
       return renderGearCrafterView(getGearCtx(s));
     case "tree":
@@ -1603,6 +1743,8 @@ function renderTree(s: BuildSnapshot): string {
         : ""
     }
 
+    ${renderTreePlanner(getPlanCtx(s))}
+
     <div class="heatmap-bar" role="region" aria-label="Passive Tree Upgrade Heatmap">
       <div class="btn-row" style="flex-wrap:wrap">
         <span class="heatmap-bar-label">Upgrade Heatmap:</span>
@@ -1644,11 +1786,19 @@ function renderTree(s: BuildSnapshot): string {
     ${
       state.treeCompareDiff
         ? `<div class="tree-diff-banner" role="status">
-            <span><strong>Build Compare Tree Diff Active:</strong>
-              <span class="diff-dot-mine"></span> ${state.treeCompareDiff.onlyInMine.length} nodes only in yours &nbsp;&middot;&nbsp;
-              <span class="diff-dot-ref"></span> ${state.treeCompareDiff.onlyInRef.length} nodes only in reference
-            </span>
-            <button type="button" id="btn-clear-tree-diff" class="btn btn-xs">Clear Diff</button>
+            ${
+              state.treeCompareDiff.isPlan
+                ? `<span><strong>Showing a plan:</strong>
+                    <span class="diff-dot-mine"></span> ${state.treeCompareDiff.onlyInMine.length} to take &nbsp;&middot;&nbsp;
+                    <span class="diff-dot-ref"></span> ${state.treeCompareDiff.onlyInRef.length} to refund. Nothing has changed yet.
+                  </span>
+                  <button type="button" id="btn-clear-tree-diff" class="btn btn-xs">Hide Plan</button>`
+                : `<span><strong>Build Compare Tree Diff Active:</strong>
+                    <span class="diff-dot-mine"></span> ${state.treeCompareDiff.onlyInMine.length} nodes only in yours &nbsp;&middot;&nbsp;
+                    <span class="diff-dot-ref"></span> ${state.treeCompareDiff.onlyInRef.length} nodes only in reference
+                  </span>
+                  <button type="button" id="btn-clear-tree-diff" class="btn btn-xs">Clear Diff</button>`
+            }
           </div>`
         : ""
     }
@@ -1684,7 +1834,7 @@ function renderTree(s: BuildSnapshot): string {
     }
 
     <div class="tree-wrap">
-      <canvas id="tree-canvas" class="tree-canvas" aria-label="Interactive Path of Exile 2 Passive Tree"></canvas>
+      <canvas id="tree-canvas" class="tree-canvas" tabindex="0" role="application" aria-label="Passive tree. Arrow keys move between passives, Enter takes or refunds one, plus and minus zoom, Home shows your path."></canvas>
 
       ${
         picker
@@ -1819,7 +1969,7 @@ function renderTree(s: BuildSnapshot): string {
           : ""
       }
 
-      <div id="tree-tooltip" class="tree-tooltip" ${hp ? "" : "hidden"}>
+      <div id="tree-tooltip" class="tree-tooltip" role="status" ${hp ? "" : "hidden"}>
         ${hp ? renderTreeTooltipInner(hp, tp, state.treePreview) : ""}
       </div>
     </div>
@@ -2419,12 +2569,12 @@ function renderDialogs(s: BuildSnapshot): string {
         <h1 id="dlg-guard-title">Unsaved Changes</h1>
       </div>
       <p style="margin:0;color:var(--text-secondary);font-size:13px">
-        You have unsaved changes to <strong>${esc(s.meta.name)}</strong>. Save them first?
+        ${state.health?.sandbox ? `You are trying changes to <strong>${esc(s.meta.name)}</strong>. Save them as a new build first?` : `You have unsaved changes to <strong>${esc(s.meta.name)}</strong>. Save them first?`}
       </p>
       <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:8px">
         <button type="button" id="btn-guard-cancel" class="btn btn-sm" autofocus>Cancel</button>
         <button type="button" id="btn-guard-discard" class="btn btn-sm">Discard Changes</button>
-        <button type="button" id="btn-guard-save" class="btn btn-sm btn-primary">Save &amp; Continue</button>
+        <button type="button" id="btn-guard-save" class="btn btn-sm btn-primary">${state.health?.sandbox ? "Save as Copy" : "Save"} &amp; Continue</button>
       </div>
     </dialog>
 
@@ -2890,6 +3040,12 @@ function bindEvents(s: BuildSnapshot): void {
   });
   document.getElementById("btn-guard-save")?.addEventListener("click", async () => {
     const fn = state.pendingGuardAction;
+    if (state.health?.sandbox) {
+      if (!(await runSandbox("copy"))) return;
+      state.pendingGuardAction = null;
+      if (fn) await fn();
+      return;
+    }
     const safeSlug = s.meta.name.replace(/[^a-z0-9-_ ]+/gi, "_").trim() || "Current Build";
     try {
       const targetPath = state.activeSavedPath || (await freeSavePath(safeSlug));
@@ -3885,28 +4041,22 @@ function bindEvents(s: BuildSnapshot): void {
   });
 
   // Save, Undo, Redo & My Builds Library
-  document.getElementById("btn-undo")?.addEventListener("click", async () => {
-    try {
-      state.snapshot = await api.undo();
-      await ensureTreeStatic(state.snapshot.tree.treeVersion);
-      await refreshHealth();
-      showToast("Undid last change");
-      render();
-    } catch (err) {
-      showToast((err as Error).message);
-    }
+  document.getElementById("btn-undo")?.addEventListener("click", () => void stepHistory(1));
+  document.getElementById("btn-redo")?.addEventListener("click", () => void stepHistory(-1));
+  document.getElementById("undo-history")?.addEventListener("toggle", (e) => {
+    undoHistoryOpen = (e.currentTarget as HTMLDetailsElement).open;
   });
-  document.getElementById("btn-redo")?.addEventListener("click", async () => {
-    try {
-      state.snapshot = await api.redo();
-      await ensureTreeStatic(state.snapshot.tree.treeVersion);
-      await refreshHealth();
-      showToast("Redid change");
-      render();
-    } catch (err) {
-      showToast((err as Error).message);
-    }
-  });
+  document.querySelectorAll<HTMLButtonElement>("[data-undo-steps]").forEach((btn) =>
+    btn.addEventListener("click", () => void stepHistory(Number(btn.dataset.undoSteps)))
+  );
+  document.querySelectorAll<HTMLButtonElement>("[data-sandbox]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      document.querySelectorAll<HTMLButtonElement>("[data-sandbox]").forEach((b) => (b.disabled = true));
+      void runSandbox(btn.dataset.sandbox as Parameters<typeof runSandbox>[0]).then((ok) => {
+        if (!ok) render();
+      });
+    })
+  );
   document.getElementById("btn-save-build")?.addEventListener("click", async () => {
     state.libErr = "";
     state.libPendingDelete = null;
@@ -4324,10 +4474,8 @@ function bindEvents(s: BuildSnapshot): void {
   // Party / Co-op Drawer
   document.getElementById("btn-open-party")?.addEventListener("click", async () => {
     try {
-      if (!state.partyState) {
-        state.partyState = await api.partyAction({ op: "get" });
-        render();
-      }
+      state.partyState = await api.partyAction({ op: "get" });
+      render();
       openDialog("dlg-party");
     } catch (err) {
       showToast((err as Error).message);
@@ -4459,6 +4607,7 @@ function bindEvents(s: BuildSnapshot): void {
   if (state.tab === "calcs") bindCalcsView(getCalcsCtx());
   if (state.tab === "compare") bindCompareView(getCompareCtx(s));
   if (state.tab === "plan") bindPlanView(getPlanCtx(s));
+  if (state.tab === "skills" || state.tab === "tree") bindOptimizers(getPlanCtx(s));
 }
 
 // Global keyboard shortcuts: Ctrl+K (Ask), Ctrl+Z/Ctrl+Y (Undo/Redo), Ctrl+V (Check Item outside inputs)
@@ -4472,28 +4621,12 @@ window.addEventListener("keydown", async (e) => {
   }
   const active = document.activeElement?.tagName;
   if (active === "INPUT" || active === "TEXTAREA" || active === "SELECT") return;
-  if (k === "z" && !e.shiftKey && state.health?.canUndo) {
+  if (k === "z" && !e.shiftKey) {
     e.preventDefault();
-    try {
-      state.snapshot = await api.undo();
-      await ensureTreeStatic(state.snapshot.tree.treeVersion);
-      await refreshHealth();
-      showToast("Undid last change");
-      render();
-    } catch {
-      // ignore
-    }
-  } else if ((k === "y" || (k === "z" && e.shiftKey)) && state.health?.canRedo) {
+    await stepHistory(1);
+  } else if (k === "y" || k === "z") {
     e.preventDefault();
-    try {
-      state.snapshot = await api.redo();
-      await ensureTreeStatic(state.snapshot.tree.treeVersion);
-      await refreshHealth();
-      showToast("Redid change");
-      render();
-    } catch {
-      // ignore
-    }
+    await stepHistory(-1);
   }
 });
 

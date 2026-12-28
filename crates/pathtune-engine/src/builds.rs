@@ -441,6 +441,22 @@ pub fn save_import_to(root: &Path, name: &str, xml: &str) -> Result<SavedBuildMe
     }
 }
 
+/// Saves under a new file name, never over an existing file.
+pub fn save_new_build(root: &Path, name: &str, xml: &str) -> Result<SavedBuildMeta, EngineError> {
+    let stem: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || " _-()".contains(c) { c } else { '_' })
+        .collect();
+    let stem = stem.trim();
+    let mut rel = format!("{}.xml", stem);
+    let mut idx = 2;
+    while root.join(&rel).exists() {
+        rel = format!("{} {}.xml", stem, idx);
+        idx += 1;
+    }
+    save_build_to(root, &rel, xml)
+}
+
 pub fn read_build_from(root: &Path, rel_path: &str) -> Result<(String, String), EngineError> {
     let safe_rel = sanitize_rel_path(rel_path, true)?;
     let full = root.join(&safe_rel);

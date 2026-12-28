@@ -12,7 +12,7 @@
   --border-strong: #343b49;
   --text-primary: #eceef2;
   --text-secondary: #9aa3b2;
-  --text-muted: #707989;
+  --text-muted: #8e97a8;
   --accent-neutral: #eceef2;
   --accent-neutral-fg: #111317;
   --positive: #2da46e;
@@ -43,7 +43,7 @@
   --border-strong: #a7b0c0;
   --text-primary: #21252e;
   --text-secondary: #465061;
-  --text-muted: #5d677a;
+  --text-muted: #505a6c;
   --accent-neutral: #2b313e;
   --accent-neutral-fg: #ebedf1;
   --positive: #1d6b47;
@@ -1977,8 +1977,14 @@ dialog[open] {
     flex-wrap: nowrap;
     overflow-x: auto;
     gap: 4px;
-    padding-bottom: 2px;
+    padding: 0 24px 2px 0;
     scrollbar-width: thin;
+    /* Faded edge: more tabs to the right */
+    mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  }
+  .content {
+    scroll-margin-top: 32px;
+    min-height: calc(100dvh - 96px);
   }
   .rail-nav li {
     flex-shrink: 0;
@@ -3174,4 +3180,137 @@ html {
 
 .cmp-assumptions-grid .assumption-chip {
   cursor: default;
+}
+
+/* v1.7.0 Undo history, Try Changes, optimizers, party ticks */
+.undo-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px;
+}
+
+.undo-row #btn-undo {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  height: auto;
+  white-space: normal;
+  text-align: left;
+}
+
+.undo-history .btn {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.undo-history {
+  font-size: 12px;
+}
+
+.undo-history summary,
+.party-advanced summary,
+.tree-planner summary {
+  cursor: pointer;
+}
+
+.undo-history p {
+  margin: 4px 0;
+}
+
+.undo-history ol {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.undo-history .btn {
+  width: 100%;
+  text-align: left;
+}
+
+.try-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  border-top: 2px solid var(--caution);
+  background: var(--bg-elevated);
+}
+
+.opening-build {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--bg-canvas) 82%, transparent);
+}
+
+.swap-sets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 18px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.swap-sets ul {
+  margin: 2px 0 0;
+  padding-left: 16px;
+}
+
+.tree-planner {
+  display: block;
+  padding: 9px 12px;
+}
+
+.content:has(> .tree-wrap) {
+  gap: 10px;
+}
+
+/* The message must not cover the Try Changes buttons */
+body:has(#try-bar) .toast {
+  bottom: 96px;
+}
+
+.party-ticks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 6px 16px;
+  margin: 8px 0;
+}
+
+.party-ticks .checkbox-inline {
+  align-items: flex-start;
+}
+
+.tree-canvas:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+@media (max-width: 719px) {
+  .swap-sets {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -17,7 +17,7 @@ pub enum EngineError {
     Spawn(String),
     #[error("worker IPC failed: {0}")]
     Ipc(String),
-    #[error("PoB 2 engine error: {0}")]
+    #[error("{0}")]
     Lua(String),
     #[error("share code error: {0}")]
     ShareCode(#[from] crate::share_code::ShareCodeError),
@@ -93,12 +93,25 @@ pub struct HealthStatus {
     pub build_rev: u64,
     pub can_undo: bool,
     pub can_redo: bool,
+    /// Plain names of the last ten changes, newest first (F06). The first one is what Undo takes back.
+    pub history: Vec<String>,
+    pub redo_label: Option<String>,
+    /// Present while the player is trying changes (F11).
+    pub sandbox: Option<SandboxStatus>,
     pub xml_hash: String,
     /// Plain-English message when a saved build could not be opened at start-up.
     pub startup_notice: Option<String>,
     /// File opened at start-up, reported only while the build is still unchanged.
     pub startup_path: Option<String>,
     pub cache: CacheStats,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SandboxStatus {
+    pub changes: usize,
+    /// `vitals` of the build before the first tried change.
+    pub before: Value,
 }
 
 /// Removes raw Lua file paths and stack traces from errors shown to players (B22).
@@ -240,7 +253,28 @@ struct WorkerResponse {
     error: Option<String>,
     #[serde(rename = "calcMs")]
     calc_ms: Option<f64>,
+    /// Plain name of the change this command made, such as "equipped The Leviathan"
+    change: Option<String>,
 }
+
+/// One undo or redo step: the build to go back to, and the change that leads away from it.
+#[derive(Clone)]
+struct Step {
+    xml: String,
+    name: String,
+    label: String,
+}
+
+/// Everything "Discard" needs to put the build back exactly as it was.
+struct Sandbox {
+    xml: String,
+    name: String,
+    before: Value,
+    undo_stack: VecDeque<Step>,
+    redo_stack: Vec<Step>,
+}
+
+const MAX_UNDO: usize = 40;
 
 struct WorkerProc {
     child: Child,
@@ -257,8 +291,9 @@ struct State {
     respawn_count: u32,
     build_rev: u64,
     active_xml: Option<(String, String)>,
-    undo_stack: VecDeque<(String, String)>,
-    redo_stack: Vec<(String, String)>,
+    undo_stack: VecDeque<Step>,
+    redo_stack: Vec<Step>,
+    sandbox: Option<Sandbox>,
     last_snapshot: Option<Value>,
     stderr_tail: Arc<Mutex<VecDeque<String>>>,
 }
@@ -318,8 +353,9 @@ impl EngineSupervisor {
                 respawn_count: 0,
                 build_rev: 0,
                 active_xml: None,
-                undo_stack: VecDeque::with_capacity(40),
+                undo_stack: VecDeque::with_capacity(MAX_UNDO),
                 redo_stack: Vec::new(),
+                sandbox: None,
                 last_snapshot: None,
                 stderr_tail: Arc::new(Mutex::new(VecDeque::with_capacity(120))),
             }),
@@ -533,7 +569,10 @@ impl EngineSupervisor {
                         return Err(EngineError::Lua(sanitize_lua_error(&raw_err)));
                     }
                     let data = resp.data.unwrap_or(Value::Null);
+                    let label = resp.change.unwrap_or_else(|| "changed the build".into());
                     if mutates {
+                        // Party changes answer with { party, snapshot }
+                        let snapshot = data.get("snapshot").unwrap_or(&data);
                         if cmd == "load_xml" {
                             // Post-load export_xml health check BEFORE touching active_xml/last_snapshot/undo_stack (B02)
                             let exp_id = st.next_id;
@@ -583,7 +622,7 @@ impl EngineSupervisor {
                             if let Ok(exp) = exp {
                                 if exp.ok {
                                     if let Some(xml) = exp.data.and_then(|d| d.get("xml").and_then(|x| x.as_str()).map(String::from)) {
-                                        let name = data
+                                        let name = snapshot
                                             .get("meta")
                                             .and_then(|m| m.get("name"))
                                             .and_then(|x| x.as_str())
@@ -595,17 +634,18 @@ impl EngineSupervisor {
                             }
                         }
                         st.build_rev += 1;
-                        st.last_snapshot = Some(data.clone());
+                        st.last_snapshot = Some(snapshot.clone());
                         if clear_history {
                             st.undo_stack.clear();
                             st.redo_stack.clear();
+                            st.sandbox = None;
                         } else if record_undo {
                             if let Some(prev) = prev_xml {
                                 if st.active_xml.as_ref() != Some(&prev) {
-                                    if st.undo_stack.len() >= 40 {
+                                    if st.undo_stack.len() >= MAX_UNDO {
                                         st.undo_stack.pop_front();
                                     }
-                                    st.undo_stack.push_back(prev);
+                                    st.undo_stack.push_back(Step { xml: prev.0, name: prev.1, label });
                                     st.redo_stack.clear();
                                 }
                             }
@@ -660,6 +700,12 @@ impl EngineSupervisor {
             build_rev: st.build_rev,
             can_undo: !st.undo_stack.is_empty(),
             can_redo: !st.redo_stack.is_empty(),
+            history: st.undo_stack.iter().rev().take(10).map(|s| s.label.clone()).collect(),
+            redo_label: st.redo_stack.last().map(|s| s.label.clone()),
+            sandbox: st.sandbox.as_ref().map(|s| SandboxStatus {
+                changes: st.undo_stack.len(),
+                before: s.before.clone(),
+            }),
             xml_hash,
             startup_notice: self.startup_notice.lock().unwrap().clone(),
             startup_path,
@@ -1158,6 +1204,21 @@ impl EngineSupervisor {
         self.cached_worker_call("survival_fixes", json!({}))
     }
 
+    pub fn support_swaps(&self, params: Value) -> Result<Value, EngineError> {
+        self.cached_worker_call("support_swaps", params)
+    }
+
+    pub fn tree_plan(&self, mut params: Value) -> Result<Value, EngineError> {
+        params["op"] = json!("plan");
+        self.cached_worker_call("tree_action", params)
+    }
+
+    pub fn tree_apply_plan(&self, mut params: Value) -> Result<Value, EngineError> {
+        params["op"] = json!("apply_plan");
+        let (snap, _) = self.call_worker("tree_action", params, true)?;
+        Ok(snap)
+    }
+
     pub fn budget_plan(&self, params: Value) -> Result<Value, EngineError> {
         self.cached_worker_call("budget_plan", params)
     }
@@ -1179,46 +1240,158 @@ impl EngineSupervisor {
         Ok(json!({ "url": url, "bytes": bytes }))
     }
 
+    /// Loads a build that was open before, without touching the undo history.
+    fn reload(&self, xml: &str, name: &str) -> Result<Value, EngineError> {
+        let (snap, _) = self.call_worker_inner("load_xml", json!({ "xml": xml, "name": name }), true, false, false)?;
+        Ok(snap)
+    }
+
     pub fn undo(&self) -> Result<Value, EngineError> {
-        let target = {
-            let mut st = self.state.lock().unwrap();
-            let Some(prev) = st.undo_stack.pop_back() else {
+        self.undo_steps(1)
+    }
+
+    /// Takes back the last `steps` changes at once (F06).
+    pub fn undo_steps(&self, steps: usize) -> Result<Value, EngineError> {
+        let (target, undone, before) = {
+            let st = self.state.lock().unwrap();
+            let steps = steps.max(1);
+            if st.undo_stack.is_empty() {
                 return Err(EngineError::Lua("Nothing to undo.".into()));
-            };
-            if let Some(cur) = st.active_xml.clone() {
-                st.redo_stack.push(cur);
             }
-            prev
+            if steps > st.undo_stack.len() {
+                return Err(EngineError::Lua("That change is no longer in the list.".into()));
+            }
+            let keep = st.undo_stack.len() - steps;
+            // The state after each undone change is the state before the next one
+            let mut after: Vec<(String, String)> = st.undo_stack.iter().skip(keep + 1).map(|s| (s.xml.clone(), s.name.clone())).collect();
+            after.extend(st.active_xml.clone());
+            let undone: Vec<Step> = st
+                .undo_stack
+                .iter()
+                .skip(keep)
+                .zip(after)
+                .map(|(s, (xml, name))| Step { xml, name, label: s.label.clone() })
+                .rev()
+                .collect();
+            (st.undo_stack[keep].clone(), undone, keep)
         };
-        let (snap, _) = self.call_worker_inner(
-            "load_xml",
-            json!({ "xml": target.0, "name": target.1 }),
-            true,
-            false,
-            false,
-        )?;
+        let snap = self.reload(&target.xml, &target.name)?;
+        let mut st = self.state.lock().unwrap();
+        st.undo_stack.truncate(before);
+        st.redo_stack.extend(undone);
         Ok(snap)
     }
 
     pub fn redo(&self) -> Result<Value, EngineError> {
-        let target = {
-            let mut st = self.state.lock().unwrap();
-            let Some(next) = st.redo_stack.pop() else {
+        let (next, cur) = {
+            let st = self.state.lock().unwrap();
+            let Some(next) = st.redo_stack.last().cloned() else {
                 return Err(EngineError::Lua("Nothing to redo.".into()));
             };
-            if let Some(cur) = st.active_xml.clone() {
-                st.undo_stack.push_back(cur);
-            }
-            next
+            (next, st.active_xml.clone())
         };
-        let (snap, _) = self.call_worker_inner(
-            "load_xml",
-            json!({ "xml": target.0, "name": target.1 }),
-            true,
-            false,
-            false,
-        )?;
+        let snap = self.reload(&next.xml, &next.name)?;
+        let mut st = self.state.lock().unwrap();
+        st.redo_stack.pop();
+        if let Some((xml, name)) = cur {
+            st.undo_stack.push_back(Step { xml, name, label: next.label });
+        }
         Ok(snap)
+    }
+
+    /// "Try Changes" (F11): from here on every change can be thrown away together.
+    pub fn sandbox_begin(&self) -> Result<Value, EngineError> {
+        let snap = self.get_snapshot()?;
+        let mut st = self.state.lock().unwrap();
+        if st.sandbox.is_some() {
+            return Err(EngineError::Lua("You are already trying changes.".into()));
+        }
+        let Some((xml, name)) = st.active_xml.clone() else {
+            return Err(EngineError::Lua("Open a build first.".into()));
+        };
+        let undo_stack = std::mem::take(&mut st.undo_stack);
+        let redo_stack = std::mem::take(&mut st.redo_stack);
+        st.sandbox = Some(Sandbox { xml, name, before: snap["vitals"].clone(), undo_stack, redo_stack });
+        Ok(snap)
+    }
+
+    /// Keeps the tried changes. Together they become one Undo step.
+    pub fn sandbox_apply(&self) -> Result<Value, EngineError> {
+        {
+            let mut st = self.state.lock().unwrap();
+            let Some(sb) = st.sandbox.take() else {
+                return Err(EngineError::Lua("You are not trying changes right now.".into()));
+            };
+            let tried = std::mem::replace(&mut st.undo_stack, sb.undo_stack);
+            if tried.is_empty() {
+                st.redo_stack = sb.redo_stack;
+            } else {
+                st.redo_stack.clear();
+                if st.undo_stack.len() >= MAX_UNDO {
+                    st.undo_stack.pop_front();
+                }
+                let label = match tried.len() {
+                    1 => tried[0].label.clone(),
+                    n => format!("applied {} tried changes", n),
+                };
+                st.undo_stack.push_back(Step { xml: sb.xml, name: sb.name, label });
+            }
+        }
+        self.get_snapshot()
+    }
+
+    /// Throws the tried changes away and brings back the build, its Undo list and its Redo list.
+    pub fn sandbox_discard(&self) -> Result<Value, EngineError> {
+        let (xml, name) = {
+            let st = self.state.lock().unwrap();
+            let Some(sb) = st.sandbox.as_ref() else {
+                return Err(EngineError::Lua("You are not trying changes right now.".into()));
+            };
+            (sb.xml.clone(), sb.name.clone())
+        };
+        let snap = self.reload(&xml, &name)?;
+        let mut st = self.state.lock().unwrap();
+        if let Some(sb) = st.sandbox.take() {
+            st.active_xml = Some((sb.xml, sb.name));
+            st.undo_stack = sb.undo_stack;
+            st.redo_stack = sb.redo_stack;
+        }
+        Ok(snap)
+    }
+
+    /// Saves the tried build as a new file, then brings back the original.
+    pub fn sandbox_save_copy(&self, root: &Path) -> Result<Value, EngineError> {
+        let name = match self.state.lock().unwrap().sandbox.as_ref() {
+            Some(sb) => sb.name.clone(),
+            None => return Err(EngineError::Lua("You are not trying changes right now.".into())),
+        };
+        let saved = crate::builds::save_new_build(root, &format!("{} (Tried changes)", name), &self.export_xml()?)?;
+        let mut snap = self.sandbox_discard()?;
+        snap["savedRelPath"] = json!(saved.rel_path);
+        Ok(snap)
+    }
+
+    pub fn sandbox(&self, op: &str) -> Result<Value, EngineError> {
+        match op {
+            "begin" => self.sandbox_begin(),
+            "apply" => self.sandbox_apply(),
+            "discard" => self.sandbox_discard(),
+            "copy" => self.sandbox_save_copy(&crate::active_builds_dir().0),
+            _ => Err(EngineError::Lua("Unknown choice.".into())),
+        }
+    }
+
+    /// Writes the open build to My Builds. Tried changes never reach the player's file this way.
+    pub fn save_build(&self, root: &Path, rel_path: &str, name: Option<&str>) -> Result<crate::SavedBuildMeta, EngineError> {
+        if self.state.lock().unwrap().sandbox.is_some() {
+            return Err(EngineError::Lua(
+                "You are trying changes. Choose Apply All, Save as Copy or Discard first.".into(),
+            ));
+        }
+        if let Some(n) = name.filter(|s| !s.trim().is_empty()) {
+            let _ = self.set_character(json!({ "name": n }));
+        }
+        crate::save_build_to(root, rel_path, &self.export_xml()?)
     }
 
     pub fn ask(&self, query: &str) -> Result<AskResponse, EngineError> {

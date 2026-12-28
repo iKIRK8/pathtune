@@ -120,12 +120,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v1.6.0-beta)
+      - name: Publish GitHub Release (v1.7.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.6.0-beta"
+          $tag = "v1.7.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -135,19 +135,19 @@ jobs:
             gh release upload $tag $files --clobber
           } else {
             @(
-              "**PathTune $tag - Windows Installer (Survive and Upgrade)**"
+              "**PathTune $tag - Windows Installer (Safe Experiments)**"
               ""
-              "What's new in ``v1.6.0-beta``:"
-              "- **Why do I die to bosses?** - The new Survive & Upgrade tab shows your weakest hit type, why it is weak, and up to three tested fixes. You can also type in a hit and see if you live."
-              "- **What should I do or buy next?** - Pick a goal and a budget. PathTune tests free changes first, then crafts, then makes trade searches capped at your price."
-              "- **Worst, Typical and Best case** - Switch what your damage assumes with one click. Compare now shows what both builds assume side by side."
-              "- **A better Ask box** - It understands more questions, and says so when it cannot answer."
-              "- **Correct numbers** - Minion skills show the damage of one minion, refund previews match the real refund, and the passive points left are right for your level."
+              "What's new in ``v1.7.0-beta``:"
+              "- **Try Changes** - Test as many changes as you like and see the total before and after. Then keep them all, save them as a new build, or drop them all."
+              "- **Better supports** - Finds the best one-gem and two-gem support changes for your main skill, and shows your supports now beside the new ones."
+              "- **Spend My Points** - Pick a goal, how many points you have and how many you would refund. PathTune makes up to three connected plans you can see on the tree."
+              "- **Clear Undo** - The Undo button says what it will undo, and you can go back up to ten changes with one click."
+              "- **Easier to use** - Tick common party buffs instead of pasting lines, tree names no longer cover each other, the tree works with the keyboard, and grey text is easier to read."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_1.6.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_1.7.0_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; if Windows SmartScreen appears, click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v1.6.0`` badge in top-left)."
+              "3. Launch **PathTune** (``v1.7.0`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

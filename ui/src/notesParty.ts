@@ -94,8 +94,20 @@ export function renderPartyDialog(party: PartyState | null, esc: (v: unknown) =>
         <form method="dialog"><button type="submit" class="btn btn-sm">Close</button></form>
       </div>
       <p class="muted small-label" style="margin-bottom:10px;">
-        Model buffs from a teammate (aura bot, curse bot, warcry support) without modifying your own gear or skill tree.
+        Tick what your teammates do. Your own gear and skills stay the same.
       </p>
+      <div class="party-ticks">
+        ${(p.common || [])
+          .map(
+            (c) => `<label class="checkbox-inline"><input type="checkbox" class="party-common" value="${esc(c.id)}" ${c.on ? "checked" : ""} />
+              <span><strong>${esc(c.label)}</strong><span class="text-muted"> ${esc(c.detail)}</span></span></label>`
+          )
+          .join("")}
+      </div>
+      <p class="muted small-label">Curse numbers are for a level 20 gem without bonuses. An enemy can only have a few curses at once, and your own come first.</p>
+      <details class="party-advanced">
+      <summary>Advanced: paste lines from Path of Building</summary>
+      <p class="muted small-label">For auras, warcries and links, ask your teammate to open their build in Path of Building, go to the Party tab and copy the lines.</p>
       <div class="party-grid">
         <label><span class="field-label">Party Auras</span>
           <textarea id="party-auras" rows="3" class="field-textarea" placeholder="Paste PoB Aura buff lines...">${esc(p.auras)}</textarea>
@@ -116,6 +128,7 @@ export function renderPartyDialog(party: PartyState | null, esc: (v: unknown) =>
           <textarea id="party-enemy-mods" rows="2" class="field-textarea" placeholder="Paste formatted PoB enemy mods...">${esc(p.enemyMods)}</textarea>
         </label>
       </div>
+      </details>
       <div class="btn-row" style="margin-top:12px;justify-content:space-between;">
         <button type="button" id="btn-party-clear" class="btn btn-sm btn-danger">Clear All Party Buffs</button>
         <button type="button" id="btn-party-apply" class="btn btn-sm btn-primary">Apply &amp; Recalculate</button>
@@ -144,6 +157,7 @@ export function bindPartyDialog(
         links: (document.getElementById("party-links") as HTMLTextAreaElement)?.value || "",
         enemyCond: (document.getElementById("party-enemy-cond") as HTMLTextAreaElement)?.value || "",
         enemyMods: (document.getElementById("party-enemy-mods") as HTMLTextAreaElement)?.value || "",
+        common: Array.from(document.querySelectorAll<HTMLInputElement>(".party-common:checked"), (el) => el.value),
       };
       const res = await api.partyAction(payload);
       (document.getElementById("dlg-party") as HTMLDialogElement | null)?.close();

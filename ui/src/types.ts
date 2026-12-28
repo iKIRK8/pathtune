@@ -134,6 +134,53 @@ export interface SurvivalFixes {
   fixes: UpgradeStep[];
 }
 
+export interface SupportSwaps {
+  groupIndex?: number;
+  skillName?: string;
+  emptyReason?: string;
+  checkedGems: number;
+  checkedPairs: number;
+  skippedLineage: number;
+  current: Array<{ gemIndex: number; name: string; level: number }>;
+  swaps: Array<{
+    before: UpgradeMeasure;
+    after: UpgradeMeasure;
+    dpsPct: number;
+    ehpPct: number;
+    hitPct: number;
+    changes: Array<{ from?: string; to: string; level: number; lineage: boolean }>;
+    apply: { groupIndex: number; gems: Array<{ gemIndex: number; gemId: string; level: number }> };
+  }>;
+}
+
+export interface PlanNode {
+  nodeId: number;
+  name: string;
+  type: string;
+  noChange?: boolean;
+}
+
+export interface TreePlan {
+  points: number;
+  before: UpgradeMeasure;
+  after: UpgradeMeasure;
+  dpsPct: number;
+  ehpPct: number;
+  hitPct: number;
+  add: PlanNode[];
+  remove: PlanNode[];
+  apply: { refunds: number[]; adds: number[] };
+}
+
+export interface TreePlans {
+  goal: BudgetPlan["goal"];
+  points: number;
+  refunds: number;
+  unspentPoints: number;
+  plans: TreePlan[];
+  noChange: PlanNode[];
+}
+
 export interface BudgetPlan {
   goal: "survive" | "damage" | "balanced";
   budget?: number;
@@ -586,6 +633,11 @@ export interface HealthStatus {
   buildRev: number;
   canUndo: boolean;
   canRedo: boolean;
+  /** Last ten changes in plain words, newest first. */
+  history?: string[];
+  redoLabel?: string | null;
+  /** Set while the player is trying changes. */
+  sandbox?: { changes: number; before: Vitals } | null;
   xmlHash?: string;
   startupNotice?: string | null;
   startupPath?: string | null;
@@ -992,6 +1044,7 @@ export interface PartyState {
   enemyCond: string;
   enemyMods: string;
   appendNotReplace: boolean;
+  common?: Array<{ id: string; label: string; detail: string; on: boolean }>;
 }
 
 export interface PoeCharacterSummary {

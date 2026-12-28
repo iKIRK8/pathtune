@@ -443,9 +443,14 @@ async fn set_loadout(State(st): State<Arc<AppState>>, Json(req): Json<Value>) ->
     Ok(Json(snap))
 }
 
-async fn build_undo(State(st): State<Arc<AppState>>) -> ApiResult {
+#[derive(Deserialize)]
+struct UndoQuery {
+    steps: Option<usize>,
+}
+
+async fn build_undo(State(st): State<Arc<AppState>>, Query(q): Query<UndoQuery>) -> ApiResult {
     let eng = st.engine.clone();
-    let snap = tokio::task::spawn_blocking(move || eng.undo())
+    let snap = tokio::task::spawn_blocking(move || eng.undo_steps(q.steps.unwrap_or(1)))
         .await
         .map_err(|e| EngineError::Ipc(e.to_string()))??;
     Ok(Json(snap))
@@ -479,12 +484,8 @@ async fn library_save(
 ) -> ApiResult {
     let eng = st.engine.clone();
     let res = tokio::task::spawn_blocking(move || {
-        if let Some(n) = req.name.as_deref().filter(|s| !s.trim().is_empty()) {
-            let _ = eng.set_character(json!({ "name": n }));
-        }
-        let xml = eng.export_xml()?;
         let (dir, _) = pathtune_engine::active_builds_dir();
-        let meta = pathtune_engine::save_build_to(&dir, &req.rel_path, &xml)?;
+        let meta = eng.save_build(&dir, &req.rel_path, req.name.as_deref())?;
         let lib = pathtune_engine::list_library()?;
         Ok::<_, EngineError>(json!({ "saved": meta, "library": lib }))
     })
@@ -876,6 +877,43 @@ async fn survival_fixes(State(st): State<Arc<AppState>>) -> ApiResult {
     Ok(Json(data))
 }
 
+async fn support_swaps(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.support_swaps(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn tree_plan(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let data = tokio::task::spawn_blocking(move || eng.tree_plan(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
+async fn tree_apply_plan(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || eng.tree_apply_plan(req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
+#[derive(Deserialize)]
+struct SandboxReq {
+    op: String,
+}
+
+async fn sandbox(State(st): State<Arc<AppState>>, Json(req): Json<SandboxReq>) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || eng.sandbox(&req.op))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
 async fn budget_plan(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
     let eng = st.engine.clone();
     let data = tokio::task::spawn_blocking(move || eng.budget_plan(req))
@@ -1048,6 +1086,10 @@ async fn main() {
         .route("/api/build/coach", get(coach_analyze))
         .route("/api/build/survival-fixes", get(survival_fixes))
         .route("/api/build/budget-plan", post(budget_plan))
+        .route("/api/build/support-swaps", post(support_swaps))
+        .route("/api/tree/plan", post(tree_plan))
+        .route("/api/tree/apply-plan", post(tree_apply_plan))
+        .route("/api/build/sandbox", post(sandbox))
         .route("/api/build/undo", post(build_undo))
         .route("/api/build/redo", post(build_redo))
         .route("/api/oauth/prepare", post(oauth_prepare))

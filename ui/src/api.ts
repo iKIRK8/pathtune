@@ -357,10 +357,10 @@ export const api = {
     });
   },
 
-  async undo(): Promise<BuildSnapshot> {
-    const t = tauriInvoke<BuildSnapshot>("build_undo");
+  async undo(steps = 1): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("build_undo", { steps });
     if (t) return t;
-    return httpJson<BuildSnapshot>("/api/build/undo", { method: "POST" });
+    return httpJson<BuildSnapshot>(`/api/build/undo?steps=${steps}`, { method: "POST" });
   },
 
   async redo(): Promise<BuildSnapshot> {
@@ -712,6 +712,33 @@ export const api = {
       method: "POST",
       body: JSON.stringify(params),
     });
+  },
+
+  async supportSwaps(lineage: boolean): Promise<import("./types").SupportSwaps> {
+    const t = tauriInvoke<import("./types").SupportSwaps>("support_swaps", { params: { lineage } });
+    if (t) return t;
+    return httpJson<import("./types").SupportSwaps>("/api/build/support-swaps", {
+      method: "POST",
+      body: JSON.stringify({ lineage }),
+    });
+  },
+
+  async treePlan(params: { goal: string; points: number; refunds: number }): Promise<import("./types").TreePlans> {
+    const t = tauriInvoke<import("./types").TreePlans>("tree_plan", { params });
+    if (t) return t;
+    return httpJson<import("./types").TreePlans>("/api/tree/plan", { method: "POST", body: JSON.stringify(params) });
+  },
+
+  async treeApplyPlan(params: { refunds: number[]; adds: number[] }): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("tree_apply_plan", { params });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/tree/apply-plan", { method: "POST", body: JSON.stringify(params) });
+  },
+
+  async sandbox(op: "begin" | "apply" | "discard" | "copy"): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("sandbox", { op });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/build/sandbox", { method: "POST", body: JSON.stringify({ op }) });
   },
 
   async guidesList(refresh = false): Promise<import("./types").GuidesState> {

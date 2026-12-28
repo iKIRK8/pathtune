@@ -3737,6 +3737,547 @@ function Upgrade.budgetPlan(params)
 		free = free, craft = craft, trade = trade, later = later, settings = settings }
 end
 
+-- ---------------------------------------------------------------------------
+-- Support Swap Optimizer (F07)
+-- ---------------------------------------------------------------------------
+
+-- Real result of putting other gems in some places of the group ({ [gemIndex] = gem }), then puts the old gems back.
+function Upgrade.tryGems(grp, changes)
+	local saved, gems = grp.gemList, {}
+	for i, gm in ipairs(saved) do gems[i] = gm end
+	for i, gm in pairs(changes) do gems[i] = gm end
+	grp.gemList = gems
+	build.skillsTab:ProcessSocketGroup(grp)
+	local ok, env = pcall(build.calcsTab.calcs.buildOutput, build, "MAIN")
+	grp.gemList = saved
+	build.skillsTab:ProcessSocketGroup(grp)
+	return ok and env.player.output or nil
+end
+
+-- Two supports of one family cannot sit in the same skill (PoB 2's addBestSupport keeps only one of them)
+function Upgrade.sameFamily(a, b)
+	if a.id == b.id then return true end
+	for _, fa in ipairs(a.gemFamily or {}) do
+		for _, fb in ipairs(b.gemFamily or {}) do
+			if fa == fb then return true end
+		end
+	end
+	return false
+end
+
+function Upgrade.supportSwaps(params)
+	local gi = math.floor(num(build.mainSocketGroup or 1))
+	local grp = build.skillsTab.socketGroupList[gi]
+	local activeSkill = grp and findActiveSkillForGroup(grp)
+	local baseOut = build.calcsTab.mainOutput or {}
+	if not activeSkill or dpsOf(baseOut) <= 0 then
+		return { swaps = {}, current = {}, emptyReason = "Choose a damaging Main Skill first." }
+	end
+	local withLineage = params.lineage == true
+	local base = Upgrade.measure(baseOut)
+
+	local current, places, supports, used = {}, {}, {}, {}
+	for i, gm in ipairs(grp.gemList) do
+		local ge = gm.grantedEffect or (gm.gemData and gm.gemData.grantedEffect)
+		local name = stripColorCodes(gm.nameSpec or (ge and ge.name) or "")
+		if ge and ge.support then
+			supports[i] = ge
+			current[#current + 1] = { gemIndex = i, name = name, level = num(gm.level) }
+			local off = copyTable(gm, true)
+			off.enabled = false
+			local out = Upgrade.tryGems(grp, { [i] = off })
+			places[#places + 1] = { index = i, name = name, loss = out and dpsOf(baseOut) - dpsOf(out) or 0 }
+		end
+	end
+	for _, og in ipairs(build.skillsTab.socketGroupList) do
+		for _, gm in ipairs(og.gemList or {}) do
+			used[(gm.nameSpec or (gm.gemData and gm.gemData.name) or ""):lower()] = true
+		end
+	end
+	-- A skill holds at most 5 supports and 6 gems. Empty places are filled before anything is replaced.
+	for i = 1, math.min(5 - #current, 6 - #grp.gemList) do
+		places[#places + 1] = { index = #grp.gemList + i, loss = -math.huge }
+	end
+	table.sort(places, function(a, b)
+		if a.loss ~= b.loss then return a.loss < b.loss end
+		return a.index < b.index
+	end)
+
+	local candidates, skippedLineage = {}, 0
+	for _, g in pairs(data.gems) do
+		local ge = g.grantedEffect
+		if ge and ge.support and g.name and not used[g.name:lower()] then
+			local ok, fits = pcall(calcLib.canGrantedEffectSupportActiveSkill, ge, activeSkill)
+			if ok and fits then
+				if g.tags and g.tags.lineage and not withLineage then
+					skippedLineage = skippedLineage + 1
+				else
+					candidates[#candidates + 1] = { id = g.id, data = g, ge = ge, level = resolveSafeGemLevel(g), score = -math.huge }
+				end
+			end
+		end
+	end
+	table.sort(candidates, function(a, b) return a.id < b.id end)
+
+	local best, checkedPairs = {}, 0
+	-- Tests one or two gems in their places and keeps the best legal set of that size
+	local function test(gems)
+		local changes, taken = {}, {}
+		for _, x in ipairs(gems) do
+			changes[x.place.index] = newGemInstance(x.gem.data, x.gem.level, 0)
+			taken[x.place.index] = true
+		end
+		for n, x in ipairs(gems) do
+			for i, ge in pairs(supports) do
+				if not taken[i] and Upgrade.sameFamily(x.gem.ge, ge) then return nil end
+			end
+			for m = n + 1, #gems do
+				if Upgrade.sameFamily(x.gem.ge, gems[m].gem.ge) then return nil end
+			end
+		end
+		local out = Upgrade.tryGems(grp, changes)
+		if not out then return nil end
+		local score = Upgrade.score("damage", base, Upgrade.measure(out))
+		if score > (best[#gems] and best[#gems].score or 0.5) then
+			local step = Upgrade.step("damage", baseOut, out, { id = "swap_" .. #gems, changes = {}, apply = { groupIndex = gi, gems = {} } })
+			if step then
+				for i, x in ipairs(gems) do
+					step.changes[i] = { from = x.place.name, to = stripColorCodes(x.gem.data.name), level = x.gem.level, lineage = x.gem.data.tags and x.gem.data.tags.lineage == true or false }
+					step.apply.gems[i] = { gemIndex = x.place.index, gemId = x.gem.id, level = x.gem.level }
+				end
+				best[#gems] = step
+			end
+		end
+		return score
+	end
+	local function strongest()
+		table.sort(candidates, function(a, b)
+			if a.score ~= b.score then return a.score > b.score end
+			return a.id < b.id
+		end)
+	end
+
+	-- shortcut: every gem is tested in the weakest place, but only the strongest 20 in the others and the strongest
+	-- 12 as pairs in the 4 weakest places. The counts are shown to the player. Test all pairs if PoB ever gets much faster.
+	for _, c in ipairs(candidates) do
+		c.score = test({ { place = places[1], gem = c } }) or c.score
+	end
+	strongest()
+	for i = 1, math.min(20, #candidates) do
+		for p = 2, #places do
+			if places[p].name then
+				local s = test({ { place = places[p], gem = candidates[i] } })
+				if s and s > candidates[i].score then candidates[i].score = s end
+			end
+		end
+	end
+	strongest()
+	for p = 1, math.min(4, #places) do
+		for q = p + 1, math.min(4, #places) do
+			for i = 1, math.min(12, #candidates) do
+				for j = 1, math.min(12, #candidates) do
+					-- The order only matters when the gems replace different supports, and then not for the result
+					if i < j then
+						test({ { place = places[p], gem = candidates[i] }, { place = places[q], gem = candidates[j] } })
+						checkedPairs = checkedPairs + 1
+					end
+				end
+			end
+		end
+	end
+	build.calcsTab:BuildOutput()
+
+	local swaps = {}
+	if best[1] then swaps[1] = best[1] end
+	-- A second gem has to earn its place
+	if best[2] and best[2].score > (best[1] and best[1].score or 0) + 0.5 then swaps[#swaps + 1] = best[2] end
+	local main = activeSkill.activeEffect and activeSkill.activeEffect.grantedEffect
+	return {
+		groupIndex = gi, skillName = stripColorCodes(main and main.name or grp.label or "Main Skill"), current = current, swaps = swaps,
+		checkedGems = #candidates, checkedPairs = checkedPairs, skippedLineage = skippedLineage,
+	}
+end
+
+function Upgrade.applySupports(params)
+	local grp = build.skillsTab.socketGroupList[math.floor(num(params.groupIndex))]
+	if not grp then error("Invalid groupIndex") end
+	if type(params.gems) ~= "table" or #params.gems == 0 then error("No support gems to change.") end
+	local gems, supports = {}, 0
+	for i, gm in ipairs(grp.gemList) do gems[i] = gm end
+	for _, g in ipairs(params.gems) do
+		local gd = data.gems[tostring(g.gemId)]
+		if not (gd and gd.grantedEffect and gd.grantedEffect.support) then error("Support gem not found: " .. tostring(g.gemId)) end
+		local i = math.floor(num(g.gemIndex))
+		if i < 1 or i > #gems + 1 then error("Invalid gem index") end
+		gems[i] = newGemInstance(gd, g.level, g.quality or 0)
+	end
+	for _, gm in ipairs(gems) do
+		local ge = gm.grantedEffect or (gm.gemData and gm.gemData.grantedEffect)
+		if ge and ge.support then supports = supports + 1 end
+	end
+	if supports > 5 or #gems > 6 then error("A skill can hold at most 5 support gems.") end
+	grp.gemList = gems
+	build.skillsTab:ProcessSocketGroup(grp)
+	build.skillsTab:AddUndoState()
+end
+
+-- ---------------------------------------------------------------------------
+-- Spend My Points (F08)
+-- ---------------------------------------------------------------------------
+
+-- Refunds and then allocates with the same steps a player's clicks take, so the plan and the result are the same tree.
+function Upgrade.changeTree(refunds, adds)
+	local spec = build.spec
+	local prevMode = spec.allocMode
+	local state, jewels = spec:CreateUndoState(), copyTable(spec.jewels, true)
+	spec.allocMode = 0
+	local ok, err = pcall(function()
+		for _, id in ipairs(refunds or {}) do
+			local node = spec.nodes[tonumber(id)]
+			if node and node.alloc and not isStartNode(node) then spec:DeallocNode(node) end
+		end
+		for _, id in ipairs(adds or {}) do
+			local node = spec.nodes[tonumber(id)]
+			if not (node and (node.alloc or node.path)) then error("That passive can no longer be reached. Make a new plan.", 0) end
+			if not node.alloc then allocPassive(node) end
+		end
+	end)
+	spec.allocMode = prevMode
+	if not ok then
+		-- Half a plan is not a plan: put the tree back as it was
+		spec:RestoreUndoState(state)
+		spec.jewels = jewels
+		spec:BuildAllDependsAndPaths()
+		error(err, 0)
+	end
+end
+
+function Upgrade.nodeInfo(id, quiet)
+	local n = build.spec.nodes[id]
+	return { nodeId = id, name = stripColorCodes(n.dn or n.name or ""), type = n.type or "Normal", noChange = quiet and quiet[id] or nil }
+end
+
+function Upgrade.treePlans(params)
+	local goal = tostring(params.goal or "balanced")
+	if goal ~= "survive" and goal ~= "damage" and goal ~= "balanced" then error("Unknown goal: " .. goal) end
+	local unspent = Upgrade.unspentPoints()
+	local points = math.max(0, math.min(12, math.floor(tonumber(params.points) or unspent)))
+	local maxRefund = math.max(0, math.min(8, math.floor(tonumber(params.refunds) or 0)))
+	local spec = build.spec
+	local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
+	baseOut = baseOut or build.calcsTab.mainOutput
+	local base = Upgrade.measure(baseOut)
+	local function scoreOf(out) return Upgrade.score(goal, base, Upgrade.measure(out)) end
+	local before = {}
+	for id in pairs(spec.allocNodes) do before[id] = true end
+
+	local function mayRefund(n)
+		return n and not isStartNode(n) and (n.type == "Normal" or n.type == "Notable") and num(n.allocMode) == 0
+			and (n.ascendancyName or "") == "" and not n.isQuestReward and n.isFreeAllocate == nil
+	end
+
+	-- Allocated notables the numbers do not react to. They can still help in ways PoB 2 does not count.
+	local quiet, quietList = {}, {}
+	for id in pairs(before) do
+		local n = spec.nodes[id]
+		if n and n.type == "Notable" and mayRefund(n) then
+			local ok, out = pcall(calcFunc, { removeNodes = { [n] = true } })
+			local m = ok and out and Upgrade.measure(out)
+			if m and math.abs(pctDiff(m.dps, base.dps)) < 0.005 and math.abs(pctDiff(m.ehp, base.ehp)) < 0.005 and math.abs(pctDiff(m.hit, base.hit)) < 0.005 then
+				quiet[id] = true
+				quietList[#quietList + 1] = Upgrade.nodeInfo(id)
+			end
+		end
+	end
+	table.sort(quietList, function(a, b) return a.nodeId < b.nodeId end)
+
+	-- The refunds that cost least for the chosen goal, tried one after another up to the limit
+	local function cheapestRefunds()
+		local list, left = {}, maxRefund
+		while left > 0 do
+			local calc = build.calcsTab:GetMiscCalculator()
+			local best
+			for id in pairs(spec.allocNodes) do
+				local n = spec.nodes[id]
+				if mayRefund(n) and n.depends and #n.depends <= left then
+					local rem, ok = {}, true
+					for _, d in ipairs(n.depends) do
+						rem[d] = true
+						if not mayRefund(d) then ok = false end
+					end
+					local okRun, out = pcall(calc, { removeNodes = rem })
+					if ok and okRun and out and not Upgrade.breaks(baseOut, out) then
+						local perPoint = scoreOf(out) / #n.depends
+						if not best or perPoint > best.perPoint or (perPoint == best.perPoint and id < best.id) then
+							best = { id = id, perPoint = perPoint }
+						end
+					end
+				end
+			end
+			if not best then break end
+			-- The real refund can take more than the listed nodes (weapon-set and orphaned ones)
+			local gone = refundedNodes(spec.nodes[best.id])
+			local legal = #gone <= left
+			for _, id in ipairs(gone) do legal = legal and mayRefund(spec.nodes[id]) end
+			if not legal then break end
+			spec:DeallocNode(spec.nodes[best.id])
+			list[#list + 1] = { id = best.id, count = #gone }
+			left = left - #gone
+		end
+		return list
+	end
+
+	-- Takes the notable with the best gain per point until the points are used
+	local function spend(budget, skip)
+		local adds, current = {}, nil
+		while budget > 0 do
+			local calc, out0 = build.calcsTab:GetMiscCalculator()
+			current = current or scoreOf(out0)
+			local best
+			for _, n in ipairs(reachableNotables(math.min(budget, 7))) do
+				if n.type == "Notable" and (n.ascendancyName or "") == "" and not skip[n.id] then
+					local add = {}
+					for _, pn in ipairs(n.path) do add[pn] = true end
+					local ok, out = pcall(calc, { addNodes = add })
+					if ok and out and not Upgrade.breaks(baseOut, out) then
+						local gain = (scoreOf(out) - current) / #n.path
+						if gain > 0.02 and (not best or gain > best.gain) then best = { id = n.id, gain = gain, cost = #n.path, score = scoreOf(out) } end
+					end
+				end
+			end
+			if not best then break end
+			allocPassive(spec.nodes[best.id])
+			adds[#adds + 1] = best.id
+			budget, current = budget - best.cost, best.score
+		end
+		return adds, budget
+	end
+
+	-- Runs work() on the tree and always puts the tree back
+	local function onTree(work)
+		local state, jewels, prevMode = spec:CreateUndoState(), copyTable(spec.jewels, true), spec.allocMode
+		spec.allocMode = 0
+		local ok, a, b = pcall(work)
+		spec.allocMode = prevMode
+		spec:RestoreUndoState(state)
+		spec.jewels = jewels
+		spec:BuildAllDependsAndPaths()
+		if not ok then error(a, 0) end
+		return a, b
+	end
+
+	local function draft(refunds, skip)
+		local budget, roots, noAgain = points, {}, {}
+		for id in pairs(skip) do noAgain[id] = true end
+		for _, r in ipairs(refunds) do
+			budget = budget + r.count
+			roots[#roots + 1] = r.id
+			noAgain[r.id] = true
+		end
+		return onTree(function()
+			for _, id in ipairs(roots) do
+				if spec.nodes[id].alloc then spec:DeallocNode(spec.nodes[id]) end
+			end
+			return spend(budget, noAgain)
+		end)
+	end
+
+	local plans, seen = {}, {}
+	local function verify(refunds, adds)
+		if #adds == 0 then return end
+		local roots = {}
+		for _, r in ipairs(refunds) do roots[#roots + 1] = r.id end
+		local added, removed = {}, {}
+		local out = Upgrade.tryTree(function()
+			Upgrade.changeTree(roots, adds)
+			for id in pairs(spec.allocNodes) do if not before[id] then added[#added + 1] = id end end
+			for id in pairs(before) do if not spec.allocNodes[id] then removed[#removed + 1] = id end end
+		end)
+		table.sort(added)
+		table.sort(removed)
+		local key = table.concat(added, ",") .. "|" .. table.concat(removed, ",")
+		if #added == 0 or #removed > maxRefund or #added > points + #removed or seen[key] then return end
+		seen[key] = true
+		local step = Upgrade.step(goal, baseOut, out, { id = "tree_" .. (#plans + 1), points = #added - #removed, add = {}, remove = {}, apply = { refunds = roots, adds = adds } })
+		if not step then return end
+		for i, id in ipairs(added) do step.add[i] = Upgrade.nodeInfo(id) end
+		for i, id in ipairs(removed) do step.remove[i] = Upgrade.nodeInfo(id, quiet) end
+		plans[#plans + 1] = step
+	end
+
+	local refunds = maxRefund > 0 and onTree(cheapestRefunds) or {}
+	local first = points > 0 and draft({}, {}) or {}
+	verify({}, first)
+	if #refunds > 0 then
+		local adds, left = draft(refunds, {})
+		-- Do not refund points the plan does not use
+		while #refunds > 0 and left >= refunds[#refunds].count do
+			left = left - refunds[#refunds].count
+			table.remove(refunds)
+		end
+		verify(refunds, adds)
+		if #first == 0 then first = adds end
+	end
+	if first[1] then
+		verify(refunds, (draft(refunds, { [first[1]] = true })))
+		if #plans < 3 and #refunds > 0 and points > 0 then verify({}, (draft({}, { [first[1]] = true }))) end
+	end
+	table.sort(plans, byScore)
+	while #plans > 3 do table.remove(plans) end
+	build.calcsTab:BuildOutput()
+	return { goal = goal, points = points, refunds = maxRefund, unspentPoints = unspent, plans = plans, noChange = quietList }
+end
+
+-- ---------------------------------------------------------------------------
+-- Common party buffs (B23)
+-- Lines exported by the bundled PoB 2 for a level 20 gem without any curse or mark effect bonus.
+-- ---------------------------------------------------------------------------
+Upgrade.PARTY_COMMON = {
+	{ id = "elemental_weakness", label = "Elemental Weakness", detail = "Enemy has -59% to Fire, Cold and Lightning Resistance", curse = "Elemental Weakness\n100\nfalse\n-59|Skill:ElementalWeaknessPlayer|ElementalResist|BASE|-|-|type=GlobalEffect/effectType=Curse\n---" },
+	{ id = "despair", label = "Despair", detail = "Enemy has -49% to Chaos Resistance", curse = "Despair\n100\nfalse\n-49|Skill:DespairPlayer|ChaosResist|BASE|-|-|type=GlobalEffect/effectType=Curse\n---" },
+	{ id = "vulnerability", label = "Vulnerability", detail = "Hits ignore 19,210 of the enemy's Armour", curse = "Vulnerability\n100\nfalse\n19210|Skill:VulnerabilityPlayer|IgnoreArmour|BASE|-|-|type=GlobalEffect/effectType=Curse\n---" },
+	{ id = "enfeeble", label = "Enfeeble", detail = "Enemy deals 29% less damage", curse = "Enfeeble\n100\nfalse\n-29|Skill:EnfeeblePlayer|Damage|MORE|-|-|type=GlobalEffect/effectType=Curse\n---" },
+	{ id = "snipers_mark", label = "Sniper's Mark", detail = "+77% Critical Damage Bonus against the enemy", curse = "Sniper's Mark\n100\ntrue\n77|Skill:SnipersMarkPlayer|SelfCritMultiplier|BASE|-|-|type=GlobalEffect/effectType=Curse\n---" },
+	{ id = "intimidated", label = "Enemy is Intimidated", detail = "Enemy takes 10% increased damage", cond = "Condition:Intimidated" },
+	{ id = "unnerved", label = "Enemy is Unnerved", detail = "Enemy takes 10% increased Spell damage", cond = "Condition:Unnerved" },
+}
+Upgrade.CURSE_HEAD = "--- Curse Limit ---\n1"
+
+-- The plain text around a block, so a tick never touches lines the player pasted
+function Upgrade.findBlock(text, block)
+	local from, to = ("\n" .. text .. "\n"):find("\n" .. block .. "\n", 1, true)
+	return from, to and to - 2
+end
+
+function Upgrade.partyCommon(state)
+	local list = {}
+	for i, c in ipairs(Upgrade.PARTY_COMMON) do
+		list[i] = { id = c.id, label = c.label, detail = c.detail, on = Upgrade.findBlock(c.curse and state.curses or state.enemyCond, c.curse or c.cond) ~= nil }
+	end
+	return list
+end
+
+function Upgrade.setPartyCommon(state, ids)
+	local want = {}
+	for _, id in ipairs(ids) do want[id] = true end
+	for _, c in ipairs(Upgrade.PARTY_COMMON) do
+		local key, block = c.curse and "curses" or "enemyCond", c.curse or c.cond
+		local text = state[key]
+		local from, to = Upgrade.findBlock(text, block)
+		if want[c.id] and not from then
+			if c.curse and text == "" then text = Upgrade.CURSE_HEAD end
+			state[key] = (text == "" and "" or text .. (text:sub(-1) == "\n" and "" or "\n")) .. block
+		elseif from and not want[c.id] then
+			local head, tail = text:sub(1, math.max(0, from - 2)), text:sub(to + 2)
+			text = head .. (head ~= "" and tail ~= "" and "\n" or "") .. tail
+			state[key] = text == Upgrade.CURSE_HEAD and "" or text
+		end
+	end
+	return state
+end
+
+-- ---------------------------------------------------------------------------
+-- Plain names for changes (F06). Called before the change, while the old gem or passive can still be named.
+-- ---------------------------------------------------------------------------
+function Upgrade.changeName(cmd, params)
+	params = params or {}
+	local op = params.op
+	local function group(i)
+		local grp = build.skillsTab.socketGroupList[math.floor(num(i or params.groupIndex))]
+		if not grp then return "skill group" end
+		local first = grp.gemList and grp.gemList[1]
+		return stripColorCodes((grp.label or ""):match("%S") and grp.label or grp.displayLabel or (first and first.nameSpec) or "skill group")
+	end
+	local function gem()
+		local grp = build.skillsTab.socketGroupList[math.floor(num(params.groupIndex))]
+		local gm = grp and grp.gemList[math.floor(num(params.gemIndex))]
+		return gm and stripColorCodes(gm.nameSpec or "gem") or "gem"
+	end
+	local function newGem(id, name)
+		local gd = id and data.gems[tostring(id)]
+		return stripColorCodes(gd and gd.name or name or "gem")
+	end
+	local function item(raw)
+		local ok, it = pcall(function() return itemSummary(parseOrWrapItemText(raw, params.slotName)) end)
+		return ok and it.name ~= "" and it.name or "item"
+	end
+	local function bench()
+		local it = build.itemsTab.items[math.floor(num(params.itemId))]
+		return it and stripColorCodes(it.title or it.name or "item") or "item"
+	end
+	if cmd == "equip_item" then
+		return "equipped " .. item(params.rawText)
+	elseif cmd == "item_bench_action" then
+		if op == "equip_existing" then return "equipped " .. bench() end
+		if op == "save_raw" then return "stored " .. item(params.rawText) end
+		if op == "delete_item" then return "deleted " .. bench() end
+		if op == "toggle_slot_active" then return "turned " .. (params.active and "on " or "off ") .. tostring(params.slotName) end
+		if op == "socket_jewel" then
+			return params.rawText and ("socketed " .. item(params.rawText)) or num(params.itemId) > 0 and ("socketed " .. bench()) or "removed a jewel"
+		end
+	elseif cmd == "crafter_build_item" then
+		return "crafted an item"
+	elseif cmd == "set_weapon_set" then
+		return "switched to Weapon Set " .. (({ "I", "II", "III" })[num(params.set)] or "I")
+	elseif cmd == "set_config" then
+		if params.notes ~= nil then return "edited notes" end
+		if params.customMods ~= nil or params.customModsList ~= nil then return "edited custom modifiers" end
+		if params.enemyIsBoss ~= nil then return "set the enemy to " .. (params.enemyIsBoss == "None" and "normal monsters" or tostring(params.enemyIsBoss)) end
+		if params.options ~= nil or params.unset ~= nil then return "changed several settings" end
+		for _, v in ipairs(ConfigOptions) do
+			if v.var == params.key and v.label then
+				local label = stripColorCodes(v.label):gsub("%s*:%s*$", "")
+				if type(params.value) == "boolean" then return "turned " .. (params.value and "on" or "off") .. " \"" .. label .. "\"" end
+				return "changed \"" .. label .. "\""
+			end
+		end
+		return "changed a setting"
+	elseif cmd == "skill_action" then
+		if op == "select_main" then return "made " .. group() .. " the main skill" end
+		if op == "toggle_group" then return "turned " .. (params.enabled and "on " or "off ") .. group() end
+		if op == "toggle_gem" then return "turned " .. (params.enabled and "on " or "off ") .. gem() end
+		if op == "create_group" then return "added skill group " .. stripColorCodes(tostring(params.label or "")) end
+		if op == "delete_group" then return "deleted " .. group() end
+		if op == "reorder_group" then return "moved " .. group(params.fromIndex) end
+		if op == "rename_group" then return "renamed " .. group() end
+		if op == "add_gem" then return "added " .. newGem(params.gemId, params.gemName) end
+		if op == "remove_gem" then return "removed " .. gem() end
+		if op == "replace_gem" then return "swapped " .. gem() .. " for " .. newGem(params.gemId, params.gemName) end
+		if op == "set_gem_stats" then return "changed " .. gem() .. (params.level and (" to level " .. num(params.level)) or params.quality and (" to " .. num(params.quality) .. "% quality") or "") end
+		if op == "bulk_gem_level_quality" then return "changed all gem levels" end
+		if op == "paste_group" then return "pasted a skill group" end
+		if op == "apply_supports" then
+			local names = {}
+			for i, g in ipairs(params.gems or {}) do names[i] = newGem(g.gemId) end
+			return "added support " .. table.concat(names, " and ")
+		end
+		return "changed " .. group()
+	elseif cmd == "tree_action" then
+		if op == "apply_plan" then return "spent passive points" end
+		if op == "migrate_version" then return "updated the tree to the newest patch" end
+		if op == "set_alloc_mode" then return "changed the weapon set for new passives" end
+		local n = build.spec.nodes[num(params.nodeId)]
+		local name = n and stripColorCodes(n.dn or n.name or "") or "a passive"
+		if op == "toggle" then return (n and n.alloc and "refunded " or "allocated ") .. name end
+		if op == "set_attribute" then return "set an attribute passive to " .. tostring(params.attribute) end
+		return "changed " .. name
+	elseif cmd == "set_character" then
+		if params.classId ~= nil then return "changed class" end
+		if params.ascendClassId ~= nil then return "changed ascendancy" end
+		if params.level ~= nil then return "set level to " .. num(params.level) end
+		return "renamed the build"
+	elseif cmd == "set_loadout" then
+		return "switched stage" .. (params.name and (" to " .. stripColorCodes(tostring(params.name))) or "")
+	elseif cmd == "manage_sets" then
+		local verb = ({ new_loadout = "added", copy_loadout = "copied", rename_loadout = "renamed", delete_loadout = "deleted" })[op] or "changed"
+		return verb .. " a stage"
+	elseif cmd == "party_action" then
+		return op == "clear" and "cleared party buffs" or "changed party buffs"
+	elseif cmd == "merge_character_json" then
+		return "synced your character"
+	end
+end
+
 survivalSummary = Upgrade.survival
 
 -- Command dispatcher
@@ -3744,7 +4285,7 @@ dispatch = function(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "1.6.0",
+			version = "1.7.0",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -4520,6 +5061,8 @@ dispatch = function(cmd, params)
 			grp.gemList[mi] = replacement
 			build.skillsTab:ProcessSocketGroup(grp)
 			build.skillsTab:AddUndoState()
+		elseif op == "apply_supports" then
+			Upgrade.applySupports(params)
 		elseif op == "set_main_skill_context" then
 			local gi = math.floor(tonumber(params.groupIndex) or 0)
 			local grp = groups[gi]
@@ -6196,8 +6739,13 @@ dispatch = function(cmd, params)
 		}
 	elseif cmd == "party_action" then
 		local op = tostring(params.op or "get")
+		local function partyState()
+			local state = extractPartyState()
+			state.common = Upgrade.partyCommon(state)
+			return state
+		end
 		if op == "get" then
-			return extractPartyState()
+			return partyState()
 		elseif op == "clear" then
 			applyPartyState({
 				partyMemberStats = "",
@@ -6210,15 +6758,16 @@ dispatch = function(cmd, params)
 				appendNotReplace = false,
 			})
 			runRecalc()
-			return { party = extractPartyState(), snapshot = extractSnapshot() }
+			return { party = partyState(), snapshot = extractSnapshot() }
 		elseif op == "set" then
 			local cur = extractPartyState()
 			for _, k in ipairs({ "partyMemberStats", "auras", "curses", "warcries", "links", "enemyCond", "enemyMods", "appendNotReplace" }) do
 				if params[k] ~= nil then cur[k] = params[k] end
 			end
+			if type(params.common) == "table" then Upgrade.setPartyCommon(cur, params.common) end
 			applyPartyState(cur)
 			runRecalc()
-			return { party = extractPartyState(), snapshot = extractSnapshot() }
+			return { party = partyState(), snapshot = extractSnapshot() }
 		else
 			error("Unknown party_action op: " .. op)
 		end
@@ -6321,6 +6870,13 @@ dispatch = function(cmd, params)
 				top = top,
 				scores = scores,
 			}
+		elseif op == "plan" then
+			return Upgrade.treePlans(params)
+		elseif op == "apply_plan" then
+			Upgrade.changeTree(params.refunds, params.adds)
+			build.spec:AddUndoState()
+			runRecalc()
+			return extractSnapshot()
 		elseif op == "migrate_version" then
 			local targetVer = tostring(params.version or latestTreeVersion or "1_0")
 			if build.treeTab and build.treeTab.ConvertToVersion then
@@ -6489,6 +7045,8 @@ dispatch = function(cmd, params)
 		end
 	elseif cmd == "survival_fixes" then
 		return Upgrade.survivalFixes()
+	elseif cmd == "support_swaps" then
+		return Upgrade.supportSwaps(params)
 	elseif cmd == "budget_plan" then
 		return Upgrade.budgetPlan(params)
 	elseif cmd == "coach_analyze" then
@@ -6662,13 +7220,14 @@ while true do
 			rpc_out:flush()
 		else
 			local t0 = os.clock()
+			local named, change = pcall(Upgrade.changeName, req.cmd, req.params)
 			local ok, result = xpcall(function()
 				return dispatch(req.cmd, req.params)
 			end, debug.traceback)
 			local calcMs = (os.clock() - t0) * 1000
 			local payload
 			if ok then
-				payload = { id = req.id, ok = true, data = result, calcMs = calcMs }
+				payload = { id = req.id, ok = true, data = result, calcMs = calcMs, change = named and change or nil }
 			else
 				payload = { id = req.id, ok = false, error = stripColorCodes(tostring(result)), calcMs = calcMs }
 			end

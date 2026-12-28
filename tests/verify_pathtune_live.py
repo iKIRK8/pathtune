@@ -596,11 +596,127 @@ def main():
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v16_presets.png"), full_page=False)
         print("OK: v1.6 F04 presets verified")
 
+        # 14. v1.7: supports (F07), undo history (F06), points (F08), Try Changes (F11), party ticks (B23), tree keyboard
+        api_json("/api/build/load-golden", "POST", {"id": "invoker_monk"})
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.wait_for_selector("#btn-open-survival", timeout=15000)
+
+        def vitals():
+            v = api_json("/api/build/snapshot")["vitals"]
+            return {k: round(x, 6) for k, x in v.items() if isinstance(x, (int, float))}
+
+        def wait_undo(text):
+            page.wait_for_function(
+                "(t) => document.querySelector('#btn-undo')?.textContent.startsWith(t)", arg=text, timeout=30000
+            )
+
+        def promised_dps(row):
+            return row.locator(".plan-numbers strong").first.inner_text()
+
+        start = vitals()
+        page.click('[data-tab="skills"]')
+        page.click("#btn-find-swaps")
+        page.wait_for_selector("#support-swaps [data-support-swap]", timeout=60000)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v17_supports.png"), full_page=True)
+        row = page.locator("[data-support-swap]").first
+        promised = promised_dps(row)
+        row.locator("[data-swap-apply]").click()
+        wait_undo("Undo: ")
+        assert page.inner_text("#vital-dps").split()[0] == promised, f"F07 promised {promised}, got {page.inner_text('#vital-dps')}"
+        page.click("#btn-undo")
+        page.wait_for_function("() => document.querySelector('#btn-undo')?.disabled", timeout=30000)
+        assert vitals() == start, "F07 one Undo must bring everything back"
+        print("OK: v1.7 F07 Support Swap Optimizer verified")
+
+        page.click('[data-tab="tree"]')
+        page.wait_for_selector("#tree-canvas", timeout=15000)
+        top = page.evaluate("() => document.querySelector('.tree-wrap').getBoundingClientRect().top")
+        assert top < 420, f"The tree must be in view when its tab opens, starts at {top}"
+        page.click("#tree-planner summary")
+        page.fill("#tree-points", "4")
+        page.fill("#tree-refunds", "2")
+        page.click("#btn-tree-plan")
+        page.wait_for_selector("[data-tree-plan]", timeout=60000)
+        plan = page.locator("[data-tree-plan]").first
+        promised = promised_dps(plan)
+        plan.locator("[data-plan-show]").click()
+        assert "Nothing has changed yet" in page.inner_text("#main-content")
+        assert vitals() == start, "F08 showing a plan must not change the build"
+        page.wait_for_timeout(300)
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v17_points.png"), full_page=True)
+        page.locator("[data-plan-use]").first.click()
+        wait_undo("Undo: ")
+        assert page.inner_text("#vital-dps").split()[0] == promised, f"F08 promised {promised}, got {page.inner_text('#vital-dps')}"
+        page.click("#btn-undo")
+        page.wait_for_function("() => document.querySelector('#btn-undo')?.disabled", timeout=30000)
+        assert vitals() == start, "F08 one Undo must bring everything back"
+        print("OK: v1.7 F08 Spend My Points verified")
+
+        page.focus("#tree-canvas")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_selector("#tree-tooltip:not([hidden])", timeout=10000)
+        first_node = page.inner_text("#tree-tooltip")
+        for _ in range(3):
+            page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(200)
+        assert page.inner_text("#tree-tooltip") != first_node, "Arrow keys must move between passives"
+        print("OK: v1.7 tree keyboard verified")
+
+        # Try Changes: discard brings back the exact build, Apply All becomes one undo step
+        def set_level(value):
+            page.fill("#char-level-input", str(value))
+            with page.expect_response(lambda r: r.request.method == "POST" and r.status == 200):
+                page.press("#char-level-input", "Tab")
+            page.wait_for_timeout(500)
+
+        level = int(page.input_value("#char-level-input"))
+        for ending in ["discard", "apply"]:
+            page.click("#btn-try")
+            page.wait_for_selector("#try-bar", timeout=10000)
+            assert page.locator("#btn-save-build").is_disabled(), "F11 Save must wait until the trial ends"
+            set_level(level - 5)
+            set_level(level - 10)
+            assert "2 changes" in page.inner_text("#try-bar"), page.inner_text("#try-bar")
+            if ending == "discard":
+                page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v17_try.png"), full_page=False)
+            page.click(f'#try-bar [data-sandbox="{ending}"]')
+            page.wait_for_selector("#try-bar", state="detached", timeout=20000)
+            assert (vitals() == start) == (ending == "discard"), f"F11 {ending} left the wrong build"
+        page.click("#btn-undo")
+        page.wait_for_function("() => document.querySelector('#btn-undo')?.disabled", timeout=30000)
+        assert vitals() == start, "F11 one Undo must take back everything that was applied"
+        print("OK: v1.7 F11 Try Changes verified")
+
+        # Undo history: click the third change to go back three steps
+        for step in [1, 2, 3]:
+            set_level(level - step)
+        page.click("#undo-history summary")
+        assert page.locator("[data-undo-steps]").count() == 3
+        page.click('[data-undo-steps="3"]')
+        page.wait_for_function("() => document.querySelector('#btn-undo')?.disabled", timeout=30000)
+        assert vitals() == start, "F06 going back three changes must give the first build"
+        print("OK: v1.7 F06 undo history verified")
+
+        page.click("#btn-open-party")
+        page.wait_for_selector("#dlg-party[open] .party-common", timeout=10000)
+        assert not page.locator("#party-curses").is_visible(), "B23 raw lines belong under Advanced"
+        page.locator(".party-common").first.check()
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v17_party.png"), full_page=False)
+        page.click("#btn-party-apply")
+        wait_undo("Undo: ")
+        page.click("#btn-open-party")
+        page.wait_for_selector("#dlg-party[open]", timeout=10000)
+        assert page.locator(".party-common").first.is_checked(), "B23 the tick must stay"
+        page.click("#btn-party-clear")
+        page.wait_for_timeout(800)
+        assert vitals() == start, "B23 clearing the party must bring back the first numbers"
+        print("OK: v1.7 B23 party ticks verified")
+
         browser.close()
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v1.6.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v1.7.0 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

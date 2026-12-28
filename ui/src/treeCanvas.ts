@@ -520,6 +520,49 @@ export class TreeCanvasController {
     this.opts.onHoverNode(n);
   }
 
+  public fitTo(ids: number[]): void {
+    this.fitNodes(ids.map((id) => this.nodeMap.get(id)).filter((n): n is TreeNode => Boolean(n)), 1.6, 0.27);
+  }
+
+  /** The passive under the mouse or the keyboard. */
+  public getCursor(): number | null {
+    return this.hoveredId;
+  }
+
+  public setCursor(id: number | null): void {
+    const n = id === null ? undefined : this.nodeMap.get(id);
+    this.hoveredId = n ? n.id : null;
+    this.draw();
+    this.opts.onHoverNode(n ?? null);
+  }
+
+  /** Moves to the nearest passive in one direction, and pans when it is outside the picture. */
+  private moveCursor(dx: number, dy: number): void {
+    const from = this.hoveredId === null ? undefined : this.nodeMap.get(this.hoveredId);
+    const x = from ? from.x : this.cx;
+    const y = from ? from.y : this.cy;
+    let best: TreeNode | null = null;
+    let bestScore = Infinity;
+    for (const n of this.visibleNodes) {
+      if (n === from || n.type === "ClassStart" || n.type === "AscendClassStart") continue;
+      const along = (n.x - x) * dx + (n.y - y) * dy;
+      const aside = Math.abs((n.x - x) * dy) + Math.abs((n.y - y) * dx);
+      if (from && (along <= 0 || aside > along * 1.5)) continue;
+      const score = Math.abs(along) + aside * 2;
+      if (score < bestScore) {
+        bestScore = score;
+        best = n;
+      }
+    }
+    if (!best) return;
+    const [sx, sy] = this.worldToScreen(best.x, best.y);
+    if (sx < 40 || sy < 40 || sx > this.canvas.clientWidth - 40 || sy > this.canvas.clientHeight - 40) {
+      this.cx = best.x;
+      this.cy = best.y;
+    }
+    this.setCursor(best.id);
+  }
+
   private fitNodes(pool: TreeStaticNode[], pad: number, maxScale: number): void {
     if (pool.length === 0) return;
     let minX = Infinity,
@@ -618,6 +661,22 @@ export class TreeCanvasController {
   }
 
   private bindEvents(): void {
+    this.canvas.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const n = this.hoveredId === null ? undefined : this.nodeMap.get(this.hoveredId);
+      if (e.key === "ArrowLeft") this.moveCursor(-1, 0);
+      else if (e.key === "ArrowRight") this.moveCursor(1, 0);
+      else if (e.key === "ArrowUp") this.moveCursor(0, -1);
+      else if (e.key === "ArrowDown") this.moveCursor(0, 1);
+      else if (e.key === "+" || e.key === "=") this.zoomBy(1.25);
+      else if (e.key === "-") this.zoomBy(0.8);
+      else if (e.key === "Home") this.fitAllocated();
+      else if (e.key === "Enter" || e.key === " ") {
+        if (n) this.opts.onClickNode(n);
+      } else return;
+      e.preventDefault();
+    });
+
     this.canvas.addEventListener("pointerdown", (e) => {
       this.dragging = true;
       this.dragMoved = false;
@@ -952,6 +1011,7 @@ export class TreeCanvasController {
 
     // 5. Passive Nodes (PoE 2 skill icons + authentic ornate BC7 node frames)
     const badgeQueue: Array<{ sx: number; sy: number; r: number; entry: TreePowerEntry; name: string }> = [];
+    const labelQueue: Array<{ sx: number; sy: number; r: number; name: string; alloc: boolean; prio: number }> = [];
 
     for (const n of this.visibleNodes) {
       if (n.type === "ClassStart") continue;
@@ -1236,7 +1296,7 @@ export class TreeCanvasController {
         ctx.stroke();
       }
 
-      // Notable / Keystone labels when zoomed in or hovered (skip nodes that already get a floating rank pill)
+      // Names are drawn after the rank pills, so they can keep out of each other's way
       const hasTopBadge = Boolean(topEntry && (topEntry.rank ?? 99) <= 8);
       if (
         !hasTopBadge &&
@@ -1244,23 +1304,20 @@ export class TreeCanvasController {
           isMatch ||
           (this.scale >= 0.19 && (n.type === "Keystone" || (n.type === "Notable" && (n.alloc || heat > 0)))))
       ) {
-        const labelX = sx + r + 6;
-        ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        if (isObsidian) {
-          ctx.lineWidth = 3;
-          ctx.strokeStyle = "rgba(7, 8, 12, 0.88)";
-          ctx.strokeText(n.name, labelX, sy);
-        }
-        ctx.fillStyle = n.alloc ? (isObsidian ? "#f8dfa1" : textCol) : textCol;
-        ctx.fillText(n.name, labelX, sy);
+        const prio = isHovered ? 0 : isMatch ? 1 : n.type === "Keystone" ? 2 : heat > 0 ? 3 : 4;
+        labelQueue.push({ sx, sy, r, name: n.name, alloc: n.alloc, prio });
       }
     }
 
+    // Rectangles already used by text. A new one is free when it touches none of them.
+    const taken: Array<[number, number, number, number]> = [];
+    const isFree = (x: number, y: number, bw: number, bh: number) =>
+      !taken.some(([tx, ty, tw, th]) => x < tx + tw && tx < x + bw && y < ty + th && ty < y + bh);
+
     // 6. Floating Rank + Gain Callout Pills on Top 8 Heatmap Notables (drawn last so they stay 100% legible)
     if (badgeQueue.length > 0) {
-      badgeQueue.sort((a, b) => (b.entry.rank ?? 99) - (a.entry.rank ?? 99));
+      // Best upgrade first, so it gets the place next to its passive
+      badgeQueue.sort((a, b) => (a.entry.rank ?? 99) - (b.entry.rank ?? 99));
       ctx.font = "700 11px system-ui, -apple-system, sans-serif";
       ctx.textBaseline = "middle";
       ctx.textAlign = "left";
@@ -1274,11 +1331,34 @@ export class TreeCanvasController {
         const textW = ctx.measureText(label).width;
         const pillW = textW + 12;
         const pillH = 19;
-        let px = b.sx + b.r + 6;
-        if (px + pillW > w - 6) {
-          px = Math.max(6, b.sx - b.r - 6 - pillW);
+        const right = b.sx + b.r + 6;
+        const left = b.sx - b.r - 6 - pillW;
+        const sides = right + pillW > w - 6 ? [Math.max(6, left)] : left < 6 ? [right] : [right, left];
+        const inside = (y: number) => Math.max(4, Math.min(h - pillH - 4, y));
+        let px = sides[0];
+        let py = inside(b.sy - pillH / 2);
+        // Steps away from the passive until the pill covers no other pill
+        search: for (let step = 0; step <= 8; step++) {
+          for (const dy of step === 0 ? [0] : [step * (pillH + 3), -step * (pillH + 3)]) {
+            for (const x of sides) {
+              const y = inside(b.sy - pillH / 2 + dy);
+              if (isFree(x, y, pillW, pillH)) {
+                px = x;
+                py = y;
+                break search;
+              }
+            }
+          }
         }
-        const py = Math.max(4, Math.min(h - pillH - 4, b.sy - pillH / 2));
+        taken.push([px, py, pillW, pillH]);
+        if (Math.abs(py + pillH / 2 - b.sy) > pillH) {
+          ctx.beginPath();
+          ctx.moveTo(b.sx, b.sy);
+          ctx.lineTo(px > b.sx ? px : px + pillW, py + pillH / 2);
+          ctx.strokeStyle = heatBright;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
 
         ctx.beginPath();
         ctx.roundRect(px, py, pillW, pillH, 5);
@@ -1291,6 +1371,25 @@ export class TreeCanvasController {
         ctx.fillStyle = isObsidian ? (rnk <= 3 ? "#ffe48a" : "#75f7b5") : "#0f6e3f";
         ctx.fillText(label, px + 6, py + pillH / 2 + 0.5);
       }
+    }
+
+    // 7. Names, most important first. One that would cover other text is left out until you zoom in or point at it.
+    labelQueue.sort((a, b) => a.prio - b.prio);
+    ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (const l of labelQueue) {
+      const labelX = l.sx + l.r + 6;
+      const bw = ctx.measureText(l.name).width;
+      if (l.prio > 0 && !isFree(labelX, l.sy - 8, bw, 16)) continue;
+      taken.push([labelX, l.sy - 8, bw, 16]);
+      if (isObsidian) {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(7, 8, 12, 0.88)";
+        ctx.strokeText(l.name, labelX, l.sy);
+      }
+      ctx.fillStyle = l.alloc ? (isObsidian ? "#f8dfa1" : textCol) : textCol;
+      ctx.fillText(l.name, labelX, l.sy);
     }
   }
 }
