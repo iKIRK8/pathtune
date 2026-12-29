@@ -29,7 +29,17 @@ PathTune uses the same calculator as Path of Building 2, unchanged, so the numbe
 
 ## Bring in your build
 
-Paste a pobb.in or maxroll link, a Path of Building 2 code, or open a file. For your own character, import it in Path of Building 2 first, then copy its code into PathTune. PathTune has no account sign-in.
+**Your own character**
+
+1. In Path of Building 2, open a build, click **Import/Export Build**, then **Authorize with Path of Exile**. Pick your character and import both the passive tree and the items and skills.
+2. Click **Save** there.
+3. In PathTune, click **Load Newest From PoB 2**.
+
+New gear? Import and save in Path of Building again, then click the same button. PathTune only reads those files and never changes them. If you do not see the button, copy the code from Path of Building and paste it under **Import My Build**.
+
+**Any other build:** paste a pobb.in or maxroll link, or a Path of Building 2 code, or open a file.
+
+**Why no account sign-in?** Every app needs its own approval from Grinding Gear Games, and they are not taking new apps right now. I hope to add it when they do.
 
 ## Good to know
 

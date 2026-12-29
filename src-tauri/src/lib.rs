@@ -327,6 +327,15 @@ async fn library_open(st: State<'_, AppState>, rel_path: String) -> Result<Value
 }
 
 #[tauri::command]
+async fn library_open_pob2(st: State<'_, AppState>, rel_path: String) -> Result<Value, String> {
+    run_blocking(st.engine.clone(), move |eng| {
+        let (name, xml) = pathtune_engine::read_pob2_build(&rel_path).map_err(err_str)?;
+        eng.load_xml(&xml, &name).map_err(err_str)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn library_delete(rel_path: String) -> Result<pathtune_engine::LibraryState, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let (dir, _) = pathtune_engine::active_builds_dir();
@@ -872,6 +881,7 @@ pub fn run() {
             library_rename,
             library_duplicate,
             library_create_folder,
+            library_open_pob2,
             library_import_pob2,
             library_set_folder,
             ask,

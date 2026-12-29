@@ -14,7 +14,7 @@ pub use ask::AskResponse;
 pub use builds::{
     active_builds_dir, create_folder_in, default_builds_dir, delete_build_from,
     detect_classic_pob2_builds_dir, duplicate_build_in, import_classic_pob2_builds, list_library,
-    list_library_in, normalized_xml_hash, read_build_from, rename_build_in, safe_copy_import_from,
+    list_library_in, newest_builds_in, normalized_xml_hash, read_build_from, read_pob2_build, rename_build_in, safe_copy_import_from,
     save_build_to, save_import_to, set_custom_builds_dir, LibrarySettings, LibraryState, Pob2ImportResult,
     SavedBuildMeta,
 };
@@ -2270,6 +2270,23 @@ Requires: Level 99, 280 (unmet) Str
         sup.undo().unwrap();
         assert_eq!(live_xml(sup), before, "one undo takes back everything");
         r
+    }
+
+    #[test]
+    fn test_newest_path_of_building_builds_come_first() {
+        let dir = std::env::temp_dir().join(format!("pathtune-newest-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("League")).unwrap();
+        let start = std::time::SystemTime::now() - std::time::Duration::from_secs(1000);
+        for (i, rel) in ["Old.xml", "League/Newest.xml", "Middle.xml", "notes.txt"].iter().enumerate() {
+            let xml = "<PathOfBuilding2><Build level=\"90\" className=\"Warrior\"></Build></PathOfBuilding2>";
+            std::fs::write(dir.join(rel), xml).unwrap();
+            let at = start + std::time::Duration::from_secs([10, 500, 100, 900][i]);
+            std::fs::File::options().write(true).open(dir.join(rel)).unwrap().set_modified(at).unwrap();
+        }
+        let names: Vec<String> = newest_builds_in(&dir, 2).into_iter().map(|b| b.rel_path).collect();
+        assert_eq!(names, ["League/Newest.xml", "Middle.xml"]);
+        assert!(read_build_from(&dir, "../outside.xml").is_err(), "stays inside the folder");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

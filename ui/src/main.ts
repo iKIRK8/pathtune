@@ -487,6 +487,37 @@ async function refreshLibrary(): Promise<void> {
   }
 }
 
+/** "just now", "5 minutes ago": tells players if this is the save they just made. */
+function savedAgo(epochS: number): string {
+  const min = Math.floor((Date.now() / 1000 - epochS) / 60);
+  const say = (n: number, unit: string) => `${n} ${unit}${n === 1 ? "" : "s"} ago`;
+  if (min < 1) return "just now";
+  if (min < 60) return say(min, "minute");
+  return min < 1440 ? say(Math.floor(min / 60), "hour") : say(Math.floor(min / 1440), "day");
+}
+
+/** The builds saved last in Path of Building 2, one click each. */
+function renderPobRecent(): string {
+  const recent = state.library?.pob2Recent || [];
+  if (!recent.length) return "";
+  return `
+    <section id="pob-recent" class="pob-recent" aria-label="Path of Building 2 builds">
+      <strong>From Path of Building 2, newest first</strong>
+      ${recent
+        .map(
+          (b, i) => `<div class="pob-row">
+            <div><strong>${esc(b.name)}</strong>
+              <span class="text-muted">${b.damaged ? "This file cannot be read" : `Lv ${b.level} ${esc(b.ascendClassName && b.ascendClassName !== "None" ? b.ascendClassName : b.className)}`} · saved ${savedAgo(b.modifiedEpochS)}</span></div>
+            <button type="button" class="btn btn-sm ${i === 0 ? "btn-primary" : ""}" data-pob-load="${esc(b.relPath)}" aria-label="Load ${esc(b.name)}" ${b.damaged ? "disabled" : ""}>Load</button>
+          </div>`
+        )
+        .join("")}
+      <span class="text-muted">New gear or level? Import and save in Path of Building again, then load it here. Your files there are never changed.${
+        state.library!.pob2BuildCount > recent.length ? ` <button type="button" id="btn-ie-import-pob2" class="btn btn-xs">Copy All ${state.library!.pob2BuildCount} to My Builds</button>` : ""
+      }</span>
+    </section>`;
+}
+
 /** "Name.xml", or "Name (2).xml" and so on when My Builds already has that file. */
 async function freeSavePath(stem: string): Promise<string> {
   state.library = await api.libraryList();
@@ -1087,6 +1118,7 @@ function render(): void {
             <span class="small-label muted">Lv ${s.meta.level} ${esc(s.meta.ascendClassName !== "None" ? s.meta.ascendClassName : s.meta.className)}${state.isDirty ? `<span class="unsaved-dot" title="Unsaved changes"> • Unsaved</span>` : state.activeSavedPath ? " · Saved" : ""}</span>
           </div>
           <button type="button" id="btn-import-export" class="btn btn-primary" style="width:100%">Import My Build</button>
+          ${state.library?.pob2Recent?.length ? `<button type="button" data-pob-newest class="btn btn-sm" style="width:100%" title="Loads the build you saved last in Path of Building 2">Load Newest From PoB 2</button>` : ""}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
             <button type="button" id="btn-my-builds" class="btn btn-sm">My Builds${state.library?.builds.length ? ` (${state.library.builds.length})` : ""}</button>
             <button type="button" id="btn-rail-share" class="btn btn-sm">Share / Export</button>
@@ -1697,6 +1729,7 @@ function renderOverview(s: BuildSnapshot): string {
             <div class="btn-row" style="margin-top:4px;flex-wrap:wrap">
               <button type="button" id="btn-welcome-wizard" class="btn btn-primary">Start a New Build Step by Step</button>
               ${signInOn() ? `<button type="button" id="btn-welcome-connect" class="btn">Connect PoE 2 Account</button>` : ""}
+              ${state.library?.pob2Recent?.length ? `<button type="button" data-pob-newest class="btn">Load Newest From Path of Building 2</button>` : ""}
               <button type="button" id="btn-welcome-import" class="btn">Import Build Link / Code</button>
               <button type="button" id="btn-welcome-guides" class="btn">Browse Meta Guides</button>
               ${state.library?.builds.length ? `<button type="button" id="btn-welcome-library" class="btn">Open My Builds (${state.library.builds.length})</button>` : ""}
@@ -2357,7 +2390,8 @@ function renderDialogs(s: BuildSnapshot): string {
         <h2>What leaves your computer</h2>
         <ul>
           <li>When it starts, PathTune asks GitHub if there is a new version or new guides, and asks GitHub and repoe-fork.github.io if there is newer game data. Nothing about you or your build is sent, but like any website, they see your internet address.</li>
-          <li>When you load a build link, it asks that website for the build.</li>
+          <li>PathTune looks in your Path of Building 2 builds folder to list your newest builds. It only reads them, and sends none of it anywhere.</li>
+              <li>When you load a build link, it asks that website for the build.</li>
           <li>When you press the button to make a pobb.in link, your build is uploaded there. Anyone with the link can open it.</li>
           <li>Trade searches open in your own browser. PathTune never touches the game, its files or your account.</li>
         </ul>
@@ -2406,18 +2440,20 @@ function renderDialogs(s: BuildSnapshot): string {
                    <input id="ie-file-input" type="file" accept=".xml,.build,.json,.txt" hidden />
                    ${signInOn() ? `<button type="button" id="btn-ie-go-oauth" class="btn btn-sm">Pull Live PoE 2 Character &rarr;</button>` : ""}
                  </div>
+                 ${renderPobRecent()}
                  ${
-                   state.library?.pob2DetectedDir && state.library.pob2BuildCount > 0
-                     ? `<div style="background:var(--bg-canvas);border:1px solid var(--border);border-radius:7px;padding:9px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-                          <div style="font-size:12px">
-                            <strong>Found ${state.library.pob2BuildCount} builds in your Path of Building 2 folder</strong>
-                            <div class="text-muted" style="font-size:11.5px">Copies them safely into My Builds without touching your original PoB 2 files.</div>
-                          </div>
-                          <button type="button" id="btn-ie-import-pob2" class="btn btn-sm btn-primary">Import My PoB 2 Builds</button>
-                        </div>`
-                     : ""
+                   signInOn()
+                     ? ""
+                     : `<details class="pob-how" ${state.library?.pob2Recent?.length ? "" : "open"}>
+                          <summary>How to bring in your own character</summary>
+                          <ol>
+                            <li>In Path of Building 2, open a build and click <strong>Import/Export Build</strong>.</li>
+                            <li>Click <strong>Authorize with Path of Exile</strong> and pick your character. Import both <strong>Passive Tree and Jewels</strong> and <strong>Items and Skills</strong>.</li>
+                            <li>Click <strong>Save</strong> there, then open this window again. Your build is at the top.</li>
+                          </ol>
+                          <span class="text-muted">PathTune has no account sign-in of its own, because Grinding Gear Games is not taking new apps now. No list here? Paste the code from Path of Building instead.</span>
+                        </details>`
                  }
-                 ${signInOn() ? "" : `<p class="text-muted" style="margin:0;font-size:12px">To bring in your own character, import it in Path of Building 2 first, then copy its code here. PathTune has no account sign-in, because Grinding Gear Games is not taking new apps now.</p>`}
                  <label for="ie-import-text" class="text-muted" style="font-size:12px">Or paste any <strong>pobb.in</strong> / <strong>maxroll.gg</strong> link, PoB 2 share code (<code>eNr...</code>), PoB <code>.xml</code>, or PoE 2 <code>.build</code> file below:</label>
                  <textarea id="ie-import-text" class="textarea-control" placeholder="Paste https://pobb.in/...  OR  https://maxroll.gg/poe2/pob/...  OR  eNr...  OR  &lt;PathOfBuilding2&gt;...">${esc(state.importText)}</textarea>
                  ${state.importErr ? `<div class="warn-strip"><strong>Import Error</strong><span>${esc(state.importErr)}</span></div>` : ""}
@@ -3080,6 +3116,38 @@ function bindEvents(s: BuildSnapshot): void {
       openDialog("dlg-import-export");
     }
   };
+
+  const loadFromPob = (pick: () => Promise<string | undefined>) =>
+    confirmDiscardIfDirty(async () => {
+      try {
+        const rel = await pick();
+        const meta = state.library?.pob2Recent?.find((b) => b.relPath === rel);
+        if (!rel || !meta) throw new Error("No build was found in your Path of Building 2 folder.");
+        const snap = await api.libraryOpenPob2(rel);
+        state.importErr = "";
+        playItemEquip();
+        await resetBuildViewState(snap, null);
+        (document.getElementById("dlg-import-export") as HTMLDialogElement | null)?.close();
+        showToast(`Loaded ${meta.name}, saved ${savedAgo(meta.modifiedEpochS)} in Path of Building 2`);
+        render();
+      } catch (e) {
+        state.importMode = "import";
+        state.importErr = (e as Error).message;
+        render();
+        openDialog("dlg-import-export");
+      }
+    });
+  document.querySelectorAll<HTMLButtonElement>("[data-pob-load]").forEach((b) =>
+    b.addEventListener("click", () => loadFromPob(async () => b.dataset.pobLoad))
+  );
+  document.querySelectorAll<HTMLButtonElement>("[data-pob-newest]").forEach((b) =>
+    b.addEventListener("click", () =>
+      loadFromPob(async () => {
+        await refreshLibrary();
+        return state.library?.pob2Recent?.[0]?.relPath;
+      })
+    )
+  );
 
   const runGuardSafeImport = (rawInput: string, labelHint?: string) => {
     confirmDiscardIfDirty(async () => {

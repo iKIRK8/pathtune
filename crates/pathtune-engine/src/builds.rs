@@ -57,6 +57,8 @@ pub struct LibraryState {
     pub is_custom_dir: bool,
     pub pob2_detected_dir: Option<String>,
     pub pob2_build_count: usize,
+    /// The builds saved last in Path of Building 2, newest first.
+    pub pob2_recent: Vec<SavedBuildMeta>,
     pub folders: Vec<String>,
     pub builds: Vec<SavedBuildMeta>,
 }
@@ -126,22 +128,28 @@ fn settings_file_path() -> PathBuf {
 }
 
 pub fn detect_classic_pob2_builds_dir() -> Option<PathBuf> {
-    let candidates = [
-        home_dir()
-            .join("Documents")
-            .join("Path of Building (PoE2)")
-            .join("Builds"),
-        home_dir()
-            .join("Documents")
-            .join("Path of Building Community (PoE2)")
-            .join("Builds"),
-    ];
-    for c in candidates {
-        if c.is_dir() {
-            return Some(c);
-        }
+    // shortcut: a "Build save path" changed in Path of Building is not found, because its settings
+    // file also holds the player's login. Upgrade when players ask for it.
+    let mut documents = vec![home_dir().join("Documents")];
+    if let Some(one_drive) = std::env::var_os("OneDrive").filter(|v| !v.is_empty()) {
+        documents.push(PathBuf::from(one_drive).join("Documents"));
     }
-    None
+    let found: Vec<PathBuf> = documents
+        .iter()
+        .flat_map(|d| {
+            ["Path of Building (PoE2)", "Path of Building Community (PoE2)"].map(|n| d.join(n).join("Builds"))
+        })
+        .filter(|d| d.is_dir())
+        .collect();
+    // An old, empty folder must not hide the one in use
+    found.iter().find(|d| count_xml_files(d) > 0).or(found.first()).cloned()
+}
+
+/// Reads one build from the Path of Building 2 folder. That folder is never written to.
+pub fn read_pob2_build(rel_path: &str) -> Result<(String, String), EngineError> {
+    let dir = detect_classic_pob2_builds_dir()
+        .ok_or_else(|| EngineError::Lua("No Path of Building 2 builds folder was found on this PC.".into()))?;
+    read_build_from(&dir, rel_path)
 }
 
 pub fn load_settings() -> LibrarySettings {
@@ -331,24 +339,38 @@ fn walk_builds(root: &Path, dir: &Path, folders: &mut Vec<String>, builds: &mut 
 }
 
 fn count_xml_files(dir: &Path) -> usize {
-    let mut n = 0;
+    xml_files(dir).len()
+}
+
+/// The builds saved last, newest first. Only these are opened, so a big folder stays fast.
+pub fn newest_builds_in(dir: &Path, max: usize) -> Vec<SavedBuildMeta> {
+    let mut files: Vec<(SystemTime, PathBuf)> = xml_files(dir)
+        .into_iter()
+        .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p)))
+        .collect();
+    files.sort_by(|a, b| b.cmp(a));
+    files.iter().take(max).filter_map(|(_, p)| parse_build_meta(dir, p)).collect()
+}
+
+fn xml_files(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
     let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
+        return found;
     };
     for entry in entries.flatten() {
         let p = entry.path();
         if p.is_dir() {
-            n += count_xml_files(&p);
+            found.extend(xml_files(&p));
         } else if p
             .extension()
             .and_then(|e| e.to_str())
             .map(|e| e.eq_ignore_ascii_case("xml"))
             .unwrap_or(false)
         {
-            n += 1;
+            found.push(p);
         }
     }
-    n
+    found
 }
 
 pub fn list_library_in(builds_dir: &Path, is_custom: bool) -> Result<LibraryState, EngineError> {
@@ -365,6 +387,7 @@ pub fn list_library_in(builds_dir: &Path, is_custom: bool) -> Result<LibraryStat
 
     let pob2 = detect_classic_pob2_builds_dir();
     let pob2_count = pob2.as_ref().map(|d| count_xml_files(d)).unwrap_or(0);
+    let pob2_recent = pob2.as_ref().map(|d| newest_builds_in(d, 5)).unwrap_or_default();
 
     Ok(LibraryState {
         builds_dir: builds_dir.to_string_lossy().into_owned(),
@@ -372,6 +395,7 @@ pub fn list_library_in(builds_dir: &Path, is_custom: bool) -> Result<LibraryStat
         is_custom_dir: is_custom,
         pob2_detected_dir: pob2.map(|d| d.to_string_lossy().into_owned()),
         pob2_build_count: pob2_count,
+        pob2_recent,
         folders,
         builds,
     })

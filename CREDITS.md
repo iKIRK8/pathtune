@@ -31,4 +31,6 @@ PathTune has no accounts, no tracking and no server of its own. Builds are saved
 | You press the button to make a pobb.in link | pobb.in, which gets your build. Anyone with the link can open it. |
 | You press a trade search or report button | Your own browser opens the page |
 
+PathTune also looks in your Path of Building 2 builds folder on this computer, to list your newest builds. It only reads the builds, and sends none of it anywhere.
+
 Like any website, these can see your internet address. PathTune sends its name and version with each request.

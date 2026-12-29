@@ -515,6 +515,20 @@ async fn library_open(
     Ok(Json(snap))
 }
 
+async fn library_open_pob2(
+    State(st): State<Arc<AppState>>,
+    Json(req): Json<LibraryPathReq>,
+) -> ApiResult {
+    let eng = st.engine.clone();
+    let snap = tokio::task::spawn_blocking(move || {
+        let (name, xml) = pathtune_engine::read_pob2_build(&req.rel_path)?;
+        eng.load_xml(&xml, &name)
+    })
+    .await
+    .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(snap))
+}
+
 async fn library_delete(Json(req): Json<LibraryPathReq>) -> ApiResult {
     let lib = tokio::task::spawn_blocking(move || {
         let (dir, _) = pathtune_engine::active_builds_dir();
@@ -1192,6 +1206,7 @@ async fn main() {
         .route("/api/library/rename", post(library_rename))
         .route("/api/library/duplicate", post(library_duplicate))
         .route("/api/library/folder", post(library_create_folder))
+        .route("/api/library/open-pob2", post(library_open_pob2))
         .route("/api/library/import-pob2", post(library_import_pob2))
         .route("/api/library/set-folder", post(library_set_folder))
         .route("/api/ask", post(ask))

@@ -390,6 +390,15 @@ export const api = {
     });
   },
 
+  async libraryOpenPob2(relPath: string): Promise<BuildSnapshot> {
+    const t = tauriInvoke<BuildSnapshot>("library_open_pob2", { relPath });
+    if (t) return t;
+    return httpJson<BuildSnapshot>("/api/library/open-pob2", {
+      method: "POST",
+      body: JSON.stringify({ relPath }),
+    });
+  },
+
   async libraryDelete(relPath: string): Promise<import("./types").LibraryState> {
     const t = tauriInvoke<import("./types").LibraryState>("library_delete", { relPath });
     if (t) return t;

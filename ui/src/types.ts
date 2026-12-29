@@ -906,6 +906,7 @@ export interface LibraryState {
   isCustomDir: boolean;
   pob2DetectedDir: string | null;
   pob2BuildCount: number;
+  pob2Recent: SavedBuildMeta[];
   folders: string[];
   builds: SavedBuildMeta[];
 }
