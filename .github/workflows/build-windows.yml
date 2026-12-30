@@ -140,12 +140,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.3.4-beta)
+      - name: Publish GitHub Release (v2.3.5-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.3.4-beta"
+          $tag = "v2.3.5-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -157,17 +157,17 @@ jobs:
             @(
               "**PathTune $tag - Windows Installer (Ready to Share)**"
               ""
-              "What's new in ``v2.3.4-beta``:"
-              "- **Attack speed counts** - Path of Building shows about 40 skills, such as Sunder, Leap Slam and Rake, as damage per hit. PathTune read that as damage per second, so attack speed, bleeding and poison were ignored and it could pick supports that slow you down. Six test builds went from 8% less to 214% more real damage per second. The DPS you see for these skills will change."
-              "- **Leech counts now** - Leech was counted as zero for about 40 skills, such as Sunder and Leap Slam. Healing from leech, gain on hit and regeneration now also adds to how tough a guided build is rated, and you can see it as healing a second."
-              "- **Same step, same build** - Doing the Passive Tree or Gear Targets step again in Step-by-Step Build could leave you with a weaker build. Now you get the same one."
-              "- **Look Again** - Not happy with the version PathTune found? It tries three new starts and keeps the best so far. Stop Looking keeps what it already found."
-              "- **Good to know** - Leech is worth little on most test builds, about as much as one Life modifier. It is only counted over the short time a boss needs to kill you, so long fights may be underrated."
+              "What's new in ``v2.3.5-beta``:"
+              "- **Right number under every label** - We checked PathTune's numbers against Path of Building and fixed 26 that were wrong or unclear. Deflection always showed 0. Crit damage showed 2% instead of 200%. Minion skills showed your own crit, speed and hit chance instead of the minion's."
+              "- **Skills judged by their real hit** - Some skills have several parts, and guided builds counted only the first one. Vine Arrow was judged without its vines, Tornado Shot without its tornado. For 17 skills, guided builds now count the strongest part that always hits, and tell you which part that is. Rolling Slam is back in the list."
+              "- **Maximum resistance** - PathTune did not read your real maximum resistance, so it could suggest a change that cost you resistance you still needed. Fixed."
+              "- **Immune means immune** - With Chaos Inoculation, chaos resistance and chaos max hit now say Immune."
+              "- **Good to know** - Only one part of a skill is counted at a time. Imported builds keep the part you chose in Path of Building, and you can change it in Skills. For a few skills, such as Rain of Arrows, Path of Building uses a fixed hit rate, so speed may be worth more or less in the game than shown."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.3.4_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.3.5_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; the installer is not signed, so Windows SmartScreen may appear: click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.3.4`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.3.5`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

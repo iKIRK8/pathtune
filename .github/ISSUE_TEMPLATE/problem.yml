@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: PathTune version
-      description: Shown next to the name at the top left, for example v2.3.4
+      description: Shown next to the name at the top left, for example v2.3.5
   - type: textarea
     id: more
     attributes:

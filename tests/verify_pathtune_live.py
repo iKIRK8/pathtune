@@ -944,7 +944,7 @@ def main():
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v2.3.4 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v2.3.5 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":
