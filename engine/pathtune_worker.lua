@@ -182,6 +182,12 @@ local function dpsOf(out)
 	return (own > 0 and own or num(out.TotalDPS)) + minionDps(out)
 end
 
+-- Whose crit, speed and hits count: when only the minion deals damage, the player's own numbers are those of the summoning spell
+local function hitter(out)
+	if out and out.Minion and perSecond(out) <= 0 and num(out.TotalDPS) <= 0 and minionDps(out) > 0 then return out.Minion end
+	return out or {}
+end
+
 -- Life, Mana or Energy Shield that comes back per second while hitting (leech and gain on hit). PoB gives no rate for skills it
 -- shows per hit, so it is worked out from PoB's own parts, with the slower of its two speeds.
 local function gainOf(out, res)
@@ -221,11 +227,11 @@ local VITAL_KEYS = {
 	"CombinedDPS", "TotalDPS", "FullDPS", "AverageDamage", "Speed", "CritChance", "CritMultiplier", "HitChance",
 	"TotalEHP", "Life", "LifeUnreserved", "EnergyShield", "Mana", "ManaUnreserved",
 	"ManaCost", "ManaPerSecondCost", "ManaRegenRecovery", "NetManaRegen", "ManaLeechGainRate", "LifeRegenRecovery", "LifeLeechGainRate",
-	"Spirit", "SpiritUnreserved", "Armour", "Evasion", "BlockChance", "Deflection",
-	"FireResist", "FireResistOverCap", "FireResistMax",
-	"ColdResist", "ColdResistOverCap", "ColdResistMax",
-	"LightningResist", "LightningResistOverCap", "LightningResistMax",
-	"ChaosResist", "ChaosResistOverCap", "ChaosResistMax",
+	"Spirit", "SpiritUnreserved", "Armour", "Evasion", "BlockChance",
+	"FireResist", "FireResistOverCap",
+	"ColdResist", "ColdResistOverCap",
+	"LightningResist", "LightningResistOverCap",
+	"ChaosResist", "ChaosResistOverCap",
 	"PhysicalMaximumHitTaken", "FireMaximumHitTaken", "ColdMaximumHitTaken",
 	"LightningMaximumHitTaken", "ChaosMaximumHitTaken",
 	"Str", "Dex", "Int", "MovementSpeedMod",
@@ -248,6 +254,12 @@ local function resolveModSourceLabel(src)
 	return stripColorCodes(src)
 end
 
+-- PoB 2 does not give the maximum itself, only the resistance and how much is missing up to the maximum
+local function resistMax(out, elem)
+	if not out[elem .. "Resist"] then return 75 end
+	return num(out[elem .. "Resist"]) + num(out["Missing" .. elem .. "Resist"])
+end
+
 local function extractResistState(out)
 	out = out or {}
 	local modDB = build and build.calcsTab and build.calcsTab.mainEnv and build.calcsTab.mainEnv.player and build.calcsTab.mainEnv.player.modDB
@@ -261,8 +273,7 @@ local function extractResistState(out)
 	for _, d in ipairs(defs) do
 		local elem = d.elem
 		local val = num(out[elem .. "Resist"])
-		local maxVal = num(out[elem .. "ResistMax"])
-		if maxVal == 0 then maxVal = 75 end
+		local maxVal = resistMax(out, elem)
 		local overCap = num(out[elem .. "ResistOverCap"])
 		local overrideVal = nil
 		local lockSource = nil
@@ -354,7 +365,8 @@ local function evalStatValue(out, statKey)
 	if statKey == "CombinedDPS" or statKey == "dps" then
 		return dpsOf(out)
 	elseif HEAT_STATS[statKey] then
-		return num(out[statKey] or (out.MainHand or {})[statKey])
+		local src = (statKey == "Speed" or statKey == "CritChance" or statKey == "AreaOfEffectMod") and hitter(out) or out
+		return num(src[statKey] or (src.MainHand or {})[statKey])
 	elseif statKey == "TotalDPS" then
 		return num(out.TotalDPS)
 	elseif statKey == "TotalEHP" or statKey == "ehp" then
@@ -500,12 +512,19 @@ local function extractVitals(out)
 		v[k] = num(out[k])
 	end
 	for _, r in ipairs({ "Mana", "Life" }) do v[r .. "LeechGainRate"] = gainOf(out, r) end
+	local src = hitter(out)
+	for _, k in ipairs({ "TotalDPS", "AverageDamage", "Speed", "CritChance", "CritMultiplier", "HitChance" }) do v[k] = num(src[k]) end
+	-- The same numbers PoB 2 shows under these names
+	v.Deflection, v.DeflectChance = num(out.DeflectionRating), num(out.DeflectChance)
+	v.BlockChance = num(out.EffectiveBlockChance or out.BlockChance)
+	v.MovementSpeedMod = num(out.EffectiveMovementSpeedMod or out.MovementSpeedMod)
+	-- PoB 2 gives no limit for the Chaos hit then, which would show as 0
+	v.ChaosImmune = out.ChaosInoculation and 1 or 0
+	-- PoB 2 gives some skills a hit rate of their own, and then speed may count for nothing
+	v.HitRate = num(src.HitSpeed)
 	v.MinionDPS = minionDps(out)
 	if v.MinionDPS > 0 or out.LifeLeechGainPerHit then v.CombinedDPS = dpsOf(out) end
-	if v.FireResistMax == 0 then v.FireResistMax = 75 end
-	if v.ColdResistMax == 0 then v.ColdResistMax = 75 end
-	if v.LightningResistMax == 0 then v.LightningResistMax = 75 end
-	if v.ChaosResistMax == 0 then v.ChaosResistMax = 75 end
+	for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do v[e .. "ResistMax"] = resistMax(out, e) end
 	return v
 end
 
@@ -816,7 +835,7 @@ local function computeWeakestSlots()
 	local baseLifeLeech = gainOf(baseOut, "Life")
 	local baseSpiritUnres = num(baseOut.SpiritUnreserved)
 	local baseResist = extractResistState(baseOut)
-	local baseMove = num(baseOut.MovementSpeedMod)
+	local baseMove = num(baseOut.MovementSpeedMod) * 100
 	local rows = {}
 	for _, baseSlot in ipairs(CORE_GEAR_SLOTS) do
 		local slotKey = activeSlotKey(baseSlot, weaponSet)
@@ -879,8 +898,8 @@ local function computeWeakestSlots()
 					or (num(baseOut.ReqInt) > num(outWithout.Int) and num(baseOut.Int) >= num(baseOut.ReqInt)) then
 					sustainWarnings[#sustainWarnings + 1] = "Required to meet attribute requirements"
 				end
-				if baseSlot == "Boots" and (baseMove - num(outWithout.MovementSpeedMod)) >= 10 then
-					sustainWarnings[#sustainWarnings + 1] = string.format("Provides +%d%% Movement Speed", math.floor(baseMove - num(outWithout.MovementSpeedMod)))
+				if baseSlot == "Boots" and (baseMove - num(outWithout.MovementSpeedMod) * 100) >= 10 then
+					sustainWarnings[#sustainWarnings + 1] = string.format("Provides +%d%% Movement Speed", math.floor(baseMove - num(outWithout.MovementSpeedMod) * 100 + 0.5))
 				end
 			end
 			local penalty = #sustainWarnings * 100
@@ -1848,13 +1867,37 @@ local function extractConfig()
 	}
 end
 
+-- PoB 2's Calcs page keeps its own choice of skill, part and stat set. PathTune has one choice, so the page follows it for this run.
+local function calcsEnv()
+	local undo = {}
+	local function set(tab, key, value)
+		undo[#undo + 1] = { tab, key, tab[key] }
+		tab[key] = value
+	end
+	set(build.calcsTab.input, "skill_number", build.mainSocketGroup)
+	for _, grp in ipairs(build.skillsTab.socketGroupList) do
+		set(grp, "mainActiveSkillCalcs", grp.mainActiveSkill)
+		for _, gm in ipairs(grp.gemList) do
+			set(gm, "statSetCalcs", gm.statSet and copyTable(gm.statSet, true))
+			set(gm, "skillPartCalcs", gm.skillPart)
+		end
+	end
+	local ok, env = pcall(build.calcsTab.calcs.buildOutput, build, "CALCS")
+	for i = #undo, 1, -1 do undo[i][1][undo[i][2]] = undo[i][3] end
+	if not ok then error(env, 0) end
+	return env
+end
+
 local survivalSummary -- set below, once the Survival Coach helpers exist
 
 local function extractSnapshot()
 	local spec = build.spec
 	local pointsUsed, ascUsed = 0, 0
 	if spec and spec.CountAllocNodes then
-		pointsUsed, ascUsed = spec:CountAllocNodes()
+		local w1, w2, w3, _
+		pointsUsed, ascUsed, _, _, w1, w2, w3 = spec:CountAllocNodes()
+		-- Points used in one weapon set only are shared, as in PoB 2's Build.lua
+		pointsUsed = pointsUsed - (num(w1) + num(w2) + num(w3) - math.max(num(w1), num(w2), num(w3)))
 	end
 	local weaponSet = (build.itemsTab.activeItemSet and build.itemsTab.activeItemSet.weaponSet) or 1
 	local wsCount = getWeaponSetCount()
@@ -2281,7 +2324,7 @@ function CraftHelpers.detectBuildArchetype()
 
 	-- A little energy shield from a belt or amulet does not make it a defence of this build
 	local usesEs = defenseStyle == "es" or es >= 0.15 * math.max(1, num(out.Life))
-	local usesCrit = num(out.CritChance) >= 15
+	local usesCrit = num(src.CritChance) >= 15
 	local kindLabel = ({ melee = "Melee", bow = "Bow", crossbow = "Crossbow", spell = "Spell", minion = "Minion" })[primaryKind] or "Attack"
 	local dmgLabel = ({ physical = "Physical", elemental = "Elemental", chaos = "Chaos" })[damageStyle] or ""
 	local defLabel = ({ armour = "Armour", evasion = "Evasion", es = "Energy Shield", hybrid = "Hybrid" })[defenseStyle] or ""
@@ -3258,7 +3301,7 @@ function Upgrade.measure(out)
 	local heal = num(out.LifeRegenRecovery) + num(out.EnergyShieldRegenRecovery) + gainOf(out, "Life") + gainOf(out, "EnergyShield") - num(out.LifePerSecondCost)
 	local pool = num(out.LifeUnreserved) + num(out.EnergyShield)
 	local tough = pool > 0 and ehp * (1 + math.max(0, heal) * num(out.EHPSurvivalTime) / pool) or ehp
-	return { dps = dpsOf(out), ehp = ehp, tough = tough, heal = heal, hit = hit or 0, hitType = hitType or "" }
+	return { dps = dpsOf(out), minion = hitter(out) ~= out, ehp = ehp, tough = tough, heal = heal, hit = hit or 0, hitType = hitType or "" }
 end
 
 -- Positive only when the change helps the chosen goal
@@ -3274,7 +3317,7 @@ end
 function Upgrade.breaks(base, new, skipMana)
 	for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
 		local after = num(new[e .. "Resist"])
-		if after < num(base[e .. "Resist"]) and after < num(new[e .. "ResistMax"]) then return true end
+		if after < num(base[e .. "Resist"]) and after < resistMax(new, e) then return true end
 	end
 	local spirit = num(new.SpiritUnreserved)
 	if spirit < 0 and spirit < num(base.SpiritUnreserved) then return true end
@@ -5039,8 +5082,34 @@ function Upgrade.W.equip(slot, raw)
 	return item
 end
 
--- A plain weapon that fits the skill: the one that measures best
+-- A plain weapon that fits the skill: the one that measures best. PoB 2 counts one part of a skill at a time and starts with the
+-- first, so of the parts that hit one enemy on every use (engine/skill_parts.json) the strongest is chosen.
 function Upgrade.W.bestWeapon(gd)
+	local ge, grp = gd.grantedEffect, build.skillsTab.socketGroupList[build.mainSocketGroup]
+	local gem = grp and grp.gemList[1]
+	local parts = Upgrade.skillParts(ge)
+	if not parts or not gem or gem.gemData ~= gd then return Upgrade.W.weaponFor(gd) end
+	local best, bestSet
+	for _, i in ipairs(parts) do
+		gem.statSet = { index = i, [ge.id] = i }
+		Upgrade.W.calc()
+		local w = Upgrade.W.weaponFor(gd)
+		if w and (not best or w.dps > best.dps * 1.0001) then best, bestSet = w, gem.statSet end
+	end
+	gem.statSet = bestSet
+	Upgrade.W.calc()
+	return best
+end
+
+-- The part of a skill that is counted, for skills that have more than one
+function Upgrade.W.partOf(gem)
+	local ge = gem and gem.gemData and gem.gemData.grantedEffect
+	if not ge or #(ge.statSets or {}) < 2 then return nil end
+	local set = ge.statSets[gem.statSet and (gem.statSet[ge.id] or gem.statSet.index) or 1]
+	return set and set.label
+end
+
+function Upgrade.W.weaponFor(gd)
 	local calcFunc = build.calcsTab:GetMiscCalculator()
 	local best
 	for _, t in ipairs(Upgrade.W.weaponTypes(gd)) do
@@ -5110,7 +5179,7 @@ function Upgrade.W.rankSkills(kind, legalOnly)
 					local main = Upgrade.W.ATTRS[1]
 					for _, a in ipairs(Upgrade.W.ATTRS) do if num(gd[a[3]]) > num(gd[main[3]]) then main = a end end
 					list[#list + 1] = {
-						gemId = tostring(c.id), name = stripColorCodes(gd.name), kind = c.kind, level = level, dps = w.dps, weapon = w.name,
+						gemId = tostring(c.id), name = stripColorCodes(gd.name), kind = c.kind, level = level, dps = w.dps, part = Upgrade.W.partOf(tab.socketGroupList[1].gemList[1]), weapon = w.name,
 						tags = gd.tagString or "", detail = stripColorCodes(gd.grantedEffect.description or ""),
 						attribute = main[2], fits = num(cls["base_" .. main[4]]) >= 11,
 						-- These measure high but do little until another skill sets them up
@@ -6220,6 +6289,11 @@ function Upgrade.W.run(op, params)
 	local out = build.calcsTab.mainOutput
 	local used, asc = build.spec:CountAllocNodes()
 	info.unmet, info.measure, info.resists = W.unmet(), Upgrade.measure(out), W.resistInfo()
+	info.chaosImmune = out.ChaosInoculation == true
+	local mg = W.mainGem()
+	info.part = mg and W.partOf(mg.gem) or nil
+	local rate = num(hitter(out).HitSpeed)
+	if rate > 0 and math.abs(rate - num(hitter(out).Speed)) > 0.01 then info.hitRate = rate end
 	info.pointsUsed, info.pointsLeft, info.ascUsed = used, Upgrade.unspentPoints(), asc
 	info.lasts, info.questRewards = W.lasts(), 0
 	for _, n in pairs(build.spec.allocNodes) do if n.isQuestReward then info.questRewards = info.questRewards + 1 end end
@@ -6231,7 +6305,7 @@ survivalSummary = Upgrade.survival
 
 do
 	local dir = arg[0]:match("^(.*[/\\])") or ""
-	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, stripColorCodes = stripColorCodes, configOptions = ConfigOptions, checkOffhandOccupiedBy2H = checkOffhandOccupiedBy2H })
+	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, hitter = hitter, resistMax = resistMax, stripColorCodes = stripColorCodes, configOptions = ConfigOptions, checkOffhandOccupiedBy2H = checkOffhandOccupiedBy2H })
 	dofile(dir .. "build_advice.lua")(Upgrade, { num = num, stripColorCodes = stripColorCodes, dpsOf = dpsOf })
 	dofile(dir .. "long_fight.lua")(Upgrade, { num = num, stripColorCodes = stripColorCodes, dpsOf = dpsOf, interpolateModRanges = interpolateModRanges })
 end
@@ -8001,34 +8075,33 @@ dispatch = function(cmd, params)
 			}
 		end
 	elseif cmd == "get_calcs_overview" then
-		local env = build.calcsTab.calcs.buildOutput(build, "CALCS")
+		local env = calcsEnv()
 		local out = (env and env.player and env.player.output) or build.calcsTab.mainOutput or {}
 		local v = extractVitals(out)
 		-- Build exact mitigation curve parameters matching Modules/BreakdownGraph.lua:10-25
 		local armourVal = num(out.Armour)
 		local baseDR = num(out.BasePhysicalDamageReduction)
-		local maxDR = num(data.misc and data.misc.PhysicalDamageReductionCap or 90)
-		local overwhelm = num(out.EnemyPhysicalOverwhelm)
+		local maxDR = num(out.PhysicalDamageReductionMax or 90)
+		local overwhelm = num(out.PhysicalEnemyOverwhelm)
 		local evasionVal = num(out.Evasion)
-		local deflectionVal = num(out.Deflection)
+		local deflectionVal = num(out.DeflectionRating)
 		local evadeCap = num(data.misc and data.misc.EvadeChanceCap or 95)
 		local deflCap = num(data.misc and data.misc.DeflectionChanceCap or 75)
-		local cfgAcc = num(out.EnemyAccuracy or (env and env.enemy and env.enemy.output and env.enemy.output.Accuracy) or 1200)
-		if cfgAcc <= 0 then cfgAcc = 1200 end
-		local hitRef = math.max(500, math.floor(num(out.EnemyPhysicalDamage or 1500)))
+		local cfgAcc = math.max(1, math.floor(num(env and env.enemyDB and calcLib.val(env.enemyDB, "Accuracy")) + 0.5))
+		local hitRef = math.max(500, math.floor(num(out.PhysicalEnemyDamage)))
 		return {
 			vitals = v,
 			sections = {
 				{
 					title = "Offence",
 					rows = {
-						{ stat = "CombinedDPS", label = "Combined DPS", value = v.CombinedDPS, fmt = "num" },
+						{ stat = "CombinedDPS", label = v.MinionDPS > 0 and "Minion DPS (each)" or "Combined DPS", value = v.CombinedDPS, fmt = "num" },
 						{ stat = "TotalDPS", label = "Hit DPS", value = v.TotalDPS, fmt = "num" },
-						{ stat = "FullDPS", label = "Full Combo DPS", value = v.FullDPS, fmt = "num" },
-						{ stat = "AverageDamage", label = "Average Hit", value = v.AverageDamage, fmt = "num" },
+						{ stat = "FullDPS", label = "Full Combo DPS", value = v.FullDPS, fmt = "num", hide = v.FullDPS <= 0 },
+						{ stat = "AverageDamage", label = "Average Damage (with misses)", value = v.AverageDamage, fmt = "num" },
 						{ stat = "Speed", label = "Attack / Cast Rate", value = v.Speed, fmt = "dec2" },
-						{ stat = "CritChance", label = "Crit Chance", value = v.CritChance, fmt = "pct" },
-						{ stat = "CritMultiplier", label = "Crit Damage Bonus", value = v.CritMultiplier, fmt = "pct" },
+						{ stat = "CritChance", label = "Effective Crit Chance", value = v.CritChance, fmt = "pct" },
+						{ stat = "CritMultiplier", label = "Crit Multiplier", value = v.CritMultiplier * 100, fmt = "pct" },
 						{ stat = "HitChance", label = "Hit Chance", value = v.HitChance, fmt = "pct" },
 					},
 				},
@@ -8044,7 +8117,8 @@ dispatch = function(cmd, params)
 						{ stat = "Armour", label = "Armour", value = v.Armour, fmt = "num" },
 						{ stat = "Evasion", label = "Evasion Rating", value = v.Evasion, fmt = "num" },
 						{ stat = "BlockChance", label = "Block Chance", value = v.BlockChance, fmt = "pct" },
-						{ stat = "Deflection", label = "Deflection Rating", value = v.Deflection, fmt = "num" },
+						{ stat = "DeflectionRating", label = "Deflection Rating", value = v.Deflection, fmt = "num" },
+						{ stat = "DeflectChance", label = "Deflect Chance", value = v.DeflectChance, fmt = "pct" },
 					},
 				},
 				{
@@ -8053,7 +8127,7 @@ dispatch = function(cmd, params)
 						{ stat = "FireResist", label = "Fire Resistance", value = v.FireResist, fmt = "pct" },
 						{ stat = "ColdResist", label = "Cold Resistance", value = v.ColdResist, fmt = "pct" },
 						{ stat = "LightningResist", label = "Lightning Resistance", value = v.LightningResist, fmt = "pct" },
-						{ stat = "ChaosResist", label = "Chaos Resistance", value = v.ChaosResist, fmt = "pct" },
+						{ stat = "ChaosResist", label = "Chaos Resistance", value = v.ChaosResist, fmt = "pct", text = v.ChaosImmune == 1 and "Immune" or nil },
 					},
 				},
 				{
@@ -8063,7 +8137,7 @@ dispatch = function(cmd, params)
 						{ stat = "FireMaximumHitTaken", label = "Fire Max Hit", value = v.FireMaximumHitTaken, fmt = "num" },
 						{ stat = "ColdMaximumHitTaken", label = "Cold Max Hit", value = v.ColdMaximumHitTaken, fmt = "num" },
 						{ stat = "LightningMaximumHitTaken", label = "Lightning Max Hit", value = v.LightningMaximumHitTaken, fmt = "num" },
-						{ stat = "ChaosMaximumHitTaken", label = "Chaos Max Hit", value = v.ChaosMaximumHitTaken, fmt = "num" },
+						{ stat = "ChaosMaximumHitTaken", label = "Chaos Max Hit", value = v.ChaosMaximumHitTaken, fmt = "num", text = v.ChaosImmune == 1 and "Immune" or nil },
 					},
 				},
 				{
@@ -8072,7 +8146,7 @@ dispatch = function(cmd, params)
 						{ stat = "Str", label = "Strength", value = v.Str, fmt = "num" },
 						{ stat = "Dex", label = "Dexterity", value = v.Dex, fmt = "num" },
 						{ stat = "Int", label = "Intelligence", value = v.Int, fmt = "num" },
-						{ stat = "MovementSpeedMod", label = "Movement Speed Mod", value = v.MovementSpeedMod * 100, fmt = "pct" },
+						{ stat = "MovementSpeedMod", label = "Movement Speed", value = (v.MovementSpeedMod - 1) * 100, fmt = "pct" },
 					},
 				},
 			},
@@ -8084,12 +8158,15 @@ dispatch = function(cmd, params)
 		}
 	elseif cmd == "get_stat_breakdown" then
 		local stat = tostring(params.stat or "CombinedDPS")
-		local env = build.calcsTab.calcs.buildOutput(build, "CALCS")
+		local env = calcsEnv()
 		local out = (env and env.player and env.player.output) or {}
 		local lookupKey = stat
 		if stat == "CombinedDPS" and (not env or not env.player or not env.player.breakdown or not env.player.breakdown[stat]) then
 			lookupKey = "TotalDPS"
 		end
+		local v = extractVitals(out)
+		local shown = v[stat] or num(out[stat] or out[lookupKey])
+		if stat == "CritMultiplier" then shown = shown * 100 elseif stat == "MovementSpeedMod" then shown = (shown - 1) * 100 end
 		local formulaLines = {}
 		local rawBd = env and env.player and env.player.breakdown and env.player.breakdown[lookupKey]
 		if type(rawBd) == "table" then
@@ -8145,7 +8222,7 @@ dispatch = function(cmd, params)
 		end
 		return {
 			stat = stat,
-			value = stat == "CombinedDPS" and dpsOf(out) or num(out[stat] or out[lookupKey]),
+			value = shown,
 			formulaLines = formulaLines,
 			sources = sources,
 		}

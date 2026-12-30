@@ -35,7 +35,7 @@ export function renderDamageSources(d: DamageSources, esc: Esc, fmtInt: Fmt): st
     .map((t) => `${Math.round((t.value / total) * 100)}% ${t.type}`)
     .join(", ");
   return `
-    <p><strong>${esc(d.skill)} deals ${fmtInt(d.dps)} DPS.</strong> ${d.speed > 0 ? `You use it ${d.speed.toFixed(1)} times a second.` : ""} ${types ? `Its hits are ${types}.` : ""}</p>
+    <p><strong>${esc(d.skill)} deals ${fmtInt(d.dps)} DPS${d.minion ? " with each minion" : ""}.</strong> ${d.speed > 0 ? `${d.minion ? "The minion attacks" : "You use it"} ${d.speed.toFixed(1)} times a second.` : ""} ${types ? `Its hits are ${types}.` : ""}</p>
     <p class="text-muted">Each number is how much damage you would lose without that one thing. They overlap, so together they are more than 100%.</p>
     <div class="dmg-groups">
       ${GROUPS.map((g) => {

@@ -464,6 +464,10 @@ pub(crate) fn summarize_assumptions(snap: &Value) -> Vec<String> {
         _ => "Standard Enemy",
     };
     chips.push(boss_label.to_string());
+    let (hits, uses) = (f64_at(snap, "vitals", "HitRate"), f64_at(snap, "vitals", "Speed"));
+    if hits > 0.0 && (hits - uses).abs() > 0.01 {
+        chips.push(format!("{hits:.1} hits a second, fixed by Path of Building"));
+    }
     if let Some(opts) = snap.get("config").and_then(|c| c.get("options")).and_then(|o| o.as_array()) {
         for o in opts {
             let Some(var) = o.get("var").and_then(|x| x.as_str()) else { continue };
@@ -513,8 +517,10 @@ pub fn build_compare_report_with_mode(
     let ehp_diff = mine_ehp - ref_ehp;
     let ehp_pct = pct_delta(mine_ehp, ref_ehp);
 
+    let minions = f64_at(mine, "vitals", "MinionDPS") > 0.0 || f64_at(ref_snap, "vitals", "MinionDPS") > 0.0;
+    let dps_label = if minions { "Combined DPS (one minion)" } else { "Combined DPS" };
     let metric_keys: &[(&str, &str, &str)] = &[
-        ("CombinedDPS", "Combined DPS", "num"),
+        ("CombinedDPS", dps_label, "num"),
         ("FullDPS", "Full Combo DPS", "num"),
         ("TotalEHP", "Effective HP", "num"),
         ("Life", "Life", "num"),
@@ -524,7 +530,7 @@ pub fn build_compare_report_with_mode(
         ("SpiritUnreserved", "Spirit Free", "num"),
         ("Armour", "Armour", "num"),
         ("Evasion", "Evasion", "num"),
-        ("CritChance", "Crit Chance", "pct"),
+        ("CritChance", "Effective Crit Chance", "pct"),
         ("CritMultiplier", "Crit Multiplier", "pct"),
         ("Speed", "Attack / Cast Rate", "dec"),
         ("FireResist", "Fire Res", "pct"),
@@ -546,8 +552,14 @@ pub fn build_compare_report_with_mode(
         .map(|(k, label, fmt)| {
             let mv = if *k == "CombinedDPS" { mine_dps } else { f64_at(mine, "vitals", k) };
             let rv = if *k == "CombinedDPS" { ref_dps } else { f64_at(ref_snap, "vitals", k) };
+            // PoB gives this one as a multiplier: 2 means 200%
+            let scale = if *k == "CritMultiplier" { 100.0 } else { 1.0 };
+            let (mv, rv) = (mv * scale, rv * scale);
             let diff = mv - rv;
+            let words = |snap: &Value| (k.starts_with("Chaos") && f64_at(snap, "vitals", "ChaosImmune") > 0.0).then_some("Immune");
             json!({
+                "mineText": words(mine),
+                "referenceText": words(ref_snap),
                 "key": k,
                 "label": label,
                 "fmt": fmt,

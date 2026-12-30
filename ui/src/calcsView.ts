@@ -1,6 +1,6 @@
 import { api } from "./api";
 import { renderDamageSources } from "./damageSources";
-import type { BuildSnapshot, CalcsOverview, DamageSources, StatBreakdown } from "./types";
+import type { BuildSnapshot, CalcsOverview, CalcsRow, DamageSources, StatBreakdown } from "./types";
 
 export interface CalcsViewCtx {
   snapshot: BuildSnapshot;
@@ -101,7 +101,7 @@ function buildCurveSvg(
   `;
 }
 
-export function renderBreakdownContent(bd: StatBreakdown, esc: (v: unknown) => string, fmtInt: (n: number | undefined) => string): string {
+export function renderBreakdownContent(bd: StatBreakdown, esc: (v: unknown) => string, row?: CalcsRow): string {
   const { base, inc, more } = bd.sources;
   const renderBucket = (title: string, rows: typeof base, fmt: (v: number) => string) => `
     <div class="bd-bucket">
@@ -127,8 +127,8 @@ export function renderBreakdownContent(bd: StatBreakdown, esc: (v: unknown) => s
   return `
     <div class="bd-header">
       <div>
-        <h3>${esc(bd.stat)} Breakdown</h3>
-        <div class="bd-final tabular">${fmtInt(bd.value)}</div>
+        <h3>${esc(row?.label || bd.stat)} Breakdown</h3>
+        <div class="bd-final tabular">${row?.text ? esc(row.text) : fmtStatVal(bd.value, row?.fmt || "num")}</div>
       </div>
     </div>
     ${
@@ -223,11 +223,12 @@ function renderTables(ctx: CalcsViewCtx): string {
             <table class="data-table">
               <tbody>
                 ${sec.rows
+                  .filter((row) => !row.hide)
                   .map(
                     (row) => `
                   <tr class="calcs-stat-row ${breakdown?.stat === row.stat ? "is-selected" : ""}" data-stat="${esc(row.stat)}" tabindex="0" role="button">
                     <td>${esc(row.label)}</td>
-                    <td class="num tabular"><strong>${fmtStatVal(row.value, row.fmt)}</strong></td>
+                    <td class="num tabular"><strong>${row.text ? esc(row.text) : fmtStatVal(row.value, row.fmt)}</strong></td>
                   </tr>
                 `
                   )
@@ -243,7 +244,7 @@ function renderTables(ctx: CalcsViewCtx): string {
       <aside class="card calcs-breakdown-card" id="calcs-inline-breakdown">
         ${
           breakdown
-            ? renderBreakdownContent(breakdown, esc, fmtInt)
+            ? renderBreakdownContent(breakdown, esc, overview.sections.flatMap((x) => x.rows).find((x) => x.stat === breakdown.stat))
             : `<p class="muted">Select any stat row to see its exact Base, % Increased, and % More breakdown from PoB 2.</p>`
         }
       </aside>

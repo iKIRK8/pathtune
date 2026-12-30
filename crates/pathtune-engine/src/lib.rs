@@ -2943,6 +2943,56 @@ Requires: Level 99, 280 (unmet) Str
         }
     }
 
+    /// Numbers PathTune once showed under the wrong name, in the wrong unit, for the wrong character or as 0.
+    #[test]
+    fn test_numbers_mean_what_their_labels_say() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let v = |s: &Value, k: &str| s["vitals"][k].as_f64().unwrap_or_else(|| panic!("{k}: {}", s["vitals"]));
+        let row = |o: &Value, stat: &str| -> Value {
+            o["sections"].as_array().unwrap().iter().flat_map(|s| s["rows"].as_array().unwrap()).find(|r| r["stat"] == stat).unwrap_or_else(|| panic!("{stat}")).clone()
+        };
+        let with = |text: &str| sup.set_config(json!({ "customModsList": [{ "title": "Test", "enabled": true, "text": text }] })).unwrap();
+
+        let plain = sup.load_golden("deadeye_la").unwrap();
+        let snap = with("+3000 to Evasion Rating\nGain Deflection Rating equal to 50% of Evasion Rating\n+5% to Maximum Fire Resistance\n+300% to Fire Resistance\n50% increased Movement Speed");
+        assert!(v(&snap, "Deflection") > 1000.0 && v(&snap, "DeflectChance") > 0.0, "{}", snap["vitals"]);
+        assert_eq!(v(&snap, "FireResistMax"), 80.0);
+        assert_eq!(v(&snap, "FireResist"), 80.0);
+        assert!(v(&snap, "MovementSpeedMod") > v(&plain, "MovementSpeedMod") + 0.3);
+        let o = sup.get_calcs_overview().unwrap();
+        assert!((row(&o, "CritMultiplier")["value"].as_f64().unwrap() - 100.0 * v(&snap, "CritMultiplier")).abs() < 0.01 && v(&snap, "CritMultiplier") > 1.0);
+        assert!((row(&o, "MovementSpeedMod")["value"].as_f64().unwrap() - 100.0 * (v(&snap, "MovementSpeedMod") - 1.0)).abs() < 0.01);
+        assert_eq!(row(&o, "FullDPS")["hide"], v(&snap, "FullDPS") == 0.0, "a Full DPS of 0 means there is none");
+        let curves = &o["mitigationCurves"];
+        assert!(curves["deflection"]["deflection"].as_f64().unwrap() > 1000.0);
+        let (low, acc) = (curves["evasion"]["configAccuracy"].as_f64().unwrap(), |s: &EngineSupervisor| s.get_calcs_overview().unwrap()["mitigationCurves"]["evasion"]["configAccuracy"].as_f64().unwrap());
+        sup.set_config(json!({ "key": "enemyLevel", "value": 20 })).unwrap();
+        assert!(acc(&sup) < low, "the enemy's accuracy follows its level: {} then {low}", acc(&sup));
+
+        let immune = with("Maximum Life becomes 1, Immune to Chaos Damage");
+        assert_eq!(v(&immune, "ChaosImmune"), 1.0, "{}", immune["vitals"]);
+        let o = sup.get_calcs_overview().unwrap();
+        assert_eq!((&row(&o, "ChaosMaximumHitTaken")["text"], &row(&o, "ChaosResist")["text"]), (&json!("Immune"), &json!("Immune")));
+
+        // A minion skill shows the minion's crit and speed
+        wizard_step(&sup, json!({ "op": "start", "classId": 11, "ascendClassId": 1, "level": 65, "name": "Label Test" }));
+        let all = wizard_step(&sup, json!({ "op": "skills" }));
+        let id = |name: &str| all["skills"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap_or_else(|| panic!("{name}"))["gemId"].clone();
+        let minion = wizard_step(&sup, json!({ "op": "skill", "gemId": id("Skeletal Storm Mage") }));
+        assert!(v(&minion, "CritChance") > 0.0 && v(&minion, "Speed") > 0.0 && v(&minion, "AverageDamage") > 0.0, "{}", minion["vitals"]);
+        assert_eq!(minion["wizard"]["measure"]["minion"], true);
+
+        // Of the parts that always hit, the strongest counts, and the Calculations page shows the same one
+        let snap = wizard_step(&sup, json!({ "op": "skill", "gemId": id("Glacial Cascade") }));
+        assert_eq!(snap["wizard"]["part"], "Final Burst");
+        let shown = row(&sup.get_calcs_overview().unwrap(), "TotalDPS")["value"].as_f64().unwrap();
+        assert!((shown / v(&snap, "TotalDPS") - 1.0).abs() < 0.001, "Calculations shows {shown}, the build {}", v(&snap, "TotalDPS"));
+        // Its first part deals nothing, so it was once missing from the list
+        assert_eq!(wizard_step(&sup, json!({ "op": "skill", "gemId": id("Rolling Slam") }))["wizard"]["part"], "Second Slam");
+        // Boneshatter's Shockwave is stronger, but it needs a Heavy Stun
+        assert_eq!(wizard_step(&sup, json!({ "op": "skill", "gemId": id("Boneshatter") }))["wizard"]["part"], "Initial Strike");
+    }
+
     /// The search runs beside the open build, and what it finds lasts one boss fight and is no easier to kill.
     #[test]
     fn test_long_fight_search() {

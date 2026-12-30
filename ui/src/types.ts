@@ -100,6 +100,8 @@ export interface SurvivalSummary {
 }
 
 export interface UpgradeMeasure {
+  /** The damage is that of one minion */
+  minion?: boolean;
   /** Life and Energy Shield back per second while hitting, after what the skill costs. */
   heal: number;
   dps: number;
@@ -693,12 +695,17 @@ export interface WizardSkill {
   attribute: string;
   fits: boolean;
   setup: boolean;
+  /** The part that is counted, for skills with more than one */
+  part?: string;
 }
 
 export interface WizardInfo {
   unmet: string[];
   measure: UpgradeMeasure;
   resists: { fire: number; cold: number; lightning: number; chaos: number };
+  chaosImmune?: boolean;
+  part?: string;
+  hitRate?: number;
   pointsUsed: number;
   pointsLeft: number;
   ascUsed: number;
@@ -1152,6 +1159,10 @@ export interface CalcsRow {
   label: string;
   value: number;
   fmt: "num" | "pct" | "dec2";
+  /** Shown in place of the number */
+  text?: string;
+  /** PoB 2 gives no number here */
+  hide?: boolean;
 }
 
 export interface CalcsOverview {
@@ -1196,6 +1207,8 @@ export interface DamageSource {
 export interface DamageSources {
   skill?: string;
   dps: number;
+  /** All numbers are those of one minion */
+  minion: boolean;
   speed: number;
   hit: number;
   crit: number;
@@ -1226,6 +1239,8 @@ export interface CompareReport {
     fmt: "num" | "pct" | "dec";
     mine: number;
     reference: number;
+    mineText?: string | null;
+    referenceText?: string | null;
     diff: number;
     pct: number;
   }>;

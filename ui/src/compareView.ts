@@ -173,13 +173,14 @@ export function renderCompareView(ctx: CompareViewCtx): string {
                 <thead><tr><th>Stat</th><th class="num">Mine</th><th class="num">Reference</th><th class="num">&Delta; %</th></tr></thead>
                 <tbody>
                   ${report.vitalsDiff
+                    .filter((row) => row.key !== "FullDPS" || row.mine > 0 || row.reference > 0)
                     .map(
                       (row) => `
                     <tr>
                       <td>${esc(row.label)}</td>
-                      <td class="num tabular">${fmtVal(row.mine, row.fmt)}</td>
-                      <td class="num tabular muted">${fmtVal(row.reference, row.fmt)}</td>
-                      <td class="num tabular ${deltaClass(row.diff)}">${fmtSignedPct(row.pct)}</td>
+                      <td class="num tabular">${row.mineText || fmtVal(row.mine, row.fmt)}</td>
+                      <td class="num tabular muted">${row.referenceText || fmtVal(row.reference, row.fmt)}</td>
+                      <td class="num tabular ${row.mineText || row.referenceText ? "" : deltaClass(row.diff)}">${row.mineText || row.referenceText ? "" : fmtSignedPct(row.pct)}</td>
                     </tr>
                   `
                     )

@@ -1,0 +1,69 @@
+{
+ "BladePlungePlayer": [
+  "Blade Plunge",
+  "Explosion"
+ ],
+ "BonestormPlayer": [
+  "Projectile",
+  "Explosion"
+ ],
+ "EmberFusilladePlayer": [
+  "Projectile",
+  "Explosion"
+ ],
+ "EssenceDrainPlayer": [
+  "Projectile",
+  "Damage over Time"
+ ],
+ "ExplosiveShotPlayer": [
+  "Projectile",
+  "Explosion"
+ ],
+ "FireballPlayer": [
+  "Projectile",
+  "Explosion"
+ ],
+ "GasArrowPlayer": [
+  "Arrow",
+  "Gas Cloud"
+ ],
+ "GlacialCascadePlayer": [
+  "Wave",
+  "Final Burst"
+ ],
+ "RapidAssaultPlayer": [
+  "Normal Strikes",
+  "Final Strike"
+ ],
+ "RollingSlamPlayer": [
+  "First Slam",
+  "Second Slam"
+ ],
+ "SiegeCascadePlayer": [
+  "Impact",
+  "Explosion"
+ ],
+ "StampedePlayer": [
+  "Footsteps",
+  "Slam",
+  "Explosion"
+ ],
+ "StormcallerArrowPlayer": [
+  "Arrow",
+  "Bolt"
+ ],
+ "SuperchargedSlamPlayer": [
+  "Impact",
+  "Aftershock"
+ ],
+ "TornadoShotPlayer": [
+  "Tornado"
+ ],
+ "ToxicGrenadePlayer": [
+  "Gas Cloud"
+ ],
+ "VineArrowPlayer": [
+  "Impact",
+  "Vines"
+ ]
+}

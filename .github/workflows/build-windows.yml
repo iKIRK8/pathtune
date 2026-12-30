@@ -72,6 +72,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+      - name: Check that every number we read exists in Path of Building
+        shell: pwsh
+        run: |
+          python tests/verify_number_names.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python engine/gem_review/skill_parts.py check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Build PoE 2 tree icon sprite atlas
         shell: pwsh
         run: |

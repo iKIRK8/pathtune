@@ -290,7 +290,7 @@ pub fn answer_question(query: &str, snapshot: &Value) -> AskResponse {
             msg
         };
         let mut facts = vec![
-            format!("Fire {:.0}%  ·  Cold {:.0}%  ·  Lightning {:.0}%  ·  Chaos {:.0}%", fire, cold, light, chaos),
+            format!("Fire {:.0}%  ·  Cold {:.0}%  ·  Lightning {:.0}%  ·  Chaos {}", fire, cold, light, if num(vitals, "ChaosImmune") > 0.0 { "immune".to_string() } else { format!("{chaos:.0}%") }),
         ];
         facts.extend(locked_notes);
         return AskResponse {

@@ -699,10 +699,10 @@ function renderVerdictPanel(ctx: GearViewCtx, sel: GearSlot | undefined): string
             <h5>Attack</h5>
             <strong class="tabular ${deltaClass(d.dpsPct)}">${fmtSignedPct(d.dpsPct)}</strong>
           </div>
-          ${formatBeforeAfterRow("Combined DPS", b.CombinedDPS, a.CombinedDPS, d.dpsDiff, "int", ctx)}
-          ${formatBeforeAfterRow("Average Hit", b.AverageDamage, a.AverageDamage, a.AverageDamage - b.AverageDamage, "int", ctx)}
+          ${formatBeforeAfterRow((b.MinionDPS || 0) > 0 ? "Minion DPS (each)" : "Combined DPS", b.CombinedDPS, a.CombinedDPS, d.dpsDiff, "int", ctx)}
+          ${formatBeforeAfterRow("Average Damage (with misses)", b.AverageDamage, a.AverageDamage, a.AverageDamage - b.AverageDamage, "int", ctx)}
           ${formatBeforeAfterRow("Speed (/s)", b.Speed, a.Speed, a.Speed - b.Speed, "dec2", ctx)}
-          ${formatBeforeAfterRow("Crit Chance", b.CritChance, a.CritChance, a.CritChance - b.CritChance, "pct1", ctx)}
+          ${formatBeforeAfterRow("Effective Crit Chance", b.CritChance, a.CritChance, a.CritChance - b.CritChance, "pct1", ctx)}
           ${formatBeforeAfterRow("Hit Chance", b.HitChance, a.HitChance, a.HitChance - b.HitChance, "pct0", ctx)}
         </div>
 
@@ -727,7 +727,7 @@ function renderVerdictPanel(ctx: GearViewCtx, sel: GearSlot | undefined): string
           ${formatBeforeAfterRow("Fire", b.FireResist, a.FireResist, d.resDiffs.fire, "pct0", ctx, resBadge("fire", a.FireResist, a.FireResistMax ?? 75))}
           ${formatBeforeAfterRow("Cold", b.ColdResist, a.ColdResist, d.resDiffs.cold, "pct0", ctx, resBadge("cold", a.ColdResist, a.ColdResistMax ?? 75))}
           ${formatBeforeAfterRow("Lightning", b.LightningResist, a.LightningResist, d.resDiffs.lightning, "pct0", ctx, resBadge("lightning", a.LightningResist, a.LightningResistMax ?? 75))}
-          ${formatBeforeAfterRow("Chaos", b.ChaosResist, a.ChaosResist, d.resDiffs.chaos, "pct0", ctx, resBadge("chaos", a.ChaosResist, a.ChaosResistMax ?? 75))}
+          ${a.ChaosImmune && b.ChaosImmune ? "" : formatBeforeAfterRow("Chaos", b.ChaosResist, a.ChaosResist, d.resDiffs.chaos, "pct0", ctx, resBadge("chaos", a.ChaosResist, a.ChaosResistMax ?? 75))}
           ${formatBeforeAfterRow("Free Spirit", b.SpiritUnreserved, a.SpiritUnreserved, d.spiritUnreservedDiff, "int", ctx)}
           <div class="verdict-stat-row ${(d.strDiff || d.dexDiff || d.intDiff) ? "is-changed" : ""}">
             <span class="verdict-stat-label">STR / DEX / INT</span>

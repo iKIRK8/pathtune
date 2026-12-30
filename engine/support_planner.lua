@@ -22,6 +22,17 @@ return function(Upgrade, h)
 		return labels[gemId]
 	end
 
+	-- Which parts of a skill hit one enemy on every use (made by engine/gem_review/skill_parts.py); nil when it is not known
+	local parts
+	function Upgrade.skillParts(ge)
+		parts = parts or readJson("skill_parts.json")
+		local list = {}
+		for i, set in ipairs(ge.statSets or {}) do
+			for _, label in ipairs(parts[ge.id] or {}) do if set.label == label then list[#list + 1] = i end end
+		end
+		return list[1] and list or nil
+	end
+
 	-- Everything these states can lead to
 	local function reaches(gives)
 		local can, todo = {}, { unpack(gives) }
@@ -262,7 +273,7 @@ return function(Upgrade, h)
 			lifePool = math.max(0, (num(out.LifeUnreserved) > 0 and num(out.LifeUnreserved) or num(out.Life)) - 0.35 * num(out.Life)),
 			manaReg = num(out.ManaRegenRecovery), manaLeech = Upgrade.gain(out, "Mana"), lifeReg = num(out.LifeRegenRecovery), lifeLeech = Upgrade.gain(out, "Life"),
 			maxRage = num(out.MaximumRage), rage = num(out.Rage), states = {} }
-		for st, key in pairs(STATES) do f.states[st] = num(out[key]) end
+		for st, key in pairs(STATES) do f.states[st] = num(out[key] or math.max(num((out.MainHand or {})[key]), num((out.OffHand or {})[key]))) end -- PoB 2 leaves some attack chances on the hands
 		f.held = t[SkillType.Channel] and (f.manaS > 0 or f.lifeS > 0) and f.mana + f.life == 0 or false
 		local function lasts(pool, spend, back) return spend > back + 0.001 and pool / (spend - back) or NONSTOP end
 		f.manaLull, f.lifeLull = lasts(f.manaPool, f.manaS, f.manaReg), lasts(f.lifePool, f.lifeS, f.lifeReg)
@@ -1616,12 +1627,13 @@ return function(Upgrade, h)
 		if not act or not grp then return { rows = {}, items = {} } end
 		local base = h.dpsOf(out)
 		local f = facts(out, act)
-		local function part(key) return num(out[key] or (out.MainHand or {})[key]) end
-		local res = { skill = stripColorCodes(act.activeEffect.grantedEffect.name or "Skill"), dps = base, speed = f.speed,
+		local src = h.hitter(out)
+		local function part(key) return num(src[key] or (src.MainHand or {})[key]) end
+		local res = { skill = stripColorCodes(act.activeEffect.grantedEffect.name or "Skill"), dps = base, minion = src ~= out, speed = num(src.Speed),
 			hit = part("AverageDamage"), crit = part("CritChance"), manaCost = f.manaS, manaBack = f.manaReg + f.manaLeech, lifeCost = f.lifeS, lifeBack = f.lifeReg + f.lifeLeech,
 			holdSeconds = f.hold < NONSTOP and f.hold or nil, rows = {}, gems = {}, items = {}, types = {} }
 		for _, t in ipairs({ "Physical", "Fire", "Cold", "Lightning", "Chaos" }) do
-			local v = part(t .. "HitAverage")
+			local v = part(t .. "StoredCombinedAvg")
 			if v > 0 then res.types[#res.types + 1] = { type = t, value = v } end
 		end
 		-- What the player should know about every support, before any number
@@ -1716,7 +1728,7 @@ return function(Upgrade, h)
 					if need > num(build.characterLevel) then short[1] = "level " .. need end
 					for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
 						local after = num(o[e .. "Resist"])
-						if after < num(out[e .. "Resist"]) and after < num(o[e .. "ResistMax"]) then short[#short + 1] = e .. " Resistance" end
+						if after < num(out[e .. "Resist"]) and after < h.resistMax(o, e) then short[#short + 1] = e .. " Resistance" end
 					end
 					for _, a in ipairs({ { "Str", "Strength" }, { "Dex", "Dexterity" }, { "Int", "Intelligence" } }) do
 						local gap = num(o["Req" .. a[1]]) - num(o[a[1]])

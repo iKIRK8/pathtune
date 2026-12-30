@@ -165,12 +165,14 @@ function numbers(info: WizardInfo): string {
   const r = info.resists;
   return `
     <div class="plan-numbers tabular">
-      <span>DPS <strong>${ctx.fmtInt(info.measure.dps)}</strong></span>
+      <span>${info.measure.minion ? "Minion DPS (each)" : "DPS"} <strong>${ctx.fmtInt(info.measure.dps)}</strong></span>
       <span>eHP <strong>${ctx.fmtInt(info.measure.ehp)}</strong></span>
       <span>Weakest hit <strong>${ctx.fmtInt(info.measure.hit)}</strong> ${ctx.esc(info.measure.hitType)}</span>
       ${healing(info.measure.heal)}
-      <span>Resistances: fire ${r.fire}%, cold ${r.cold}%, lightning ${r.lightning}%, chaos ${r.chaos}%</span>
-    </div>`;
+      <span>Resistances: fire ${r.fire}%, cold ${r.cold}%, lightning ${r.lightning}%, chaos ${info.chaosImmune ? "immune" : `${r.chaos}%`}</span>
+    </div>
+    ${info.part ? `<p class="text-muted" id="wz-part">This skill has several parts. The damage counts only one: <strong>${ctx.esc(info.part)}</strong>. You can choose another in Skills.</p>` : ""}
+    ${info.hitRate ? `<p class="text-muted" id="wz-rate">Path of Building counts ${info.hitRate.toFixed(1)} hits a second for this skill, however often you use it. In the game speed may help more or less than shown.</p>` : ""}`;
 }
 
 const notes = (info: WizardInfo) =>
@@ -197,7 +199,7 @@ function lasting(info: WizardInfo): string {
          }</div>`
       : ""
   }
-  ${v.level >= 65 && info.resists.chaos < 30 ? `<p class="text-muted" id="wz-chaos">Chaos Resistance is low (${info.resists.chaos}%). Look for some on rings, belt and armour before you start maps.</p>` : ""}
+  ${v.level >= 65 && info.resists.chaos < 30 && !info.chaosImmune ? `<p class="text-muted" id="wz-chaos">Chaos Resistance is low (${info.resists.chaos}%). Look for some on rings, belt and armour before you start maps.</p>` : ""}
   ${info.questRewards ? `<p class="text-muted">Counts the ${info.questRewards} quest rewards that give no choice. Take the ones with a choice in the Passive Tree.</p>` : v.level < 65 ? `<p class="text-muted">Quest rewards are not counted below level 65, because Path of Building does not say when you get each one.</p>` : ""}`;
 }
 

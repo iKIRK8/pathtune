@@ -938,7 +938,7 @@ function updateFloatingVitalsHud(s: BuildSnapshot): void {
   if (dpsLabelEl) dpsLabelEl.textContent = dpsLabel(v);
   if (ehpEl) ehpEl.textContent = fmtInt(ehp);
   if (resEl) {
-    resEl.textContent = `F ${Math.round(v.FireResist)}% · C ${Math.round(v.ColdResist)}% · L ${Math.round(v.LightningResist)}% · Ch ${Math.round(v.ChaosResist)}%`;
+    resEl.textContent = `F ${Math.round(v.FireResist)}% · C ${Math.round(v.ColdResist)}% · L ${Math.round(v.LightningResist)}% · Ch ${v.ChaosImmune ? "Immune" : `${Math.round(v.ChaosResist)}%`}`;
   }
   if (spEl) {
     spEl.textContent = `${fmtInt(spUnres)}/${fmtInt(v.Spirit)}`;
@@ -1048,6 +1048,7 @@ function render(): void {
     lRes.locked ? `L locked at ${Math.round(v.LightningResist)}%` : lRes.ignored ? "L ignored" : "",
   ].filter(Boolean);
   const renderResItem = (tag: string, val: number, r: ResistElemState, key: ElemKey) => {
+    if (key === "chaos" && s.vitals.ChaosImmune) return `<span class="res-item text-pos" title="Chaos Inoculation: immune to Chaos Damage"><span class="res-tag">${tag}</span>Immune</span>`;
     const title = r.locked
       ? `Locked at ${Math.round(val)}% by ${r.lockSource || "item/keystone"}${r.armourAppliesPct > 0 ? ` (${Math.round(r.armourAppliesPct)}% Armour applies)` : ""}`
       : r.ignored
@@ -1815,12 +1816,12 @@ function renderOverview(s: BuildSnapshot): string {
           <div class="kv-item"><span class="kv-k">Fire Max Hit</span><span class="kv-v">${fmtInt(v.FireMaximumHitTaken)}</span></div>
           <div class="kv-item"><span class="kv-k">Cold Max Hit</span><span class="kv-v">${fmtInt(v.ColdMaximumHitTaken)}</span></div>
           <div class="kv-item"><span class="kv-k">Lightning Max Hit</span><span class="kv-v ${resClass(v.LightningResist, s, "lightning")}">${fmtInt(v.LightningMaximumHitTaken)}</span></div>
-          <div class="kv-item"><span class="kv-k">Chaos Max Hit</span><span class="kv-v">${fmtInt(v.ChaosMaximumHitTaken)}</span></div>
+          <div class="kv-item"><span class="kv-k">Chaos Max Hit</span><span class="kv-v">${v.ChaosImmune ? "Immune" : fmtInt(v.ChaosMaximumHitTaken)}</span></div>
           <div class="kv-item"><span class="kv-k">Armour</span><span class="kv-v">${fmtInt(v.Armour)}</span></div>
           <div class="kv-item"><span class="kv-k">Evasion</span><span class="kv-v">${fmtInt(v.Evasion)}</span></div>
           <div class="kv-item"><span class="kv-k">Block Chance</span><span class="kv-v">${v.BlockChance.toFixed(0)}%</span></div>
           <div class="kv-item"><span class="kv-k">Mana / Cost</span><span class="kv-v">${fmtInt(v.Mana)} / ${fmtInt(v.ManaCost || 0)}</span></div>
-          <div class="kv-item"><span class="kv-k">Movement Speed</span><span class="kv-v">${Math.round((v.MovementSpeedMod || 1) * 100)}%</span></div>
+          <div class="kv-item"><span class="kv-k">Movement Speed</span><span class="kv-v">${fmtSigned(Math.round(((v.MovementSpeedMod || 1) - 1) * 100), "%")}</span></div>
         </div>
       </section>
     </div>
@@ -2765,7 +2766,7 @@ function renderDialogs(s: BuildSnapshot): string {
       <div id="dlg-breakdown-body">
         ${
           state.drawerBreakdown
-            ? renderBreakdownContent(state.drawerBreakdown, esc, fmtInt)
+            ? renderBreakdownContent(state.drawerBreakdown, esc)
             : `<p class="muted">Loading exact PoB 2 breakdown…</p>`
         }
       </div>
