@@ -736,6 +736,13 @@ export const api = {
     return httpJson<import("./types").WizardSnapshot>("/api/build/wizard", { method: "POST", body: JSON.stringify(params) });
   },
 
+  /** `start`, `status` and `stop` answer with a status, `use` with the build it put in. */
+  async longFight<T = import("./types").LongFightStatus>(params: Record<string, unknown>): Promise<T> {
+    const t = tauriInvoke<T>("long_fight", { params });
+    if (t) return t;
+    return httpJson<T>("/api/build/long-fight", { method: "POST", body: JSON.stringify(params) });
+  },
+
   async wizardSkills(kind: string): Promise<{ skills: import("./types").WizardSkill[]; level: number }> {
     const params = { op: "skills", kind };
     const t = tauriInvoke<{ skills: import("./types").WizardSkill[]; level: number }>("wizard", { params });

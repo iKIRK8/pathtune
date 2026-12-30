@@ -1248,6 +1248,11 @@ impl EngineSupervisor {
         }
     }
 
+    /// The search of one helper engine (long_fight.rs), in slices of about 2 seconds.
+    pub(crate) fn long_fight(&self, params: Value) -> Result<Value, EngineError> {
+        Ok(self.call_worker("long_fight", params, false)?.0)
+    }
+
     pub fn budget_plan(&self, params: Value) -> Result<Value, EngineError> {
         self.cached_worker_call("budget_plan", params)
     }

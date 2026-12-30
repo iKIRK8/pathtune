@@ -91,7 +91,7 @@ def main() -> int:
     # 1. Stage engine/
     eng_src = ROOT / "engine"
     eng_dst = OUT / "engine"
-    for name in ("pathtune_worker.lua", "support_planner.lua", "build_advice.lua", "gem_classes.json", "gem_links.json"):
+    for name in ("pathtune_worker.lua", "support_planner.lua", "build_advice.lua", "long_fight.lua", "gem_classes.json", "gem_links.json"):
         copy_file(eng_src / name, eng_dst / name)
 
     for sub in ("bin", "lib"):

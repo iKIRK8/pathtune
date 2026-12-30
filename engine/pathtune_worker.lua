@@ -4778,7 +4778,7 @@ function Upgrade.changeName(cmd, params)
 		if op == "set_attribute" then return "set an attribute passive to " .. tostring(params.attribute) end
 		return "changed " .. name
 	elseif cmd == "wizard" then
-		return ({ skill = "chose a main skill", supports = "chose supports", tree = "planned the passive tree", gear = "set gear targets", stages = "made leveling stages" })[op] or "checked requirements"
+		return ({ skill = "chose a main skill", supports = "chose supports", tree = "planned the passive tree", gear = "set gear targets", stages = "made leveling stages", adopt = "chose the build that lasts a boss fight" })[op] or "checked requirements"
 	elseif cmd == "set_character" then
 		if params.classId ~= nil then return "changed class" end
 		if params.ascendClassId ~= nil then return "changed ascendancy" end
@@ -5649,9 +5649,10 @@ function Upgrade.W.lasts()
 	local act = env and env.player and env.player.mainSkill
 	if not act or not Upgrade.W.mainGem() then return nil end
 	local f = Upgrade.facts(build.calcsTab.mainOutput, act)
-	local more
+	local more, supports = nil, {}
 	for _, g in ipairs(Upgrade.W.ownGems(Upgrade.W.mainGroup())) do
 		if g.support then
+			supports[#supports + 1] = g.data.grantedEffect
 			local _, lines = Upgrade.supportStats(g.data.grantedEffect)
 			for _, l in ipairs(lines) do
 				l = l:lower()
@@ -5659,7 +5660,7 @@ function Upgrade.W.lasts()
 			end
 		end
 	end
-	return { manaHit = f.manaHit, manaLull = f.manaLull, lifeHit = f.lifeHit, lifeLull = f.lifeLull, more = more }
+	return { manaHit = f.manaHit, manaLull = f.manaLull, lifeHit = f.lifeHit, lifeLull = f.lifeLull, more = more, fight = Upgrade.fight(build.calcsTab.mainOutput, supports) }
 end
 
 -- Keeps only these passives, and the quest rewards once all acts are done. Attribute choices stay as they were.
@@ -6122,6 +6123,13 @@ function Upgrade.W.run(op, params)
 		info.notes = W.makeLegal(true)
 	elseif op == "stages" then
 		info.stages = W.makeStages(params)
+	elseif op == "adopt" then
+		-- The build a helper engine found, under the name it has now
+		if type(params.xml) ~= "string" or params.xml == "" then error("There is no build to use.", 0) end
+		info.before = Upgrade.measure(build.calcsTab.mainOutput)
+		loadBuildFromXML(params.xml, build.buildName)
+		runRecalc()
+		info.targets, info.notables, info.supportsNow, info.supportsChanged = params.targets, params.notables, params.supports, true
 	else
 		error("Unknown step: " .. tostring(op), 0)
 	end
@@ -6144,6 +6152,7 @@ do
 	local dir = arg[0]:match("^(.*[/\\])") or ""
 	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, stripColorCodes = stripColorCodes, configOptions = ConfigOptions, checkOffhandOccupiedBy2H = checkOffhandOccupiedBy2H })
 	dofile(dir .. "build_advice.lua")(Upgrade, { num = num, stripColorCodes = stripColorCodes, dpsOf = dpsOf })
+	dofile(dir .. "long_fight.lua")(Upgrade, { num = num, stripColorCodes = stripColorCodes, dpsOf = dpsOf, interpolateModRanges = interpolateModRanges })
 end
 
 -- Command dispatcher
@@ -6196,6 +6205,8 @@ dispatch = function(cmd, params)
 		local snap = extractSnapshot()
 		snap.wizard = info
 		return snap
+	elseif cmd == "long_fight" then
+		return Upgrade.longFight(params)
 	elseif cmd == "set_character" then
 		if params.name ~= nil and tostring(params.name) ~= "" then
 			build.buildName = tostring(params.name)

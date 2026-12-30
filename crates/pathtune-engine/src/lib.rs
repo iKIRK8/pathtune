@@ -5,6 +5,7 @@ pub mod clipboard;
 pub mod compare;
 pub mod guides;
 pub mod import_url;
+pub mod long_fight;
 pub mod oauth;
 pub mod share_code;
 pub mod updater;
@@ -23,6 +24,7 @@ pub use clipboard::{is_poe2_item_text, ClipboardWatcher, DefaultClipboardWatcher
 pub use compare::{build_compare_report, build_compare_report_with_mode, CompareManager};
 pub use guides::{validate_guide_xml, GuideCatalog, GuideEntry, GuidesState};
 pub use import_url::{fetch_share_code, resolve_build_url, upload_to_pobbin};
+pub use long_fight::LongFightSearch;
 pub use oauth::{
     build_authorization_request, build_pkce_challenge, is_allowed_external_url, open_external_url,
     AuthorizationRequest, OAuthManager, OAuthSessionStatus, PkceChallenge, PoeCharacterSummary,
@@ -2866,6 +2868,63 @@ Requires: Level 99, 280 (unmet) Str
                 std::panic::resume_unwind(e);
             }
         }
+    }
+
+    /// The search runs beside the open build, and what it finds lasts one boss fight and is no easier to kill.
+    #[test]
+    fn test_long_fight_search() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let search = LongFightSearch::new(repo_root());
+        assert!(search.call(&sup, json!({ "op": "use" })).is_err(), "nothing to use before a search");
+        wizard_step(&sup, json!({ "op": "start", "classId": 10, "ascendClassId": 1, "level": 65, "name": "Fight Test" }));
+        let list = wizard_step(&sup, json!({ "op": "skills", "kind": "melee" }));
+        let skill = list["skills"].as_array().unwrap().iter().filter(|s| s["fits"] == true && s["setup"] == false).nth(2).unwrap();
+        wizard_step(&sup, json!({ "op": "skill", "gemId": skill["gemId"] }));
+        wizard_step(&sup, json!({ "op": "supports" }));
+        wizard_step(&sup, json!({ "op": "tree", "goal": "balanced" }));
+        let gear = wizard_step(&sup, json!({ "op": "gear", "goal": "balanced" }));
+        let was = &gear["wizard"];
+        assert_eq!(was["lasts"]["fight"]["ok"], false, "this build runs dry: {}", was["lasts"]);
+        let hash0 = hash(&sup);
+
+        // Stopping ends it, and nothing is left to use
+        search.call(&sup, json!({ "op": "start", "targets": was["targets"] })).unwrap();
+        assert_eq!(search.call(&sup, json!({ "op": "stop" })).unwrap()["state"], "none");
+        assert!(search.call(&sup, json!({ "op": "use" })).is_err());
+
+        search.call(&sup, json!({ "op": "start", "targets": was["targets"] })).unwrap();
+        let t0 = std::time::Instant::now();
+        let status = loop {
+            let s = search.call(&sup, json!({ "op": "status" })).unwrap();
+            assert!(sup.health().unwrap().ok, "the open build stays usable");
+            if s["state"] == "done" { break s; }
+            assert!(t0.elapsed().as_secs() < 400, "{s}");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        };
+        assert_eq!(hash(&sup), hash0, "the search does not touch the open build");
+        assert!(status["best"].is_object(), "{status}");
+
+        let snap = search.call(&sup, json!({ "op": "use" })).unwrap();
+        let now = &snap["wizard"];
+        println!("{} -> {} in {:?}, {}", was["measure"], now["measure"], t0.elapsed(), now["lasts"]);
+        assert_eq!(now["lasts"]["fight"]["ok"], true, "{}", now["lasts"]);
+        assert_eq!(now["unmet"], json!([]));
+        assert_eq!(snap["meta"]["name"], "Fight Test");
+        for k in ["ehp", "hit"] {
+            assert!(now["measure"][k].as_f64().unwrap() >= was["measure"][k].as_f64().unwrap() * 0.999, "{k}");
+        }
+        assert!((main_dps(&snap) / status["best"]["measure"]["dps"].as_f64().unwrap() - 1.0).abs() < 0.001, "promise and result");
+        for t in now["targets"].as_array().unwrap() {
+            for s in t["stats"].as_array().unwrap() {
+                assert!(t["note"].as_str().unwrap().contains(s["line"].as_str().unwrap()), "{t}");
+            }
+        }
+        // The saved build is the same build, and one undo brings the first one back
+        let xml = sup.export_xml().unwrap();
+        sup.undo_steps(1).unwrap();
+        assert!((main_dps(&sup.get_snapshot().unwrap()) / main_dps(&gear) - 1.0).abs() < 0.0001, "undo");
+        let again = sup.load_xml(&xml, "Fight Again").unwrap();
+        assert!((main_dps(&again) / main_dps(&snap) - 1.0).abs() < 0.0001, "reload");
     }
 
     #[test]

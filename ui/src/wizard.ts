@@ -1,5 +1,5 @@
 import { api } from "./api";
-import type { BuildSnapshot, PassiveStage, WizardInfo, WizardSkill } from "./types";
+import type { BuildSnapshot, LongFightStatus, PassiveStage, WizardInfo, WizardSkill, WizardSnapshot } from "./types";
 
 /** Guided New Build (F09): eight steps from nothing to a build that is legal for its level. */
 export interface WizardCtx {
@@ -94,11 +94,14 @@ const fresh = () => ({
   /** The name the open build has now. */
   named: "",
   told: "",
+  /** The search for a build that lasts a boss fight, while it runs and until the player decides. */
+  fight: undefined as LongFightStatus | undefined,
 });
 
 let v = fresh();
 let ctx: WizardCtx;
 let run = 0;
+let fightRun = 0;
 
 const dlg = () => document.getElementById("dlg-wizard") as HTMLDialogElement | null;
 
@@ -117,6 +120,7 @@ export function openWizard(c: WizardCtx): void {
     });
     d.addEventListener("close", () => {
       run++;
+      stopFight();
       ctx.onClose();
     });
     document.body.append(d);
@@ -163,13 +167,19 @@ function lasting(info: WizardInfo): string {
   const time = (s: number) => (s >= 999 ? "does not run out" : `${s < 10 ? s.toFixed(1) : Math.round(s)} seconds`);
   const row = (name: string, hit: number, lull: number) =>
     time(hit) === time(lull) ? `<li>${name}: <strong>${time(hit)}</strong>.</li>` : `<li>${name}: <strong>${time(hit)}</strong> while you hit, <strong>${time(lull)}</strong> with nothing to hit.</li>`;
-  const short = !!l && Math.min(l.manaHit, l.lifeHit, l.manaLull, l.lifeLull) < 60;
+  const f = l?.fight;
   return `${
     l
       ? `<div id="wz-lasts"><p><strong>How long you can keep using your main skill, without a flask</strong></p>
          <ul class="wizard-notes">${row("Mana", l.manaHit, l.manaLull)}${row("Life", l.lifeHit, l.lifeLull)}</ul>
          ${l.more ? `<p class="text-muted">${ctx.esc(l.more)} also takes a part of your Life or Mana that Path of Building does not count, so the real time is shorter.</p>` : ""}
-         ${short ? `<p class="text-muted">PathTune does not plan for this yet. Use flasks, pause between uses, or look for more regeneration.</p>` : ""}</div>`
+         ${
+           !f
+             ? ""
+             : f.ok
+               ? `<p class="text-pos" id="wz-fight-ok">Lasts a ${f.seconds}-second boss fight${f.mana < 999 && f.flask ? ` if your ${ctx.esc(f.flask)} is full at the start` : ""}. Dodging, moving and taking hits are not counted.</p>`
+               : `<p class="text-muted">Too short for a ${f.seconds}-second boss fight, even with one full Mana flask: ${f.mana <= f.life ? `Mana runs out after ${time(f.mana)}` : `Life runs low after ${time(f.life)}`}.</p>`
+         }</div>`
       : ""
   }
   ${v.level >= 65 && info.resists.chaos < 30 ? `<p class="text-muted" id="wz-chaos">Chaos Resistance is low (${info.resists.chaos}%). Look for some on rings, belt and armour before you start maps.</p>` : ""}
@@ -180,10 +190,102 @@ function lasting(info: WizardInfo): string {
 function improved(info: WizardInfo): string {
   if (!info.before) return "";
   const gain = (info.measure.dps / Math.max(1, info.before.dps) - 1) * 100;
+  if (info.adopted)
+    return `<div id="wz-adopted"><p>You use the version that lasts a boss fight: <strong>${ctx.fmtSignedPct(gain)} damage</strong> against the one before. Undo takes it back.</p>
+      <p>Fill the supports in this order: ${(info.supportsNow || []).map((s) => `<strong>${ctx.esc(s.name)}</strong>`).join(", ")}.</p></div>`;
   if (gain < 0.5 && !info.supportsChanged) return `<p class="text-muted">PathTune tried again with this gear on and found nothing better.</p>`;
   return `<div id="wz-improved"><p>PathTune tried again with this gear on: <strong class="${gain < 0 ? "" : "text-pos"}">${ctx.fmtSignedPct(gain)} damage</strong>.</p>
     ${info.supportsChanged ? `<p>Your supports changed. Fill them in this order: ${(info.supportsNow || []).map((s) => `<strong>${ctx.esc(s.name)}</strong>`).join(", ")}.</p>` : ""}
     ${info.notables ? `<p class="text-muted">Your passive tree changed to fit them.</p>` : ""}</div>`;
+}
+
+/** The search for a build that lasts a boss fight, as it stands now. */
+function fightPanel(): string {
+  const { esc, fmtInt, fmtSignedPct } = ctx;
+  const f = v.fight;
+  const now = v.done[5];
+  if (!f || f.state === "none" || !now) return "";
+  const off = v.busy ? "disabled" : "";
+  const best = f.best;
+  if (f.state === "running")
+    return `<div class="card wizard-fight"><p><strong>Looking for a version that lasts a boss fight.</strong> This takes one to three minutes. You can go on while it runs.</p>
+      <progress max="1" value="${f.progress ?? 0}" aria-label="Search done"></progress>
+      <p class="text-muted">${f.finished} of ${f.starts} tries done.${best ? ` Best so far: ${fmtInt(best.measure.dps)} DPS.` : ""}</p>
+      <button type="button" id="wz-fight-stop" class="btn btn-sm">Stop Looking</button></div>`;
+  if (!best)
+    return `<div class="card wizard-fight"><p>${f.error ? `The search stopped: ${esc(f.error)}` : "PathTune found no version that lasts a boss fight and is as hard to kill."} Your build stays as it is.</p>
+      <button type="button" id="wz-fight-again" class="btn btn-sm" ${off}>Look Again</button></div>`;
+  const row = (name: string, was: number, is: number) =>
+    `<tr><td>${name}</td><td>${fmtInt(was)}</td><td><strong>${fmtInt(is)}</strong></td><td>${fmtSignedPct((is / Math.max(1, was) - 1) * 100)}</td></tr>`;
+  const less = best.measure.dps < now.measure.dps;
+  return `<div class="card wizard-fight"><p><strong>Found a version that lasts a ${now.lasts?.fight.seconds ?? 60}-second boss fight.</strong></p>
+    <table class="wizard-table"><thead><tr><th></th><th>Your build now</th><th>Lasts the fight</th><th>Change</th></tr></thead><tbody>
+      ${row("DPS", now.measure.dps, best.measure.dps)}${row("eHP", now.measure.ehp, best.measure.ehp)}${row("Weakest hit", now.measure.hit, best.measure.hit)}</tbody></table>
+    ${less ? `<p class="text-muted">The damage number is lower, but your build now reaches its number only until it runs dry.</p>` : ""}
+    <p class="text-muted">Supports, passives and gear targets change together.${v.done[6] ? " Your leveling stages have to be made again." : ""}</p>
+    <div class="btn-row"><button type="button" id="wz-fight-use" class="btn btn-primary btn-sm" ${off}>Use This Version</button>
+      <button type="button" id="wz-fight-keep" class="btn btn-sm" ${off}>Keep Mine</button></div></div>`;
+}
+
+/** Redraws only the panel, so what the player types or reads elsewhere stays put. */
+function drawFight(): void {
+  const el = dlg()?.querySelector<HTMLElement>("#wz-fight");
+  if (!el) return;
+  const focused = document.activeElement?.id;
+  el.innerHTML = fightPanel();
+  const on = (id: string, fn: () => void) => el.querySelector(`#${id}`)?.addEventListener("click", fn);
+  on("wz-fight-stop", stopFight);
+  on("wz-fight-keep", stopFight);
+  on("wz-fight-again", () => void startFight());
+  on("wz-fight-use", () => void useFight());
+  if (focused?.startsWith("wz-fight")) el.querySelector<HTMLElement>(`#${focused}`)?.focus();
+}
+
+function stopFight(): void {
+  if (!v.fight) return;
+  fightRun++;
+  v.fight = undefined;
+  void api.longFight({ op: "stop" }).catch(() => undefined);
+  drawFight();
+}
+
+async function startFight(): Promise<void> {
+  const mine = ++fightRun;
+  v.fight = { state: "running", starts: 3, finished: 0, progress: 0 };
+  drawFight();
+  try {
+    let next = await api.longFight({ op: "start", targets: v.done[5]?.targets || [] });
+    while (mine === fightRun) {
+      v.fight = next;
+      drawFight();
+      if (next.state !== "running") return;
+      await new Promise((r) => setTimeout(r, 1000));
+      if (mine === fightRun) next = await api.longFight({ op: "status" });
+    }
+  } catch (e) {
+    if (mine !== fightRun) return;
+    v.fight = { state: "done", best: null, error: (e as Error).message };
+    drawFight();
+  }
+}
+
+async function useFight(): Promise<void> {
+  await busyRun("Putting this version into your build…", async (live) => {
+    const snap = await api.longFight<WizardSnapshot>({ op: "use" });
+    if (live()) {
+      const info = { ...snap.wizard, adopted: true };
+      const checked = v.done[3]?.checked;
+      if (v.done[3]) v.done[3] = { ...info, checked, supports: info.supportsNow };
+      if (v.done[4]) v.done[4] = info;
+      v.done[5] = info;
+      delete v.done[6];
+      delete v.done[7];
+      fightRun++;
+      v.fight = undefined;
+    }
+    await ctx.onBuild(snap, false);
+  });
+  if (v.step === 7 && !v.done[7] && !v.error) await go(7);
 }
 
 function body(): string {
@@ -355,7 +457,7 @@ function draw(): void {
     <p class="wizard-progress" id="wz-step" tabindex="-1"><strong>Step ${v.step + 1} of ${STEPS.length}: ${STEPS[v.step]}</strong></p>
     <progress max="${STEPS.length}" value="${v.step + 1}" aria-label="Steps done"></progress>
     ${v.busy ? `<p role="status" class="wizard-progress">${esc(v.busy)}</p>` : v.error ? `<p class="warn-strip" role="alert">${esc(v.error)}</p>` : ""}
-    <div class="wizard-body">${body()}</div>
+    <div class="wizard-body">${v.step >= 5 ? `<div id="wz-fight"></div>` : ""}${body()}</div>
     <div class="wizard-foot">
       <button type="button" id="wz-back" class="btn" ${v.busy || v.step === 0 ? "disabled" : ""}>Back</button>
       ${v.step < STEPS.length - 1 ? `<button type="button" id="wz-skip" class="btn" ${v.busy ? "disabled" : ""}>Skip</button>` : ""}
@@ -365,6 +467,7 @@ function draw(): void {
   wrap.scrollTop = drawnStep === String(v.step) ? scroll : 0;
   if (drawnStep !== String(v.step)) d.querySelector<HTMLElement>("#wz-step")?.focus();
 
+  drawFight();
   const on = (id: string, fn: () => void) => d.querySelector(`#${id}`)?.addEventListener("click", fn);
   const each = (attr: string, fn: (value: string) => void) =>
     d.querySelectorAll<HTMLElement>(`[${attr}]`).forEach((el) => el.addEventListener("click", () => fn(el.getAttribute(attr)!)));
@@ -455,6 +558,7 @@ async function busyRun(text: string, job: (live: () => boolean) => Promise<void>
 }
 
 async function work(text: string, step: number, params: Record<string, unknown>): Promise<void> {
+  if (step <= 5) stopFight();
   // The later steps were made for the old choice
   for (let s = step; s < STEPS.length; s++) delete v.done[s];
   if (params.op === "start") v.named = "";
@@ -468,6 +572,7 @@ async function work(text: string, step: number, params: Record<string, unknown>)
       if (params.op === "gear" && notables && v.done[4]) v.done[4] = { ...snap.wizard };
     }
     await ctx.onBuild(snap, params.op === "start");
+    if (live() && params.op === "gear" && snap.wizard.lasts?.fight.ok === false) void startFight();
   });
 }
 

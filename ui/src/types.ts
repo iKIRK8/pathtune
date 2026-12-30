@@ -701,12 +701,14 @@ export interface WizardInfo {
   pointsLeft: number;
   ascUsed: number;
   /** Seconds without a flask, while hitting and with nothing to hit. 999 means it does not run out. `more` names a support with a cost PoB 2 leaves out. */
-  lasts?: { manaHit: number; manaLull: number; lifeHit: number; lifeLull: number; more?: string };
+  lasts?: { manaHit: number; manaLull: number; lifeHit: number; lifeLull: number; more?: string; fight: { mana: number; life: number; flask?: string; seconds: number; ok: boolean } };
   questRewards: number;
   skill?: { name: string; level: number; maxLevel?: number };
   notes?: string[];
   checked?: number;
   supports?: Array<{ gemId: string; name: string; gain?: number; before?: number; after?: number }>;
+  /** Set on screen: this build came from the search for one that lasts a boss fight, and `before` is the one it replaced. */
+  adopted?: boolean;
   /** Gear step only: the build after its first try, and the supports it ended with. */
   before?: UpgradeMeasure;
   supportsNow?: Array<{ gemId: string; name: string }>;
@@ -714,6 +716,16 @@ export interface WizardInfo {
   notables?: Array<{ nodeId: number; name: string; ascendancy?: boolean }>;
   targets?: Array<{ slotName: string; baseName: string; stats: Array<{ hash: string; line: string }>; rune?: string; note: string }>;
   stages?: Array<{ name: string; level: number; dps: number; ehp: number; points: number; skill: string; instead?: string; unmet: string[] }>;
+}
+
+/** The search in helper engines for a build that lasts one boss fight. */
+export interface LongFightStatus {
+  state: "none" | "running" | "done";
+  starts?: number;
+  finished?: number;
+  progress?: number;
+  best?: { measure: UpgradeMeasure; supports: Array<{ gemId: string; name: string }> } | null;
+  error?: string | null;
 }
 
 export type WizardSnapshot = BuildSnapshot & { wizard: WizardInfo };

@@ -7,6 +7,7 @@ use tauri::{Manager, State};
 struct AppState {
     engine: Arc<EngineSupervisor>,
     compare: Arc<pathtune_engine::CompareManager>,
+    long_fight: Arc<pathtune_engine::LongFightSearch>,
     guides: Arc<pathtune_engine::GuideCatalog>,
     oauth: pathtune_engine::OAuthManager,
 }
@@ -594,6 +595,12 @@ async fn survival_fixes(st: State<'_, AppState>) -> Result<Value, String> {
 }
 
 #[tauri::command]
+async fn long_fight(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
+    let search = st.long_fight.clone();
+    run_blocking(st.engine.clone(), move |eng| search.call(&eng, params).map_err(err_str)).await
+}
+
+#[tauri::command]
 async fn wizard(st: State<'_, AppState>, params: Value) -> Result<Value, String> {
     run_blocking(st.engine.clone(), move |eng| eng.wizard(params).map_err(err_str)).await
 }
@@ -787,6 +794,7 @@ pub fn run() {
                 }
             };
             let compare = Arc::new(pathtune_engine::CompareManager::new(root.clone()));
+            let long_fight = Arc::new(pathtune_engine::LongFightSearch::new(root.clone()));
             let guides = Arc::new(pathtune_engine::GuideCatalog::new(root.clone()));
             if let Err(err) = engine.load_startup_build(pathtune_engine::list_library()) {
                 log_startup_error(&format!("Warning: start-up build failed: {}\n", err));
@@ -794,6 +802,7 @@ pub fn run() {
             app.manage(AppState {
                 engine,
                 compare,
+                long_fight,
                 guides,
                 oauth: pathtune_engine::OAuthManager::new(),
             });
@@ -821,6 +830,7 @@ pub fn run() {
             support_plan,
             build_advice,
             wizard,
+            long_fight,
             tree_plan,
             tree_apply_plan,
             sandbox,

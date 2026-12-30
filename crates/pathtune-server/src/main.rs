@@ -17,6 +17,7 @@ use tower_http::services::{ServeDir, ServeFile};
 struct AppState {
     engine: Arc<EngineSupervisor>,
     compare: Arc<pathtune_engine::CompareManager>,
+    long_fight: Arc<pathtune_engine::LongFightSearch>,
     guides: Arc<pathtune_engine::GuideCatalog>,
     oauth: pathtune_engine::OAuthManager,
 }
@@ -940,6 +941,14 @@ async fn wizard(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiR
     Ok(Json(data))
 }
 
+async fn long_fight_search(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
+    let (eng, search) = (st.engine.clone(), st.long_fight.clone());
+    let data = tokio::task::spawn_blocking(move || search.call(&eng, req))
+        .await
+        .map_err(|e| EngineError::Ipc(e.to_string()))??;
+    Ok(Json(data))
+}
+
 async fn tree_plan(State(st): State<Arc<AppState>>, Json(req): Json<Value>) -> ApiResult {
     let eng = st.engine.clone();
     let data = tokio::task::spawn_blocking(move || eng.tree_plan(req))
@@ -1110,6 +1119,7 @@ async fn main() {
     tracing::info!("PathTune root: {}", root.display());
     let engine = Arc::new(EngineSupervisor::discover(&root).expect("failed to start PoB 2 LuaJIT worker"));
     let compare = Arc::new(pathtune_engine::CompareManager::new(root.clone()));
+    let long_fight = Arc::new(pathtune_engine::LongFightSearch::new(root.clone()));
     let guides = Arc::new(pathtune_engine::GuideCatalog::new(root.clone()));
     if let Err(e) = engine.load_startup_build(pathtune_engine::list_library()) {
         tracing::warn!("Could not open a start-up build: {}", e);
@@ -1118,6 +1128,7 @@ async fn main() {
     let state = Arc::new(AppState {
         engine,
         compare,
+        long_fight,
         guides,
         oauth: pathtune_engine::OAuthManager::new(),
     });
@@ -1146,6 +1157,7 @@ async fn main() {
         .route("/api/build/support-plan", post(support_plan))
         .route("/api/build/advice", post(build_advice))
         .route("/api/build/wizard", post(wizard))
+        .route("/api/build/long-fight", post(long_fight_search))
         .route("/api/tree/plan", post(tree_plan))
         .route("/api/tree/apply-plan", post(tree_apply_plan))
         .route("/api/build/sandbox", post(sandbox))

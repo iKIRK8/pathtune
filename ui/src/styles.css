@@ -3378,6 +3378,9 @@ body:has(#try-bar) .toast {
 .wizard-check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .wizard-list li, .wizard-notes li { margin-bottom: 4px; }
 .wizard-table-wrap { overflow-x: auto; margin: 10px 0; }
+.wizard-fight { margin-bottom: 12px; font-size: 13px; }
+.wizard-fight p { margin: 0 0 8px; }
+.wizard-fight .btn-row { margin-top: 8px; }
 .wizard-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .wizard-table th, .wizard-table td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
 
