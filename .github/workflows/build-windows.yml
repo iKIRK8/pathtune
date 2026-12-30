@@ -132,12 +132,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.3.3-beta)
+      - name: Publish GitHub Release (v2.3.4-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.3.3-beta"
+          $tag = "v2.3.4-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -149,17 +149,17 @@ jobs:
             @(
               "**PathTune $tag - Windows Installer (Ready to Share)**"
               ""
-              "What's new in ``v2.3.3-beta``:"
-              "- **Builds that last a boss fight** - Many guided builds ran out of Mana within seconds. Step-by-Step Build now checks if yours lasts, and looks for a version that does. This takes one to three minutes, and you can go on while it runs."
-              "- **You choose how long** - 30 seconds, a 60-second boss fight, or never runs out. The first two count one full Mana flask."
-              "- **You decide** - You see damage and toughness side by side, then use the new version or keep yours. One Undo takes it back."
-              "- **Expect a lower damage number** - Eight level 65 test builds went from 20% more to 41% less damage for the 60-second fight, compared with 2.3.2. The old numbers only held until Mana ran out."
-              "- **Good to know** - Dodging, moving and taking hits are not counted. The search does not always find the best build."
+              "What's new in ``v2.3.4-beta``:"
+              "- **Attack speed counts** - Path of Building shows about 40 skills, such as Sunder, Leap Slam and Rake, as damage per hit. PathTune read that as damage per second, so attack speed, bleeding and poison were ignored and it could pick supports that slow you down. Six test builds went from 8% less to 214% more real damage per second. The DPS you see for these skills will change."
+              "- **Leech counts now** - Leech was counted as zero for about 40 skills, such as Sunder and Leap Slam. Healing from leech, gain on hit and regeneration now also adds to how tough a guided build is rated, and you can see it as healing a second."
+              "- **Same step, same build** - Doing the Passive Tree or Gear Targets step again in Step-by-Step Build could leave you with a weaker build. Now you get the same one."
+              "- **Look Again** - Not happy with the version PathTune found? It tries three new starts and keeps the best so far. Stop Looking keeps what it already found."
+              "- **Good to know** - Leech is worth little on most test builds, about as much as one Life modifier. It is only counted over the short time a boss needs to kill you, so long fights may be underrated."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.3.3_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.3.4_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; the installer is not signed, so Windows SmartScreen may appear: click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.3.3`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.3.4`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

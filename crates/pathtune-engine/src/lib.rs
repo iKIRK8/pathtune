@@ -2921,6 +2921,28 @@ Requires: Level 99, 280 (unmet) Str
         assert!(m["heal"].as_f64().unwrap() > 0.0 && m["tough"].as_f64().unwrap() > m["ehp"].as_f64().unwrap(), "{m}");
     }
 
+    /// PoB shows some skills per hit. Their DPS is still per second here: attack speed counts, and so does bleeding.
+    #[test]
+    fn test_attack_speed_counts_for_skills_shown_per_hit() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        for (class, name, bleeds) in [(3, "Sunder", false), (2, "Rake", true)] {
+            wizard_step(&sup, json!({ "op": "start", "classId": class, "ascendClassId": 1, "level": 65, "name": "Speed Test" }));
+            let list = wizard_step(&sup, json!({ "op": "skills", "kind": "melee" }));
+            let skill = list["skills"].as_array().unwrap().iter().find(|s| s["name"] == name).unwrap();
+            let plain = wizard_step(&sup, json!({ "op": "skill", "gemId": skill["gemId"] }));
+            let v = |s: &Value, k: &str| s["vitals"][k].as_f64().unwrap();
+            let per_second = v(&plain, "TotalDPS");
+            assert!((per_second / (v(&plain, "AverageDamage") * v(&plain, "Speed")) - 1.0).abs() < 0.001, "{name}: {}", plain["vitals"]);
+            if bleeds {
+                assert!(v(&plain, "CombinedDPS") > per_second * 1.1, "{name}: bleeding counts: {}", plain["vitals"]);
+            } else {
+                assert!((v(&plain, "CombinedDPS") / per_second - 1.0).abs() < 0.001, "{name}: {}", plain["vitals"]);
+            }
+            let fast = sup.set_config(json!({ "customModsList": [{ "title": "Speed", "enabled": true, "text": "20% more Attack Speed" }] })).unwrap();
+            assert!(v(&fast, "CombinedDPS") > v(&plain, "CombinedDPS") * 1.05, "{name}: attack speed counts: {}", fast["vitals"]);
+        }
+    }
+
     /// The search runs beside the open build, and what it finds lasts one boss fight and is no easier to kill.
     #[test]
     fn test_long_fight_search() {

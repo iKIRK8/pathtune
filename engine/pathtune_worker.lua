@@ -160,15 +160,25 @@ local function num(v)
 	return 0
 end
 
+-- For skills PoB shows per hit, its CombinedDPS is the damage of one hit without bleed, poison or ignite, so attack speed counted
+-- for nothing. PoB still works out each part per second; this adds them up the way it does for every other skill.
+local function perSecond(out)
+	if not out then return 0 end
+	if not out.LifeLeechGainPerHit then return num(out.CombinedDPS) end
+	local rate = num(out.HitSpeed) > 0 and out.HitSpeed or num(out.Speed)
+	local reserved = num(out.ReservationDpsMultiplier)
+	return (num(out.TotalDPS) + num(out.TotalDotDPS) + num(out.ImpaleDPS) * rate) * math.max(1, num(out.CullMultiplier)) * (reserved > 0 and reserved or 1)
+end
+
 -- Damage of the main skill (B27). For minion skills PoB 2 keeps the minion's own damage in out.Minion:
 -- it is the damage of ONE minion, added the same way PoB 2 does when it sorts gems by Combined DPS.
 local function minionDps(out)
-	return num(out and out.Minion and out.Minion.CombinedDPS)
+	return perSecond(out and out.Minion)
 end
 
 local function dpsOf(out)
 	if not out then return 0 end
-	local own = num(out.CombinedDPS)
+	local own = perSecond(out)
 	return (own > 0 and own or num(out.TotalDPS)) + minionDps(out)
 end
 
@@ -491,7 +501,7 @@ local function extractVitals(out)
 	end
 	for _, r in ipairs({ "Mana", "Life" }) do v[r .. "LeechGainRate"] = gainOf(out, r) end
 	v.MinionDPS = minionDps(out)
-	if v.MinionDPS > 0 then v.CombinedDPS = dpsOf(out) end
+	if v.MinionDPS > 0 or out.LifeLeechGainPerHit then v.CombinedDPS = dpsOf(out) end
 	if v.FireResistMax == 0 then v.FireResistMax = 75 end
 	if v.ColdResistMax == 0 then v.ColdResistMax = 75 end
 	if v.LightningResistMax == 0 then v.LightningResistMax = 75 end
@@ -6231,7 +6241,7 @@ dispatch = function(cmd, params)
 	params = params or {}
 	if cmd == "ping" then
 		return {
-			version = "2.3.3",
+			version = "2.3.4",
 			pobVersion = tostring(launch.versionNumber or "1.0"),
 			pobCommit = "cce19dd",
 			bootMs = boot_ms,
@@ -8135,7 +8145,7 @@ dispatch = function(cmd, params)
 		end
 		return {
 			stat = stat,
-			value = num(out[stat] or out[lookupKey]),
+			value = stat == "CombinedDPS" and dpsOf(out) or num(out[stat] or out[lookupKey]),
 			formulaLines = formulaLines,
 			sources = sources,
 		}

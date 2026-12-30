@@ -74,6 +74,23 @@ for _, k in ipairs({{{", ".join(json.dumps(m) for m in METRICS)}}}) do
         out[k] = 0
     end
 end
+-- PoB gives the damage of one hit as CombinedDPS for skills it shows per hit; PathTune gives damage per second.
+-- The truth for those is PoB's own sum with that display flag off. Every other number stays from the untouched run.
+if o.LifeLeechGainPerHit then
+    local flag = "base_skill_show_average_damage_instead_of_dps"
+    data.skillStatMap[flag] = {{}}
+    for _, skill in pairs(data.skills) do
+        for _, set in pairs(skill.statSets or {{}}) do
+            if set.statMap then rawset(set.statMap, flag, {{}}) end
+        end
+    end
+    loadBuildFromXML(xml, "golden")
+    build.buildFlag = true
+    runCallback("OnFrame")
+    if build.buildFlag then runCallback("OnFrame") end
+    assert(not build.calcsTab.mainOutput.LifeLeechGainPerHit, "still shown per hit")
+    out.CombinedDPS = build.calcsTab.mainOutput.CombinedDPS
+end
 real_stdout:write("DIFF_JSON:" .. dkjson.encode(out) .. "\\n")
 real_stdout:flush()
 """
