@@ -132,12 +132,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.3.2-beta)
+      - name: Publish GitHub Release (v2.3.3-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.3.2-beta"
+          $tag = "v2.3.3-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -149,17 +149,17 @@ jobs:
             @(
               "**PathTune $tag - Windows Installer (Ready to Share)**"
               ""
-              "What's new in ``v2.3.2-beta``:"
-              "- **Stronger guided builds** - Step-by-Step Build now tries your supports again once the gear is on, and moves attributes to the gear slot where they cost least. Six level 65 test builds got 16% to 64% more damage in Path of Building. Some builds do not change."
-              "- **Quest rewards count** - From level 65, the guided build counts the 12 quest rewards that give no choice. You still pick the others yourself."
-              "- **See how long Mana and Life last** - The guided build shows it in seconds. It does not fix it yet: many builds still need flasks or pauses."
-              "- **Low Chaos Resistance note** - The guided build tells you when yours is low."
-              "- **Fixed** - The About window and the numbers report no longer close by themselves."
+              "What's new in ``v2.3.3-beta``:"
+              "- **Builds that last a boss fight** - Many guided builds ran out of Mana within seconds. Step-by-Step Build now checks if yours lasts, and looks for a version that does. This takes one to three minutes, and you can go on while it runs."
+              "- **You choose how long** - 30 seconds, a 60-second boss fight, or never runs out. The first two count one full Mana flask."
+              "- **You decide** - You see damage and toughness side by side, then use the new version or keep yours. One Undo takes it back."
+              "- **Expect a lower damage number** - Eight level 65 test builds went from 20% more to 41% less damage for the 60-second fight, compared with 2.3.2. The old numbers only held until Mana ran out."
+              "- **Good to know** - Dodging, moving and taking hits are not counted. The search does not always find the best build."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.3.2_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.3.3_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; the installer is not signed, so Windows SmartScreen may appear: click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.3.2`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.3.3`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }
