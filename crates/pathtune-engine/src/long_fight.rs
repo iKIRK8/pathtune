@@ -27,19 +27,23 @@ struct Run {
     stop: AtomicBool,
     next: AtomicUsize,
     starts: Mutex<Vec<Start>>,
+    /// The build and length searched, and the best result of earlier rounds on the same two.
+    input: (String, String),
+    round: usize,
+    kept: Option<Value>,
 }
 
 impl Run {
     fn best(&self) -> Option<Value> {
         let score = |v: &Value| v["score"].as_f64().unwrap_or(f64::MIN);
         let starts = self.starts.lock().unwrap();
-        starts.iter().filter_map(|s| s.result.as_ref()).max_by(|a, b| score(a).total_cmp(&score(b))).cloned()
+        starts.iter().filter_map(|s| s.result.as_ref()).chain(&self.kept).max_by(|a, b| score(a).total_cmp(&score(b))).cloned()
     }
 
     fn one_start(&self, root: &PathBuf, xml: &str, name: &str, i: usize, seconds: u64, params: &Value) -> Result<Option<Value>, EngineError> {
         let engine = EngineSupervisor::discover(root)?;
         engine.load_xml(xml, name)?;
-        engine.long_fight(json!({ "op": "start", "sec": seconds, "seed": i + 1, "targets": params["targets"], "length": params["length"] }))?;
+        engine.long_fight(json!({ "op": "start", "sec": seconds, "seed": self.round * STARTS + i + 1, "targets": params["targets"], "length": params["length"] }))?;
         while !self.stop.load(Ordering::Relaxed) {
             let step = engine.long_fight(json!({ "op": "step" }))?;
             if step["done"] == true {
@@ -56,17 +60,25 @@ impl LongFightSearch {
         Self { root_dir, run: Mutex::new(None) }
     }
 
-    /// `start` (with the gear `targets` and a `length`: short, boss or forever), `status`, `stop`, or `use` to put the best result into the open build.
+    /// `start` (with the gear `targets` and a `length`: short, boss or forever), `status`, `stop` (with `keep`, what was found stays), or `use` to put the best result into the open build.
     pub fn call(&self, main: &EngineSupervisor, params: Value) -> Result<Value, EngineError> {
         match params["op"].as_str().unwrap_or("") {
             "start" => {
-                self.stop();
-                self.start(main, &params)?;
+                let last = self.stop();
+                self.start(main, &params, last)?;
                 Ok(self.status())
             }
             "status" => Ok(self.status()),
             "stop" => {
-                self.stop();
+                // The player may stop looking and still want what was found
+                let found = params["keep"] == true && self.run.lock().unwrap().as_ref().is_some_and(|r| r.best().is_some());
+                if found {
+                    if let Some(run) = self.run.lock().unwrap().as_ref() {
+                        run.stop.store(true, Ordering::Relaxed);
+                    }
+                } else {
+                    self.stop();
+                }
                 Ok(self.status())
             }
             "use" => {
@@ -82,14 +94,20 @@ impl LongFightSearch {
         }
     }
 
-    fn start(&self, main: &EngineSupervisor, params: &Value) -> Result<(), EngineError> {
+    /// Looking again on the same build and length tries new starts and keeps the best result so far.
+    fn start(&self, main: &EngineSupervisor, params: &Value, last: Option<Arc<Run>>) -> Result<(), EngineError> {
         let xml = main.export_xml()?;
+        let input = (xml.clone(), params["length"].to_string());
+        let last = last.filter(|r| r.input == input);
         let name = main.get_snapshot()?["meta"]["name"].as_str().unwrap_or("Build").to_string();
         let seconds = params["seconds"].as_u64().unwrap_or(SECONDS).clamp(1, 300);
         let run = Arc::new(Run {
             stop: AtomicBool::new(false),
             next: AtomicUsize::new(0),
             starts: Mutex::new((0..STARTS).map(|_| Start::default()).collect()),
+            input,
+            round: last.as_ref().map_or(0, |r| r.round + 1),
+            kept: last.and_then(|r| r.best()),
         });
         // Leaves at least half of the computer to the player
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
@@ -116,10 +134,12 @@ impl LongFightSearch {
         Ok(())
     }
 
-    fn stop(&self) {
-        if let Some(run) = self.run.lock().unwrap().take() {
+    fn stop(&self) -> Option<Arc<Run>> {
+        let run = self.run.lock().unwrap().take();
+        if let Some(run) = &run {
             run.stop.store(true, Ordering::Relaxed);
         }
+        run
     }
 
     fn status(&self) -> Value {
@@ -130,13 +150,13 @@ impl LongFightSearch {
         let starts = run.starts.lock().unwrap();
         let finished = starts.iter().filter(|s| s.done).count();
         json!({
-            "state": if finished == STARTS { "done" } else { "running" },
+            "state": if finished == STARTS || run.stop.load(Ordering::Relaxed) { "done" } else { "running" },
             "starts": STARTS,
             "finished": finished,
             "progress": starts.iter().map(|s| if s.done { 1.0 } else { s.progress }).sum::<f64>() / STARTS as f64,
             "best": best.map(|b| json!({ "measure": b["measure"], "supports": b["supports"] })),
             // Only when nothing worked at all: one failed start does not matter while another one found a build
-            "error": if starts.iter().all(|s| s.error.is_some()) { starts[0].error.clone() } else { None },
+            "error": if run.kept.is_none() && starts.iter().all(|s| s.error.is_some()) { starts[0].error.clone() } else { None },
         })
     }
 }

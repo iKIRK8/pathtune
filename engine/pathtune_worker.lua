@@ -172,6 +172,20 @@ local function dpsOf(out)
 	return (own > 0 and own or num(out.TotalDPS)) + minionDps(out)
 end
 
+-- Life, Mana or Energy Shield that comes back per second while hitting (leech and gain on hit). PoB gives no rate for skills it
+-- shows per hit, so it is worked out from PoB's own parts, with the slower of its two speeds.
+local function gainOf(out, res)
+	if not out then return 0 end
+	if out[res .. "LeechGainRate"] or not out[res .. "LeechGainPerHit"] then return num(out[res .. "LeechGainRate"]) end
+	local speed = num(out.Speed)
+	if num(out.HitSpeed) > 0 then speed = math.min(speed, out.HitSpeed) end
+	local hits, rate = speed * num(out.HitChance) / 100, 0
+	if num(out[res .. "LeechAmountPerHit"]) > 0 then
+		rate = num(out[res .. "LeechAmountInstant"]) * hits + num(out[res .. "LeechRateOverTime"]) * math.min(1, hits * num(out[res .. "LeechDuration"]))
+	end
+	return rate + num(out[res .. "OnHit"]) * hits
+end
+
 local function pctDiff(newVal, baseVal)
 	newVal = num(newVal)
 	baseVal = num(baseVal)
@@ -475,6 +489,7 @@ local function extractVitals(out)
 	for _, k in ipairs(VITAL_KEYS) do
 		v[k] = num(out[k])
 	end
+	for _, r in ipairs({ "Mana", "Life" }) do v[r .. "LeechGainRate"] = gainOf(out, r) end
 	v.MinionDPS = minionDps(out)
 	if v.MinionDPS > 0 then v.CombinedDPS = dpsOf(out) end
 	if v.FireResistMax == 0 then v.FireResistMax = 75 end
@@ -785,10 +800,10 @@ local function computeWeakestSlots()
 	baseOut = baseOut or build.calcsTab.mainOutput or {}
 	local baseDps = evalStatValue(baseOut, "CombinedDPS")
 	local baseEhp = num(baseOut.TotalEHP)
-	local baseManaLeech = num(baseOut.ManaLeechGainRate)
+	local baseManaLeech = gainOf(baseOut, "Mana")
 	local baseManaRegen = num(baseOut.ManaRegenRecovery)
 	local baseManaCost = num(baseOut.ManaPerSecondCost)
-	local baseLifeLeech = num(baseOut.LifeLeechGainRate)
+	local baseLifeLeech = gainOf(baseOut, "Life")
 	local baseSpiritUnres = num(baseOut.SpiritUnreserved)
 	local baseResist = extractResistState(baseOut)
 	local baseMove = num(baseOut.MovementSpeedMod)
@@ -826,14 +841,14 @@ local function computeWeakestSlots()
 				if baseEhp > 0 then
 					ehpLossPct = math.max(0, ((baseEhp - woEhp) / baseEhp) * 100)
 				end
-				local woManaLeech = num(outWithout.ManaLeechGainRate)
+				local woManaLeech = gainOf(outWithout, "Mana")
 				local woManaRegen = num(outWithout.ManaRegenRecovery)
 				if baseManaLeech >= 1.0 and woManaLeech <= 0.1 then
 					sustainWarnings[#sustainWarnings + 1] = string.format("Supplies all your Mana Leech (%.1f/s)", baseManaLeech)
 				elseif baseManaCost > 0 and (baseManaRegen + baseManaLeech) >= baseManaCost * 0.8 and (woManaRegen + woManaLeech) < baseManaCost * 0.6 then
 					sustainWarnings[#sustainWarnings + 1] = string.format("Keeps mana sustain viable (%.1f/s -> %.1f/s)", baseManaRegen + baseManaLeech, woManaRegen + woManaLeech)
 				end
-				local woLifeLeech = num(outWithout.LifeLeechGainRate)
+				local woLifeLeech = gainOf(outWithout, "Life")
 				if baseLifeLeech >= 1.0 and woLifeLeech <= 0.1 then
 					sustainWarnings[#sustainWarnings + 1] = string.format("Supplies all your Life Leech (%.1f/s)", baseLifeLeech)
 				end
@@ -1391,6 +1406,7 @@ local function resolveGroupWeaponSetNum(g, wsCount)
 end
 
 local Upgrade = {} -- filled further down
+Upgrade.gain = gainOf
 
 local function extractSkills()
 	local groups = {}
@@ -1660,7 +1676,7 @@ local function extractSkills()
 				local finalCost = num(tOut.ManaCost)
 				local finalMps = pickManaPerSec(tOut)
 				local finalRegen = num(tOut.ManaRegenRecovery)
-				local finalLeech = num(tOut.ManaLeechGainRate)
+				local finalLeech = gainOf(tOut, "Mana")
 				local totalRecovery = finalRegen + finalLeech
 				adv.dpsGainPct = (bDps > 0 and adv.safeMaxLevel > adv.currentLevel) and pctDiff(finalDps, bDps) or 0
 				adv.manaCostAtTarget = finalCost
@@ -2945,9 +2961,9 @@ local function buildSlotComparisonMeta(candItem, slotName, baseOut, newOut)
 
 	-- B10/B14: Mana sustain break check (includes Mana Leech + Regen)
 	local oldManaCost = num(baseOut and baseOut.ManaPerSecondCost)
-	local oldManaRec = num(baseOut and baseOut.ManaRegenRecovery) + num(baseOut and baseOut.ManaLeechGainRate)
+	local oldManaRec = num(baseOut and baseOut.ManaRegenRecovery) + gainOf(baseOut, "Mana")
 	local newManaCost = num(newOut and newOut.ManaPerSecondCost)
-	local newManaRec = num(newOut and newOut.ManaRegenRecovery) + num(newOut and newOut.ManaLeechGainRate)
+	local newManaRec = num(newOut and newOut.ManaRegenRecovery) + gainOf(newOut, "Mana")
 	if newManaCost > 0 and oldManaRec >= oldManaCost * 0.9 and newManaCost > newManaRec * 1.25 then
 		reqWarnings[#reqWarnings + 1] = string.format(
 			"Mana sustain drops below cost (%.1f/s spend vs %.1f/s regen+leech)",
@@ -3220,18 +3236,24 @@ function Upgrade.unspentPoints()
 	return math.max(0, Upgrade.W.pointsAt(level) + extra + shared - num(used))
 end
 
+-- `heal`: Life and Energy Shield back per second while hitting, after what the skill costs. `tough`: eHP plus what heals back
+-- in the time PoB's enemy needs to kill this character. Only for comparing builds: healing does not help against one big hit.
 function Upgrade.measure(out)
 	local hitType, hit
 	for _, t in ipairs(Upgrade.HIT_TYPES) do
 		local v = num(out[t .. "MaximumHitTaken"])
 		if v > 0 and (not hit or v < hit) then hitType, hit = t, v end
 	end
-	return { dps = dpsOf(out), ehp = num(out.TotalEHP), hit = hit or 0, hitType = hitType or "" }
+	local ehp = num(out.TotalEHP)
+	local heal = num(out.LifeRegenRecovery) + num(out.EnergyShieldRegenRecovery) + gainOf(out, "Life") + gainOf(out, "EnergyShield") - num(out.LifePerSecondCost)
+	local pool = num(out.LifeUnreserved) + num(out.EnergyShield)
+	local tough = pool > 0 and ehp * (1 + math.max(0, heal) * num(out.EHPSurvivalTime) / pool) or ehp
+	return { dps = dpsOf(out), ehp = ehp, tough = tough, heal = heal, hit = hit or 0, hitType = hitType or "" }
 end
 
 -- Positive only when the change helps the chosen goal
 function Upgrade.score(goal, base, new)
-	local dps, ehp, hit = pctDiff(new.dps, base.dps), pctDiff(new.ehp, base.ehp), pctDiff(new.hit, base.hit)
+	local dps, ehp, hit = pctDiff(new.dps, base.dps), pctDiff(new.tough, base.tough), pctDiff(new.hit, base.hit)
 	if goal == "survive" then return hit + ehp * 0.25 + math.min(0, dps) * 0.5 end
 	if goal == "damage" then return dps + math.min(0, hit) * 0.5 + math.min(0, ehp) * 0.25 end
 	return dps * 0.5 + hit * 0.4 + ehp * 0.1
@@ -3251,8 +3273,8 @@ function Upgrade.breaks(base, new, skipMana)
 		if short > 0 and short > num(base["Req" .. a]) - num(base[a]) then return true end
 	end
 	if skipMana then return false end
-	if num(base.ManaLeechGainRate) >= 1 and num(new.ManaLeechGainRate) <= 0.1 then return true end
-	local function manaGap(o) return num(o.ManaPerSecondCost) - num(o.ManaRegenRecovery) - num(o.ManaLeechGainRate) end
+	if gainOf(base, "Mana") >= 1 and gainOf(new, "Mana") <= 0.1 then return true end
+	local function manaGap(o) return num(o.ManaPerSecondCost) - num(o.ManaRegenRecovery) - gainOf(o, "Mana") end
 	return manaGap(new) > math.max(0, manaGap(base)) * 1.05 + 0.01
 end
 
@@ -3541,7 +3563,7 @@ function Upgrade.anoints(goal, calcFunc, baseOut, limit)
 		local ok, out = pcall(calcFunc, { addNodes = add })
 		local m = ok and out and Upgrade.measure(out)
 		if not m then return 0, true end
-		return Upgrade.score(goal, base, m), m.dps ~= base.dps or m.ehp ~= base.ehp or m.hit ~= base.hit
+		return Upgrade.score(goal, base, m), m.dps ~= base.dps or m.tough ~= base.tough or m.hit ~= base.hit
 	end
 	-- Most notables do nothing for this build, so test ten at once and look closer only when something changes
 	local ranked = {}
@@ -3756,12 +3778,12 @@ function Upgrade.survival(out, resistState)
 		risk("stun", "Easy to stun", string.format("The enemy set in Smart Config stuns you on about %d%% of its hits. Your stun threshold is %s.",
 			math.floor(num(out.SelfStunChance) + 0.5), formatInt(num(out.StunThreshold))))
 	end
-	local recovery = num(out.LifeRegenRecovery) + num(out.LifeLeechGainRate) + num(out.EnergyShieldRegenRecovery) + num(out.EnergyShieldLeechGainRate)
+	local recovery = num(out.LifeRegenRecovery) + gainOf(out, "Life") + num(out.EnergyShieldRegenRecovery) + gainOf(out, "EnergyShield")
 	if recovery < (life + es) * 0.05 then
 		risk("recovery", "Slow recovery", string.format("Regeneration and leech give back %s per second out of %s. Flasks and Energy Shield recharge are not counted.",
 			formatInt(recovery), formatInt(life + es)))
 	end
-	local cost, income = num(out.ManaPerSecondCost), num(out.ManaRegenRecovery) + num(out.ManaLeechGainRate)
+	local cost, income = num(out.ManaPerSecondCost), num(out.ManaRegenRecovery) + gainOf(out, "Mana")
 	if cost > income then
 		risk("mana", "Mana runs dry", string.format("Your main skill costs %.1f mana per second and you get back %.1f. Your %s mana lasts about %d seconds.",
 			cost, income, formatInt(num(out.ManaUnreserved)), math.floor(num(out.ManaUnreserved) / (cost - income))))
@@ -4495,7 +4517,7 @@ function Upgrade.treePlans(params)
 		if n and n.type == "Notable" and mayRefund(n) then
 			local ok, out = pcall(calcFunc, { removeNodes = { [n] = true } })
 			local m = ok and out and Upgrade.measure(out)
-			if m and math.abs(pctDiff(m.dps, base.dps)) < 0.005 and math.abs(pctDiff(m.ehp, base.ehp)) < 0.005 and math.abs(pctDiff(m.hit, base.hit)) < 0.005 then
+			if m and math.abs(pctDiff(m.dps, base.dps)) < 0.005 and math.abs(pctDiff(m.tough, base.tough)) < 0.005 and math.abs(pctDiff(m.hit, base.hit)) < 0.005 then
 				quiet[id] = true
 				quietList[#quietList + 1] = Upgrade.nodeInfo(id)
 			end
@@ -6040,6 +6062,47 @@ function Upgrade.W.resistInfo()
 	return r
 end
 
+-- The gear step also changes supports and passives. Doing the tree or gear step again must not build on those changes, or the
+-- result depends on how often a step was done. So both steps remember what they started from, as long as nobody changed their result.
+Upgrade.W.before = {}
+function Upgrade.W.mark()
+	local g, grp = Upgrade.W.mainGem()
+	if not g then return nil end
+	local ids, sups = {}, {}
+	for id in pairs(build.spec.allocNodes) do ids[#ids + 1] = id end
+	table.sort(ids)
+	for _, x in ipairs(Upgrade.W.ownGems(grp)) do if x.support then sups[#sups + 1] = tostring(x.gem.gemId) end end
+	return table.concat({ num(build.characterLevel), tostring(g.gem.gemId), table.concat(sups, "|"), table.concat(ids, ",") }, ";")
+end
+
+function Upgrade.W.remember()
+	local _, grp = Upgrade.W.mainGem()
+	if not grp then return nil end
+	local r = { level = Upgrade.W.mainGem().gem.level, supports = {}, tree = build.spec:CreateUndoState() }
+	for _, x in ipairs(Upgrade.W.ownGems(grp)) do if x.support then r.supports[#r.supports + 1] = x.data end end
+	return r
+end
+
+function Upgrade.W.goBack(step)
+	local r = Upgrade.W.before[step]
+	if not r or not r.after or r.after ~= Upgrade.W.mark() then return end
+	local g, grp = Upgrade.W.mainGem()
+	g.gem.level = r.level
+	for i = #grp.gemList, 1, -1 do
+		if grp.gemList[i].gemData and grp.gemList[i].gemData.grantedEffect.support then table.remove(grp.gemList, i) end
+	end
+	for _, gd in ipairs(r.supports) do grp.gemList[#grp.gemList + 1] = newGemInstance(gd, 1, 0) end
+	build.skillsTab:ProcessSocketGroup(grp)
+	-- Jewels stay as they are now. PoB writes into the table it restores from, so it gets a copy
+	local spec, jewels = build.spec, copyTable(build.spec.jewels, true)
+	local tree = copyTable(r.tree, true)
+	tree.hashOverrides = copyTable(r.tree.hashOverrides, true)
+	spec:RestoreUndoState(tree)
+	spec.jewels = jewels
+	spec:BuildAllDependsAndPaths()
+	Upgrade.W.focus(grp)
+end
+
 -- The steps of the guided build. Each one starts from what the earlier steps left, so a step can be done again.
 function Upgrade.W.run(op, params)
 	local W, info = Upgrade.W, {}
@@ -6115,10 +6178,17 @@ function Upgrade.W.run(op, params)
 		build.skillsTab:ProcessSocketGroup(grp)
 		info.supports, info.checked = W.pickSupports(grp, 5, false)
 	elseif op == "tree" then
+		W.goBack("gear")
+		W.goBack("tree")
+		W.before.tree = W.remember()
 		tree()
+		if W.before.tree then W.before.tree.after = W.mark() end
 	elseif op == "gear" then
+		W.goBack("gear")
+		W.before.gear = W.remember()
 		gear()
 		if W.mainGem() then W.improve(goal, info, tree, gear) end
+		if W.before.gear then W.before.gear.after = W.mark() end
 	elseif op == "finish" then
 		info.notes = W.makeLegal(true)
 	elseif op == "stages" then
@@ -6130,6 +6200,7 @@ function Upgrade.W.run(op, params)
 		loadBuildFromXML(params.xml, build.buildName)
 		runRecalc()
 		info.targets, info.notables, info.supportsNow, info.supportsChanged = params.targets, params.notables, params.supports, true
+		if W.before.gear then W.before.gear.after = W.mark() end
 	else
 		error("Unknown step: " .. tostring(op), 0)
 	end
@@ -9022,7 +9093,7 @@ dispatch = function(cmd, params)
 			local curStr, curDex, curInt = num(mainOut.Str), num(mainOut.Dex), num(mainOut.Int)
 			local baseSpirit = num(mainOut.SpiritUnreserved)
 			local baseRegen = num(mainOut.ManaRegenRecovery)
-			local baseLeech = num(mainOut.ManaLeechGainRate)
+			local baseLeech = gainOf(mainOut, "Mana")
 			local baseRecovery = baseRegen + baseLeech
 			local candidates = {}
 			for _, g in pairs(data.gems or {}) do

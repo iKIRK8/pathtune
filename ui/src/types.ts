@@ -100,6 +100,8 @@ export interface SurvivalSummary {
 }
 
 export interface UpgradeMeasure {
+  /** Life and Energy Shield back per second while hitting, after what the skill costs. */
+  heal: number;
   dps: number;
   ehp: number;
   hit: number;

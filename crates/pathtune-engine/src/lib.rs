@@ -2870,6 +2870,57 @@ Requires: Level 99, 280 (unmet) Str
         }
     }
 
+    /// Doing the tree or gear step again gives the same build, unless the player changed something in between.
+    fn check_redo(class_id: u32, asc: u32, kind: &str, level: u64, goal: &str) {
+        let who = format!("{kind} {level} {goal}");
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        wizard_step(&sup, json!({ "op": "start", "classId": class_id, "ascendClassId": asc, "level": level, "name": "Redo Test" }));
+        let list = wizard_step(&sup, json!({ "op": "skills", "kind": kind }));
+        let skill = list["skills"].as_array().unwrap().iter().find(|s| s["fits"] == true && s["setup"] == false).unwrap();
+        wizard_step(&sup, json!({ "op": "skill", "gemId": skill["gemId"] }));
+        wizard_step(&sup, json!({ "op": "supports" }));
+        let step = |op: &str| wizard_step(&sup, json!({ "op": op, "goal": goal }));
+        let same = |a: &Value, b: &Value, what: &str| {
+            assert!((main_dps(a) - main_dps(b)).abs() <= main_dps(a) * 0.0001, "{who}: {what} went from {} to {}", main_dps(a), main_dps(b));
+            assert_eq!(alloc_ids(a), alloc_ids(b), "{who}: {what}");
+        };
+        let (tree, gear) = (step("tree"), step("gear"));
+        same(&gear, &step("gear"), "gear again");
+        same(&tree, &step("tree"), "tree again");
+        same(&gear, &step("gear"), "gear after tree again");
+    }
+
+    #[test]
+    fn test_redo_gives_the_same_build() {
+        // The Monk is the case that lost a quarter of its damage
+        let runs = [(10, 1, "melee", 65, "balanced"), (3, 1, "melee", 65, "balanced"), (9, 3, "ranged", 40, "damage")];
+        let threads: Vec<_> = runs.into_iter().map(|(c, a, k, l, g)| std::thread::spawn(move || check_redo(c, a, k, l, g))).collect();
+        for t in threads {
+            if let Err(e) = t.join() {
+                std::panic::resume_unwind(e);
+            }
+        }
+    }
+
+    /// PoB gives no leech per second for skills it shows per hit (Perfect Strike, Sunder). It counts all the same.
+    #[test]
+    fn test_leech_counts_for_skills_shown_per_hit() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        wizard_step(&sup, json!({ "op": "start", "classId": 3, "ascendClassId": 1, "level": 65, "name": "Leech Test" }));
+        let list = wizard_step(&sup, json!({ "op": "skills", "kind": "melee" }));
+        let sunder = list["skills"].as_array().unwrap().iter().find(|s| s["name"] == "Sunder").unwrap();
+        let before = wizard_step(&sup, json!({ "op": "skill", "gemId": sunder["gemId"] }));
+        assert_eq!(before["vitals"]["LifeLeechGainRate"].as_f64(), Some(0.0));
+        let list = json!([{ "title": "Leech", "enabled": true, "text": "Leech 10% of Physical Attack Damage as Life\nLeech 10% of Physical Attack Damage as Mana" }]);
+        let on = sup.set_config(json!({ "customModsList": list })).unwrap();
+        for k in ["LifeLeechGainRate", "ManaLeechGainRate"] {
+            assert!(on["vitals"][k].as_f64().unwrap() > 0.0, "{k}: {}", on["vitals"]);
+        }
+        let done = wizard_step(&sup, json!({ "op": "finish" }));
+        let m = &done["wizard"]["measure"];
+        assert!(m["heal"].as_f64().unwrap() > 0.0 && m["tough"].as_f64().unwrap() > m["ehp"].as_f64().unwrap(), "{m}");
+    }
+
     /// The search runs beside the open build, and what it finds lasts one boss fight and is no easier to kill.
     #[test]
     fn test_long_fight_search() {
@@ -2912,6 +2963,33 @@ Requires: Level 99, 280 (unmet) Str
         };
         assert_eq!(hash(&sup), hash0, "the search does not touch the open build");
         assert!(status["best"].is_object(), "{status}");
+
+        // Looking again tries other starts and never loses the version it already has
+        let had = status["best"]["measure"]["dps"].as_f64().unwrap();
+        let more = search.call(&sup, json!({ "op": "start", "targets": was["targets"], "seconds": 5 })).unwrap();
+        assert_eq!((more["state"].as_str(), more["best"]["measure"]["dps"].as_f64()), (Some("running"), Some(had)), "kept while it looks again");
+        let status = loop {
+            let s = search.call(&sup, json!({ "op": "status" })).unwrap();
+            if s["state"] == "done" { break s; }
+            assert!(t0.elapsed().as_secs() < 500, "{s}");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        };
+        assert!(status["best"].is_object(), "{status}");
+        // Stopping keeps what was found when the player asks for that
+        search.call(&sup, json!({ "op": "start", "targets": was["targets"] })).unwrap();
+        let kept = search.call(&sup, json!({ "op": "stop", "keep": true })).unwrap();
+        assert_eq!((kept["state"].as_str(), kept["best"]["measure"]["dps"].as_f64() >= Some(had)), (Some("done"), true), "{kept}");
+        // Another length is another question, so nothing is kept
+        let other = search.call(&sup, json!({ "op": "start", "targets": was["targets"], "length": "short" })).unwrap();
+        assert!(other["best"].is_null(), "{other}");
+        search.call(&sup, json!({ "op": "stop" })).unwrap();
+        search.call(&sup, json!({ "op": "start", "targets": was["targets"] })).unwrap();
+        let status = loop {
+            let s = search.call(&sup, json!({ "op": "status" })).unwrap();
+            if s["state"] == "done" { break s; }
+            assert!(t0.elapsed().as_secs() < 900, "{s}");
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        };
 
         let snap = search.call(&sup, json!({ "op": "use" })).unwrap();
         let now = &snap["wizard"];

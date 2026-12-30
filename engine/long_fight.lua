@@ -47,9 +47,9 @@ return function(Upgrade, h)
 		local share = 0
 		for _, ge in ipairs(supports) do share = share + lifeTaken(ge) end
 		return {
-			manaCost = num(out.ManaPerSecondCost), manaIn = num(out.ManaRegenRecovery) + num(out.ManaLeechGainRate),
+			manaCost = num(out.ManaPerSecondCost), manaIn = num(out.ManaRegenRecovery) + Upgrade.gain(out, "Mana"),
 			mana = num(out.ManaUnreserved) > 0 and num(out.ManaUnreserved) or num(out.Mana),
-			lifeCost = num(out.LifePerSecondCost) + uses * share / 100 * num(out.Life), lifeIn = num(out.LifeRegenRecovery) + num(out.LifeLeechGainRate),
+			lifeCost = num(out.LifePerSecondCost) + uses * share / 100 * num(out.Life), lifeIn = num(out.LifeRegenRecovery) + Upgrade.gain(out, "Life"),
 			-- Life is only spent down to Low Life, never to zero
 			life = math.max(0, (num(out.LifeUnreserved) > 0 and num(out.LifeUnreserved) or num(out.Life)) - 0.35 * num(out.Life)),
 		}
@@ -284,7 +284,7 @@ return function(Upgrade, h)
 		local SOFT, HARD = 0.1, 5
 		local PRICE, MOM = SOFT, HARD -- never let the search get used to damage taken from Mana
 		local function outside(o, sup) local u, v = over(o, sup), 0 for _, k in ipairs(KINDS) do v = v + u[k] end return v end
-		local function worth(o) return math.log(math.max(1, dpsOf(o))) + 0.1 * math.log(math.max(1, num(o.TotalEHP))) end
+		local function worth(o) return math.log(math.max(1, dpsOf(o))) + 0.1 * math.log(math.max(1, Upgrade.measure(o).tough)) end
 		local function value(o, sup)
 			local u, v = over(o, sup), worth(o)
 			for _, k in ipairs(KINDS) do v = v - u[k] * (k == "mom" and MOM or PRICE) end
@@ -445,10 +445,10 @@ return function(Upgrade, h)
 
 		-- Leaves out what changes nothing at all, so there is less to try
 		do
-			local KEYS = { "TotalEHP", "ManaPerSecondCost", "ManaRegenRecovery", "ManaLeechGainRate", "Mana", "LifePerSecondCost", "LifeRegenRecovery", "LifeLeechGainRate",
+			local KEYS = { "TotalEHP", "ManaPerSecondCost", "ManaRegenRecovery", "Mana", "LifePerSecondCost", "LifeRegenRecovery",
 				"FireResistTotal", "ColdResistTotal", "LightningResistTotal", "Str", "Dex", "Int", "ReqStr", "ReqDex", "ReqInt" }
 			local function sign(o)
-				local t = { string.format("%.6g %.6g", dpsOf(o), Upgrade.measure(o).hit) }
+				local t = { string.format("%.6g %.6g %.6g %.6g %.6g", dpsOf(o), Upgrade.measure(o).hit, Upgrade.gain(o, "Mana"), Upgrade.gain(o, "Life"), Upgrade.gain(o, "EnergyShield")) }
 				for i, k in ipairs(KEYS) do t[i + 1] = string.format("%.6g", num(o[k])) end
 				return table.concat(t, " ")
 			end
@@ -478,7 +478,7 @@ return function(Upgrade, h)
 		-- ----- the run -----
 		wear()
 		keep()
-		if P.seed == 2 then -- one of the starts begins with nothing chosen
+		if P.seed % 3 == 2 then -- one of the three starts begins with nothing chosen
 			for _, s in ipairs(order) do
 				local t = {}
 				for _, m in ipairs(CUR.gear[s]) do if KEEP[m] then t[#t + 1] = m end end

@@ -157,6 +157,10 @@ function card(attr: string, value: string | number, on: boolean, name: string, t
     </button>`;
 }
 
+/** Life and Energy Shield that come back while hitting. It counts when builds are compared, but never as protection from one hit. */
+const healing = (heal: number) =>
+  heal >= 1 ? `<span title="Regeneration, leech and gain on hit against one enemy, minus the Life your skill costs. It stops when you stop hitting, and it does not help against one big hit.">Healing while you hit <strong>${ctx.fmtInt(heal)}</strong> a second</span>` : "";
+
 function numbers(info: WizardInfo): string {
   const r = info.resists;
   return `
@@ -164,6 +168,7 @@ function numbers(info: WizardInfo): string {
       <span>DPS <strong>${ctx.fmtInt(info.measure.dps)}</strong></span>
       <span>eHP <strong>${ctx.fmtInt(info.measure.ehp)}</strong></span>
       <span>Weakest hit <strong>${ctx.fmtInt(info.measure.hit)}</strong> ${ctx.esc(info.measure.hitType)}</span>
+      ${healing(info.measure.heal)}
       <span>Resistances: fire ${r.fire}%, cold ${r.cold}%, lightning ${r.lightning}%, chaos ${r.chaos}%</span>
     </div>`;
 }
@@ -246,13 +251,17 @@ function fightPanel(): string {
   const row = (name: string, was: number, is: number) =>
     `<tr><td>${name}</td><td>${fmtInt(was)}</td><td><strong>${fmtInt(is)}</strong></td><td>${fmtSignedPct((is / Math.max(1, was) - 1) * 100)}</td></tr>`;
   const less = best.measure.dps < now.measure.dps;
+  const [was, is] = [now.measure.heal, best.measure.heal].map((h) => Math.max(0, h));
+  const heal = was >= 1 || is >= 1 ? `<tr><td>Healing a second while you hit</td><td>${fmtInt(was)}</td><td><strong>${fmtInt(is)}</strong></td><td>${was >= 1 ? fmtSignedPct((is / was - 1) * 100) : "new"}</td></tr>` : "";
   return `<div class="card wizard-fight"><p><strong>Found a version that ${lengthIs(v.length)}.</strong></p>
     <table class="wizard-table"><thead><tr><th></th><th>Your build now</th><th>New version</th><th>Change</th></tr></thead><tbody>
-      ${row("DPS", now.measure.dps, best.measure.dps)}${row("eHP", now.measure.ehp, best.measure.ehp)}${row("Weakest hit", now.measure.hit, best.measure.hit)}</tbody></table>
+      ${row("DPS", now.measure.dps, best.measure.dps)}${row("eHP", now.measure.ehp, best.measure.ehp)}${row("Weakest hit", now.measure.hit, best.measure.hit)}${heal}</tbody></table>
     ${less && !now.lasts?.fight.ok[v.length] ? `<p class="text-muted">The damage number is lower, but your build now reaches its number only until it runs dry.</p>` : ""}
     <p class="text-muted">Supports, passives and gear targets change together.${v.done[6] ? " Your leveling stages have to be made again." : ""}</p>
     <div class="btn-row"><button type="button" id="wz-fight-use" class="btn btn-primary btn-sm" ${off}>Use This Version</button>
-      <button type="button" id="wz-fight-keep" class="btn btn-sm" ${off}>Keep Mine</button></div></div>`;
+      <button type="button" id="wz-fight-keep" class="btn btn-sm" ${off}>Keep Mine</button>
+      <button type="button" id="wz-fight-again" class="btn btn-sm" ${off}>Look Again</button></div>
+    <p class="text-muted">Look Again tries three new starts and keeps this version unless it finds a better one.</p></div>`;
 }
 
 /** Redraws only the panel, so what the player types or reads elsewhere stays put. */
@@ -262,9 +271,9 @@ function drawFight(): void {
   const focused = document.activeElement?.id;
   el.innerHTML = fightPanel();
   const on = (id: string, fn: () => void) => el.querySelector(`#${id}`)?.addEventListener("click", fn);
-  on("wz-fight-stop", stopFight);
+  on("wz-fight-stop", stopLooking);
   on("wz-fight-keep", stopFight);
-  on("wz-fight-again", () => void startFight());
+  on("wz-fight-again", () => void startFight(v.fight?.best));
   on("wz-fight-use", () => void useFight());
   if (focused?.startsWith("wz-fight")) el.querySelector<HTMLElement>(`#${focused}`)?.focus();
 }
@@ -277,9 +286,18 @@ function stopFight(): void {
   drawFight();
 }
 
-async function startFight(): Promise<void> {
+/** Stops the search but keeps on offer what it found so far. */
+function stopLooking(): void {
+  if (!v.fight?.best) return stopFight();
+  fightRun++;
+  v.fight = { ...v.fight, state: "done" };
+  void api.longFight({ op: "stop", keep: true }).catch(() => undefined);
+  drawFight();
+}
+
+async function startFight(best?: LongFightStatus["best"]): Promise<void> {
   const mine = ++fightRun;
-  v.fight = { state: "running", starts: 3, finished: 0, progress: 0 };
+  v.fight = { state: "running", starts: 3, finished: 0, progress: 0, best };
   drawFight();
   try {
     let next = await api.longFight({ op: "start", length: v.length, targets: v.done[5]?.targets || [] });

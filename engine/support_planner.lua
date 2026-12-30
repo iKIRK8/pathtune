@@ -260,7 +260,7 @@ return function(Upgrade, h)
 			manaPool = num(out.ManaUnreserved) > 0 and num(out.ManaUnreserved) or num(out.Mana),
 			-- Life is only spent down to Low Life, never to zero
 			lifePool = math.max(0, (num(out.LifeUnreserved) > 0 and num(out.LifeUnreserved) or num(out.Life)) - 0.35 * num(out.Life)),
-			manaReg = num(out.ManaRegenRecovery), manaLeech = num(out.ManaLeechGainRate), lifeReg = num(out.LifeRegenRecovery), lifeLeech = num(out.LifeLeechGainRate),
+			manaReg = num(out.ManaRegenRecovery), manaLeech = Upgrade.gain(out, "Mana"), lifeReg = num(out.LifeRegenRecovery), lifeLeech = Upgrade.gain(out, "Life"),
 			maxRage = num(out.MaximumRage), rage = num(out.Rage), states = {} }
 		for st, key in pairs(STATES) do f.states[st] = num(out[key]) end
 		f.held = t[SkillType.Channel] and (f.manaS > 0 or f.lifeS > 0) and f.mana + f.life == 0 or false
@@ -1563,7 +1563,7 @@ return function(Upgrade, h)
 			local function add(var, value, why) if names[var] then res.rows[#res.rows + 1] = { var = var, value = value, why = why } end end
 			local function get(key) return num(out[key] or (out.MainHand or {})[key]) end
 			if f.dps > 0 then
-				if num(out.LifeLeechGainRate) + num(out.ManaLeechGainRate) + num(out.EnergyShieldLeechGainRate) > 0 then
+				if Upgrade.gain(out, "Life") + Upgrade.gain(out, "Mana") + Upgrade.gain(out, "EnergyShield") > 0 then
 					add("conditionLeeching", true, M.name .. " leeches while it hits.")
 				end
 				local r = ctx.rage
