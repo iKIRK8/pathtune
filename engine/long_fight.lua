@@ -1,8 +1,9 @@
--- Builds that keep running (2.5b): finds supports, passives and gear modifiers that let the main skill go on for one boss fight.
+-- Builds that keep running (2.5b): finds supports, passives and gear modifiers that let the main skill go on for as long as the player wants.
 -- Loaded by pathtune_worker.lua after support_planner.lua. The search runs in a helper engine, never in the one with the player's build.
 return function(Upgrade, h)
 	local num, dpsOf = h.num, h.dpsOf
-	local FIGHT = 60 -- seconds. The user's choice: one boss fight, starting with a full Mana flask
+	-- Seconds of use without a pause, starting with a full Mana flask. false = income covers the cost for ever, without a flask
+	local LENGTHS = { short = 30, boss = 60, forever = false }
 	local W = Upgrade.W
 	local ELEMENTS = { "Fire", "Cold", "Lightning" }
 
@@ -53,35 +54,39 @@ return function(Upgrade, h)
 			life = math.max(0, (num(out.LifeUnreserved) > 0 and num(out.LifeUnreserved) or num(out.Life)) - 0.35 * num(out.Life)),
 		}
 	end
-	-- How much of the cost is not covered over the fight, 0 to 1, for Mana and Life
-	local function short(f)
+	-- How much of the cost is not covered over this time, 0 to 1, for Mana and Life
+	local function short(f, seconds)
 		local mana, life = 0, 0
 		if f.manaCost > 0 then
 			-- A flask cannot give its Mana faster than its rate
-			local spare = f.manaIn + math.min((f.mana + flask().total) / FIGHT, math.max(flask().rate, f.mana / FIGHT))
+			local spare = f.manaIn + (seconds and math.min((f.mana + flask().total) / seconds, math.max(flask().rate, f.mana / seconds)) or 0)
 			mana = math.max(0, f.manaCost - spare) / f.manaCost
 		end
 		local loss = f.lifeCost - f.lifeIn
-		if loss > 0 then life = math.max(0, loss - f.life / FIGHT) / math.max(f.lifeCost, loss) end
+		if loss > 0 then life = math.max(0, loss - (seconds and f.life / seconds or 0)) / math.max(f.lifeCost, loss) end
 		return mana, life
 	end
 
-	-- For the screen: seconds until Mana (with one full flask) or Life runs out, 999 = never
+	-- For the screen: seconds until Mana (with one full flask) or Life runs out, 999 = never, and which lengths the build lasts
 	function Upgrade.fight(out, supports)
 		local f, fl = flow(out, supports), flask()
-		local mana, life = short(f)
+		local ok = {}
+		for name, seconds in pairs(LENGTHS) do
+			local mana, life = short(f, seconds)
+			ok[name] = mana < 1e-6 and life < 1e-6
+		end
 		local need, loss, manaS, lifeS = f.manaCost - f.manaIn, f.lifeCost - f.lifeIn, 999, 999
 		if need > 0.001 then
 			manaS = (f.mana + fl.total) / need
 			if need > fl.rate then manaS = math.min(manaS, f.mana / (need - fl.rate)) end
 		end
 		if loss > 0.001 then lifeS = f.life / loss end
-		return { mana = math.min(999, manaS), life = math.min(999, lifeS), flask = fl.name, seconds = FIGHT, ok = mana < 1e-6 and life < 1e-6 }
+		return { mana = math.min(999, manaS), life = math.min(999, lifeS), flask = fl.name, ok = ok }
 	end
 
 	-- ---------- the search ----------
 	-- Takes some pieces out, fills the room again, and keeps what is better. Limits have a price at first and are hard in the
-	-- second half. Only states inside every limit can win. P: sec, seed, targets (the gear list of the guided build).
+	-- second half. Only states inside every limit can win. P: sec, seed, seconds (one of LENGTHS), targets (the gear list of the guided build).
 	-- `rest` is called between measurements, so the caller can cut the work into slices.
 	local function search(P, rest)
 		local calcs, spec, tab, items = build.calcsTab.calcs, build.spec, build.configTab, build.itemsTab
@@ -271,7 +276,7 @@ return function(Upgrade, h)
 			u.hit = math.max(0, REF.hit - m.hit) / REF.hit / 0.05
 			local ges = {}
 			for i, s in ipairs(sup) do ges[i] = s.ge end
-			local mana, life = short(flow(o, ges))
+			local mana, life = short(flow(o, ges), P.seconds)
 			u.mana, u.life = mana / 0.05, life / 0.05
 			u.mom = math.max(0, num(o.sharedMindOverMatter) - forced) / 5
 			return u
@@ -563,7 +568,9 @@ return function(Upgrade, h)
 	local job
 	function Upgrade.longFight(params)
 		if params.op == "start" then
-			local P = { sec = math.max(1, num(params.sec)), seed = num(params.seed), targets = params.targets }
+			local seconds = LENGTHS[params.length or "boss"]
+			if seconds == nil then error("Unknown length: " .. tostring(params.length), 0) end
+			local P = { seconds = seconds, sec = math.max(1, num(params.sec)), seed = num(params.seed), targets = params.targets }
 			local now, dps, upTo = 0, nil, 0
 			local co = coroutine.create(function()
 				return search(P, function(share, found)

@@ -1,5 +1,5 @@
 import { api } from "./api";
-import type { BuildSnapshot, LongFightStatus, PassiveStage, WizardInfo, WizardSkill, WizardSnapshot } from "./types";
+import type { BuildSnapshot, FightLength, LongFightStatus, PassiveStage, WizardInfo, WizardSkill, WizardSnapshot } from "./types";
 
 /** Guided New Build (F09): eight steps from nothing to a build that is legal for its level. */
 export interface WizardCtx {
@@ -74,6 +74,14 @@ const ASCENDANCIES: Record<string, string> = {
   Witchhunter: "Breaks enemy concentration, makes enemies explode and finishes them early.",
 };
 
+/** From short to long. `is` completes "a version that ...". */
+const LENGTHS: Array<{ id: FightLength; name: string; is: string }> = [
+  { id: "short", name: "Short, 30 seconds", is: "lasts 30 seconds" },
+  { id: "boss", name: "Boss Fight, 60 seconds", is: "lasts a 60-second boss fight" },
+  { id: "forever", name: "Never Runs Out", is: "never runs out" },
+];
+const lengthIs = (id: FightLength) => LENGTHS.find((l) => l.id === id)!.is;
+
 const fresh = () => ({
   step: 0,
   busy: "",
@@ -94,7 +102,9 @@ const fresh = () => ({
   /** The name the open build has now. */
   named: "",
   told: "",
-  /** The search for a build that lasts a boss fight, while it runs and until the player decides. */
+  /** How long the main skill has to last. */
+  length: "boss" as FightLength,
+  /** The search for a build that lasts that long, while it runs and until the player decides. */
   fight: undefined as LongFightStatus | undefined,
 });
 
@@ -176,9 +186,9 @@ function lasting(info: WizardInfo): string {
          ${
            !f
              ? ""
-             : f.ok
-               ? `<p class="text-pos" id="wz-fight-ok">Lasts a ${f.seconds}-second boss fight${f.mana < 999 && f.flask ? ` if your ${ctx.esc(f.flask)} is full at the start` : ""}. Dodging, moving and taking hits are not counted.</p>`
-               : `<p class="text-muted">Too short for a ${f.seconds}-second boss fight, even with one full Mana flask: ${f.mana <= f.life ? `Mana runs out after ${time(f.mana)}` : `Life runs low after ${time(f.life)}`}.</p>`
+             : f.ok[v.length]
+               ? `<p class="text-pos" id="wz-fight-ok">${v.length === "forever" ? "Never runs out while you hit, even without a flask" : `This build ${lengthIs(v.length)}${f.mana < 999 && f.flask ? ` if your ${ctx.esc(f.flask)} is full at the start` : ""}`}. Dodging, moving and taking hits are not counted.</p>`
+               : `<p class="text-muted" id="wz-fight-short">Too short for your choice${v.length === "forever" ? ". With" : ", even with"} one full Mana flask${v.length === "forever" ? "," : ":"} ${f.mana <= f.life ? `Mana runs out after ${time(f.mana)}` : `Life runs low after ${time(f.life)}`}.</p>`
          }</div>`
       : ""
   }
@@ -191,7 +201,7 @@ function improved(info: WizardInfo): string {
   if (!info.before) return "";
   const gain = (info.measure.dps / Math.max(1, info.before.dps) - 1) * 100;
   if (info.adopted)
-    return `<div id="wz-adopted"><p>You use the version that lasts a boss fight: <strong>${ctx.fmtSignedPct(gain)} damage</strong> against the one before. Undo takes it back.</p>
+    return `<div id="wz-adopted"><p>You use the version that ${lengthIs(info.adopted)}: <strong>${ctx.fmtSignedPct(gain)} damage</strong> against the one before. Undo takes it back.</p>
       <p>Fill the supports in this order: ${(info.supportsNow || []).map((s) => `<strong>${ctx.esc(s.name)}</strong>`).join(", ")}.</p></div>`;
   if (gain < 0.5 && !info.supportsChanged) return `<p class="text-muted">PathTune tried again with this gear on and found nothing better.</p>`;
   return `<div id="wz-improved"><p>PathTune tried again with this gear on: <strong class="${gain < 0 ? "" : "text-pos"}">${ctx.fmtSignedPct(gain)} damage</strong>.</p>
@@ -199,7 +209,21 @@ function improved(info: WizardInfo): string {
     ${info.notables ? `<p class="text-muted">Your passive tree changed to fit them.</p>` : ""}</div>`;
 }
 
-/** The search for a build that lasts a boss fight, as it stands now. */
+function lengthChoice(): string {
+  return `<p id="wz-length-label"><strong>How long must your main skill last without a pause?</strong> Longer usually means less damage.</p>
+    <div class="wizard-lengths" role="group" aria-labelledby="wz-length-label">${LENGTHS.map(
+      (l) => `<button type="button" class="btn btn-sm" data-wz-length="${l.id}" aria-pressed="${v.length === l.id}" ${v.busy ? "disabled" : ""}>${l.name}</button>`
+    ).join("")}</div>`;
+}
+
+/** Search when the build is too short, or when it was made for a longer time and may hold back damage. */
+function wantsSearch(info: WizardInfo | undefined): boolean {
+  if (!info?.lasts) return false;
+  const at = (id: FightLength) => LENGTHS.findIndex((l) => l.id === id);
+  return !info.lasts.fight.ok[v.length] || (info.adopted !== undefined && at(info.adopted) > at(v.length));
+}
+
+/** The search for a build that lasts as long as the player wants, as it stands now. */
 function fightPanel(): string {
   const { esc, fmtInt, fmtSignedPct } = ctx;
   const f = v.fight;
@@ -208,20 +232,24 @@ function fightPanel(): string {
   const off = v.busy ? "disabled" : "";
   const best = f.best;
   if (f.state === "running")
-    return `<div class="card wizard-fight"><p><strong>Looking for a version that lasts a boss fight.</strong> This takes one to three minutes. You can go on while it runs.</p>
+    return `<div class="card wizard-fight"><p><strong>Looking for a version that ${lengthIs(v.length)}.</strong> This takes one to three minutes. You can go on while it runs.</p>
       <progress max="1" value="${f.progress ?? 0}" aria-label="Search done"></progress>
       <p class="text-muted">${f.finished} of ${f.starts} tries done.${best ? ` Best so far: ${fmtInt(best.measure.dps)} DPS.` : ""}</p>
       <button type="button" id="wz-fight-stop" class="btn btn-sm">Stop Looking</button></div>`;
+  // The build already lasts this long, so only more damage is worth a change
+  if (best && now.lasts?.fight.ok[v.length] && best.measure.dps <= now.measure.dps)
+    return `<div class="card wizard-fight"><p>PathTune found nothing with more damage that ${lengthIs(v.length)}. Your build stays as it is.</p>
+      <button type="button" id="wz-fight-again" class="btn btn-sm" ${off}>Look Again</button></div>`;
   if (!best)
-    return `<div class="card wizard-fight"><p>${f.error ? `The search stopped: ${esc(f.error)}` : "PathTune found no version that lasts a boss fight and is as hard to kill."} Your build stays as it is.</p>
+    return `<div class="card wizard-fight"><p>${f.error ? `The search stopped: ${esc(f.error)}` : `PathTune found no version that ${lengthIs(v.length)} and is as hard to kill.`} Your build stays as it is.</p>
       <button type="button" id="wz-fight-again" class="btn btn-sm" ${off}>Look Again</button></div>`;
   const row = (name: string, was: number, is: number) =>
     `<tr><td>${name}</td><td>${fmtInt(was)}</td><td><strong>${fmtInt(is)}</strong></td><td>${fmtSignedPct((is / Math.max(1, was) - 1) * 100)}</td></tr>`;
   const less = best.measure.dps < now.measure.dps;
-  return `<div class="card wizard-fight"><p><strong>Found a version that lasts a ${now.lasts?.fight.seconds ?? 60}-second boss fight.</strong></p>
-    <table class="wizard-table"><thead><tr><th></th><th>Your build now</th><th>Lasts the fight</th><th>Change</th></tr></thead><tbody>
+  return `<div class="card wizard-fight"><p><strong>Found a version that ${lengthIs(v.length)}.</strong></p>
+    <table class="wizard-table"><thead><tr><th></th><th>Your build now</th><th>New version</th><th>Change</th></tr></thead><tbody>
       ${row("DPS", now.measure.dps, best.measure.dps)}${row("eHP", now.measure.ehp, best.measure.ehp)}${row("Weakest hit", now.measure.hit, best.measure.hit)}</tbody></table>
-    ${less ? `<p class="text-muted">The damage number is lower, but your build now reaches its number only until it runs dry.</p>` : ""}
+    ${less && !now.lasts?.fight.ok[v.length] ? `<p class="text-muted">The damage number is lower, but your build now reaches its number only until it runs dry.</p>` : ""}
     <p class="text-muted">Supports, passives and gear targets change together.${v.done[6] ? " Your leveling stages have to be made again." : ""}</p>
     <div class="btn-row"><button type="button" id="wz-fight-use" class="btn btn-primary btn-sm" ${off}>Use This Version</button>
       <button type="button" id="wz-fight-keep" class="btn btn-sm" ${off}>Keep Mine</button></div></div>`;
@@ -254,7 +282,7 @@ async function startFight(): Promise<void> {
   v.fight = { state: "running", starts: 3, finished: 0, progress: 0 };
   drawFight();
   try {
-    let next = await api.longFight({ op: "start", targets: v.done[5]?.targets || [] });
+    let next = await api.longFight({ op: "start", length: v.length, targets: v.done[5]?.targets || [] });
     while (mine === fightRun) {
       v.fight = next;
       drawFight();
@@ -273,7 +301,7 @@ async function useFight(): Promise<void> {
   await busyRun("Putting this version into your build…", async (live) => {
     const snap = await api.longFight<WizardSnapshot>({ op: "use" });
     if (live()) {
-      const info = { ...snap.wizard, adopted: true };
+      const info = { ...snap.wizard, adopted: v.length };
       const checked = v.done[3]?.checked;
       if (v.done[3]) v.done[3] = { ...info, checked, supports: info.supportsNow };
       if (v.done[4]) v.done[4] = info;
@@ -347,7 +375,7 @@ function body(): string {
       return !info
         ? `<p>PathTune picks a goal for each gear slot: an item you can wear at level ${v.level}, the stats to look for, and a rune. Then it tries your supports again with the gear on, and keeps the best build it finds.</p>
            <p class="text-muted">These are examples to search for, not items you own. Each stat is a middle roll.</p>`
-        : `${numbers(info)}${improved(info)}${notes(info)}${lasting(info)}
+        : `${numbers(info)}${improved(info)}${notes(info)}${info.lasts ? lengthChoice() : ""}${lasting(info)}
            <div class="wizard-table-wrap"><table class="wizard-table"><thead><tr><th>Slot</th><th>Look for</th><th>Rune</th></tr></thead><tbody>
            ${(info.targets || [])
              .map((t) => `<tr><td><strong>${esc(t.slotName)}</strong><div class="text-muted">${esc(t.baseName)}</div></td><td>${t.stats.map((s) => esc(s.line)).join("<br>")}</td><td>${esc(t.rune || "None")}</td></tr>`)
@@ -497,6 +525,14 @@ function draw(): void {
     v.goal = g as Goal;
     void work("Planning your passive tree. This takes about 10 seconds…", 4, { op: "tree", goal: g });
   });
+  each("data-wz-length", (l) => {
+    if (l === v.length) return;
+    stopFight();
+    v.length = l as FightLength;
+    draw();
+    d.querySelector<HTMLElement>(`[data-wz-length="${l}"]`)?.focus();
+    if (wantsSearch(v.done[5])) void startFight();
+  });
   on("wz-all-skills", () => {
     v.allSkills = true;
     draw();
@@ -572,7 +608,7 @@ async function work(text: string, step: number, params: Record<string, unknown>)
       if (params.op === "gear" && notables && v.done[4]) v.done[4] = { ...snap.wizard };
     }
     await ctx.onBuild(snap, params.op === "start");
-    if (live() && params.op === "gear" && snap.wizard.lasts?.fight.ok === false) void startFight();
+    if (live() && params.op === "gear" && wantsSearch(snap.wizard)) void startFight();
   });
 }
 

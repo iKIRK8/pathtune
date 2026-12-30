@@ -701,14 +701,14 @@ export interface WizardInfo {
   pointsLeft: number;
   ascUsed: number;
   /** Seconds without a flask, while hitting and with nothing to hit. 999 means it does not run out. `more` names a support with a cost PoB 2 leaves out. */
-  lasts?: { manaHit: number; manaLull: number; lifeHit: number; lifeLull: number; more?: string; fight: { mana: number; life: number; flask?: string; seconds: number; ok: boolean } };
+  lasts?: { manaHit: number; manaLull: number; lifeHit: number; lifeLull: number; more?: string; fight: { mana: number; life: number; flask?: string; ok: Record<FightLength, boolean> } };
   questRewards: number;
   skill?: { name: string; level: number; maxLevel?: number };
   notes?: string[];
   checked?: number;
   supports?: Array<{ gemId: string; name: string; gain?: number; before?: number; after?: number }>;
-  /** Set on screen: this build came from the search for one that lasts a boss fight, and `before` is the one it replaced. */
-  adopted?: boolean;
+  /** Set on screen: this build came from the search for one that lasts this long, and `before` is the one it replaced. */
+  adopted?: FightLength;
   /** Gear step only: the build after its first try, and the supports it ended with. */
   before?: UpgradeMeasure;
   supportsNow?: Array<{ gemId: string; name: string }>;
@@ -718,7 +718,10 @@ export interface WizardInfo {
   stages?: Array<{ name: string; level: number; dps: number; ehp: number; points: number; skill: string; instead?: string; unmet: string[] }>;
 }
 
-/** The search in helper engines for a build that lasts one boss fight. */
+/** How long the main skill has to last. The seconds are in engine/long_fight.lua. */
+export type FightLength = "short" | "boss" | "forever";
+
+/** The search in helper engines for a build that lasts as long as the player wants. */
 export interface LongFightStatus {
   state: "none" | "running" | "done";
   starts?: number;

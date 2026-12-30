@@ -2884,8 +2884,17 @@ Requires: Level 99, 280 (unmet) Str
         wizard_step(&sup, json!({ "op": "tree", "goal": "balanced" }));
         let gear = wizard_step(&sup, json!({ "op": "gear", "goal": "balanced" }));
         let was = &gear["wizard"];
-        assert_eq!(was["lasts"]["fight"]["ok"], false, "this build runs dry: {}", was["lasts"]);
+        assert_eq!(was["lasts"]["fight"]["ok"]["boss"], false, "this build runs dry: {}", was["lasts"]);
         let hash0 = hash(&sup);
+
+        // An unknown length says so instead of searching for another one
+        search.call(&sup, json!({ "op": "start", "targets": was["targets"], "length": "nonsense" })).unwrap();
+        let t0 = std::time::Instant::now();
+        while search.call(&sup, json!({ "op": "status" })).unwrap()["state"] != "done" {
+            assert!(t0.elapsed().as_secs() < 60);
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        assert!(search.call(&sup, json!({ "op": "status" })).unwrap()["error"].as_str().unwrap().contains("Unknown length"));
 
         // Stopping ends it, and nothing is left to use
         search.call(&sup, json!({ "op": "start", "targets": was["targets"] })).unwrap();
@@ -2907,7 +2916,8 @@ Requires: Level 99, 280 (unmet) Str
         let snap = search.call(&sup, json!({ "op": "use" })).unwrap();
         let now = &snap["wizard"];
         println!("{} -> {} in {:?}, {}", was["measure"], now["measure"], t0.elapsed(), now["lasts"]);
-        assert_eq!(now["lasts"]["fight"]["ok"], true, "{}", now["lasts"]);
+        let ok = &now["lasts"]["fight"]["ok"];
+        assert!(ok["boss"] == true && ok["short"] == true, "{}", now["lasts"]);
         assert_eq!(now["unmet"], json!([]));
         assert_eq!(snap["meta"]["name"], "Fight Test");
         for k in ["ehp", "hit"] {

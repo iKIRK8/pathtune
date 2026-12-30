@@ -894,9 +894,14 @@ def main():
         assert page.locator("#dlg-wizard .wizard-table tbody tr").count() >= 9, "F09 a target for each slot"
         # 2.5b: a build that runs dry gets a search for one that lasts, and the player can stop it
         page.wait_for_selector("#wz-fight-stop", timeout=10000)
-        assert "Too short for a 60-second boss fight" in page.inner_text("#wz-lasts")
+        assert "Too short for your choice" in page.inner_text("#wz-lasts")
         page.click("#wz-fight-stop")
         assert page.locator("#wz-fight-stop").count() == 0, "2.5b the search stops"
+        assert page.locator('[data-wz-length="boss"]').get_attribute("aria-pressed") == "true", "2.5b a boss fight is the default"
+        page.click('[data-wz-length="forever"]')
+        page.wait_for_selector("#wz-fight-stop", timeout=10000)
+        assert "never runs out" in page.inner_text("#wz-fight"), "2.5b the search is for the chosen length"
+        page.click("#wz-fight-stop")
         page.click("#wz-next")
         page.uncheck('[data-wz-level="5"]')
         page.uncheck('[data-wz-level="45"]')

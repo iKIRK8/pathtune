@@ -4778,7 +4778,7 @@ function Upgrade.changeName(cmd, params)
 		if op == "set_attribute" then return "set an attribute passive to " .. tostring(params.attribute) end
 		return "changed " .. name
 	elseif cmd == "wizard" then
-		return ({ skill = "chose a main skill", supports = "chose supports", tree = "planned the passive tree", gear = "set gear targets", stages = "made leveling stages", adopt = "chose the build that lasts a boss fight" })[op] or "checked requirements"
+		return ({ skill = "chose a main skill", supports = "chose supports", tree = "planned the passive tree", gear = "set gear targets", stages = "made leveling stages", adopt = "chose the build that lasts longer" })[op] or "checked requirements"
 	elseif cmd == "set_character" then
 		if params.classId ~= nil then return "changed class" end
 		if params.ascendClassId ~= nil then return "changed ascendancy" end

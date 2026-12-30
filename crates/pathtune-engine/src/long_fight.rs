@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Searches for a version of the guided build that lasts one boss fight (2.5b). It runs in helper engines, so the
+/// Searches for a version of the guided build that lasts as long as the player wants (2.5b). It runs in helper engines, so the
 /// player's build stays as it is and usable until they choose the result.
 pub struct LongFightSearch {
     root_dir: PathBuf,
@@ -36,10 +36,10 @@ impl Run {
         starts.iter().filter_map(|s| s.result.as_ref()).max_by(|a, b| score(a).total_cmp(&score(b))).cloned()
     }
 
-    fn one_start(&self, root: &PathBuf, xml: &str, name: &str, i: usize, seconds: u64, targets: &Value) -> Result<Option<Value>, EngineError> {
+    fn one_start(&self, root: &PathBuf, xml: &str, name: &str, i: usize, seconds: u64, params: &Value) -> Result<Option<Value>, EngineError> {
         let engine = EngineSupervisor::discover(root)?;
         engine.load_xml(xml, name)?;
-        engine.long_fight(json!({ "op": "start", "sec": seconds, "seed": i + 1, "targets": targets }))?;
+        engine.long_fight(json!({ "op": "start", "sec": seconds, "seed": i + 1, "targets": params["targets"], "length": params["length"] }))?;
         while !self.stop.load(Ordering::Relaxed) {
             let step = engine.long_fight(json!({ "op": "step" }))?;
             if step["done"] == true {
@@ -56,7 +56,7 @@ impl LongFightSearch {
         Self { root_dir, run: Mutex::new(None) }
     }
 
-    /// `start` (with the gear `targets`), `status`, `stop`, or `use` to put the best result into the open build.
+    /// `start` (with the gear `targets` and a `length`: short, boss or forever), `status`, `stop`, or `use` to put the best result into the open build.
     pub fn call(&self, main: &EngineSupervisor, params: Value) -> Result<Value, EngineError> {
         match params["op"].as_str().unwrap_or("") {
             "start" => {
@@ -94,13 +94,13 @@ impl LongFightSearch {
         // Leaves at least half of the computer to the player
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
         for _ in 0..(cores / 2).clamp(1, STARTS) {
-            let (run, root, xml, name, targets) = (run.clone(), self.root_dir.clone(), xml.clone(), name.clone(), params["targets"].clone());
+            let (run, root, xml, name, params) = (run.clone(), self.root_dir.clone(), xml.clone(), name.clone(), params.clone());
             std::thread::spawn(move || loop {
                 let i = run.next.fetch_add(1, Ordering::Relaxed);
                 if i >= STARTS || run.stop.load(Ordering::Relaxed) {
                     return;
                 }
-                let res = run.one_start(&root, &xml, &name, i, seconds, &targets);
+                let res = run.one_start(&root, &xml, &name, i, seconds, &params);
                 let mut starts = run.starts.lock().unwrap();
                 starts[i].done = true;
                 match res {
