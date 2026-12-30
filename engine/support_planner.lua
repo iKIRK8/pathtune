@@ -265,10 +265,13 @@ return function(Upgrade, h)
 		for st, key in pairs(STATES) do f.states[st] = num(out[key]) end
 		f.held = t[SkillType.Channel] and (f.manaS > 0 or f.lifeS > 0) and f.mana + f.life == 0 or false
 		local function lasts(pool, spend, back) return spend > back + 0.001 and pool / (spend - back) or NONSTOP end
-		f.lull = math.min(NONSTOP, lasts(f.manaPool, f.manaS, f.manaReg), lasts(f.lifePool, f.lifeS, f.lifeReg))
-		f.hold = math.min(NONSTOP, lasts(f.manaPool, f.manaS, f.manaReg + f.manaLeech), lasts(f.lifePool, f.lifeS, f.lifeReg + f.lifeLeech))
+		f.manaLull, f.lifeLull = lasts(f.manaPool, f.manaS, f.manaReg), lasts(f.lifePool, f.lifeS, f.lifeReg)
+		f.manaHit, f.lifeHit = lasts(f.manaPool, f.manaS, f.manaReg + f.manaLeech), lasts(f.lifePool, f.lifeS, f.lifeReg + f.lifeLeech)
+		f.lull = math.min(NONSTOP, f.manaLull, f.lifeLull)
+		f.hold = math.min(NONSTOP, f.manaHit, f.lifeHit)
 		return f
 	end
+	Upgrade.facts = facts
 
 	-- The full calculation, with group gi as the main skill
 	local function calculate(gi)

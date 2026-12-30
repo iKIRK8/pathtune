@@ -4828,6 +4828,25 @@ function Upgrade.W.setLevel(level)
 	build.configTab:BuildModList()
 end
 
+-- PoB 2 does not say at which level each quest reward comes, so they only count from its last act on
+function Upgrade.W.questsDone()
+	local acts = build.acts or {}
+	return #acts > 0 and num(build.characterLevel) >= num(acts[#acts].level)
+end
+
+-- Takes the quest rewards that have no choice. Which of the others to take is up to the player.
+function Upgrade.W.questRewards()
+	if not Upgrade.W.questsDone() then return end
+	local spec = build.spec
+	for id, n in pairs(spec.nodes) do
+		if n.isQuestReward and not n.alloc and #(n.options or {}) == 0 then
+			n.alloc, n.allocMode = true, 0
+			spec.allocNodes[id] = n
+		end
+	end
+	spec:BuildAllDependsAndPaths()
+end
+
 function Upgrade.W.calc()
 	build.calcsTab:BuildOutput()
 	return build.calcsTab.mainOutput
@@ -5279,6 +5298,15 @@ function Upgrade.W.growTree(goal, maxLevels)
 	return names
 end
 
+-- The note of a slot: what to look for, most important first
+function Upgrade.W.targetNote(t)
+	local text = { t.baseName .. " or better" }
+	for i, w in ipairs(t.stats) do text[#text + 1] = i .. ". " .. w.line end
+	if t.rune then text[#text + 1] = "Rune: " .. t.rune end
+	t.note = table.concat(text, "\n")
+	Upgrade.W.setNote(t.slotName, t.note)
+end
+
 Upgrade.W.GEAR = { "Weapon 1", "Weapon 2", "Body Armour", "Helmet", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
 
 function Upgrade.W.slotTypes(slot)
@@ -5396,23 +5424,249 @@ function Upgrade.W.gearTargets(goal, onlyEmpty)
 			end
 		end
 	end
-	for _, t in ipairs(targets) do
-		local text = { t.baseName .. " or better" }
-		for i, w in ipairs(t.stats) do text[#text + 1] = i .. ". " .. w.line end
-		if t.rune then text[#text + 1] = "Rune: " .. t.rune end
-		t.note = table.concat(text, "\n")
-		Upgrade.W.setNote(t.slotName, t.note)
-	end
+	for _, t in ipairs(targets) do Upgrade.W.targetNote(t) end
 	local grp = Upgrade.W.mainGroup()
 	if grp then Upgrade.W.focus(grp) end
 	return targets
 end
 
--- Keeps only these passives. Attribute choices stay as they were.
+Upgrade.W.ATTR_HASH = { ["4080418644"] = true, ["3261801346"] = true, ["328541901"] = true } -- "+# to" one attribute
+
+-- An attribute line can cost a slot its best modifier. Moves each one to the slot where the build loses least by it.
+-- Nothing may leave the build illegal, take a resistance below where it has to be, or make it easier to kill than `first`.
+function Upgrade.W.moveAttributes(goal, targets, first)
+	local W, tab, calcs = Upgrade.W, build.itemsTab, build.calcsTab.calcs
+	local pool, slots = Upgrade.modPool(true), {}
+	for _, t in ipairs(targets) do
+		local id = num(tab.slots[t.slotName].selItemId)
+		local item = id > 0 and tab.items[id]
+		if item and item.base then
+			local s = { target = t, id = id, raw = item:BuildRaw(), list = {}, by = {}, seen = {} }
+			for hash, m in pairs(Upgrade.bestRolls(pool, item.base)) do
+				local mod = { hash = tostring(hash), line = interpolateModRanges(m[1], 50), group = m.group or tostring(hash), type = m.type }
+				s.by[mod.hash] = mod
+				s.list[#s.list + 1] = mod
+			end
+			table.sort(s.list, function(a, b) return a.hash < b.hash end)
+			s.stats, s.start = {}, {}
+			for i, w in ipairs(t.stats) do s.stats[i] = s.by[w.hash]; s.start[i] = w.line end
+			if #s.stats == #t.stats then slots[#slots + 1] = s end
+		end
+	end
+	-- The item with other modifiers. Whole lines are replaced, so runes and implicits stay.
+	local function rawOf(s, stats)
+		local out, used = {}, {}
+		for line in (s.raw .. "\n"):gmatch("([^\n]*)\n") do
+			for i, was in ipairs(s.start) do
+				if not used[i] and line == was then used[i] = true; line = stats[i].line; break end
+			end
+			out[#out + 1] = line
+		end
+		for i in ipairs(s.start) do if not used[i] then return nil end end
+		return table.concat(out, "\n")
+	end
+	local function itemOf(s, stats)
+		local key = {}
+		for i, m in ipairs(stats) do key[i] = m.hash end
+		key = table.concat(key, " ")
+		if s.seen[key] == nil then
+			local raw = rawOf(s, stats)
+			local item = raw and new("Item"):Item(raw)
+			if item then item.id = s.id end
+			s.seen[key] = item or false
+		end
+		return s.seen[key]
+	end
+	local function measure(plan)
+		local kept, ok, env = {}, true, nil
+		for s, stats in pairs(plan) do
+			kept[s.id] = tab.items[s.id]
+			local item = itemOf(s, stats)
+			if item then tab.items[s.id] = item else ok = false end
+		end
+		if ok then
+			ok, env = pcall(function()
+				local e = calcs.initEnv(build, "CALCULATOR")
+				e.triggerSourceCache = {}
+				calcs.perform(e)
+				return e
+			end)
+		end
+		for id, item in pairs(kept) do tab.items[id] = item end
+		return ok and env.player.output or nil
+	end
+	local function legal(out)
+		for _, a in ipairs(W.ATTRS) do if num(out["Req" .. a[1]]) > num(out[a[1]]) then return false end end
+		for e, had in pairs(first.resists) do if e ~= "chaos" and num(out[e:gsub("^%l", string.upper) .. "Resist"]) < math.min(75, had) then return false end end
+		return num(out.SpiritUnreserved) >= 0
+	end
+	local function fits(stats, mod, place)
+		local n = 1
+		for i, m in ipairs(stats) do
+			if i ~= place then
+				if m.group == mod.group then return false end
+				if m.type == mod.type then n = n + 1 end
+			end
+		end
+		return n <= 3
+	end
+	local function with(plan, s, place, mod)
+		local new, stats = {}, {}
+		for k, v in pairs(plan) do new[k] = v end
+		for i, m in ipairs(new[s] or s.stats) do stats[i] = m end
+		stats[place] = mod
+		new[s] = stats
+		return new
+	end
+	local plan = {}
+	local now = measure(plan)
+	if not now or not legal(now) then return false end
+	local cur = Upgrade.measure(now)
+	cur.score = W.score(goal, first.measure, cur)
+	for _ = 1, 6 do
+		local pick
+		local function try(new)
+			local out = measure(new)
+			if not out or not legal(out) then return end
+			local m = Upgrade.measure(out)
+			if m.hit < math.min(cur.hit, first.measure.hit) * 0.9999 or m.ehp < math.min(cur.ehp, first.measure.ehp) * 0.9999 then return end
+			m.score = W.score(goal, first.measure, m)
+			if m.score > (pick or cur).score + 0.01 then pick = m; pick.plan = new end
+		end
+		for _, s in ipairs(slots) do
+			for i, m in ipairs(plan[s] or s.stats) do
+				if W.ATTR_HASH[m.hash] then
+					-- First the best other modifier for this place, then the cheapest place for the attribute
+					local fill, best
+					for _, mod in ipairs(s.list) do
+						if not W.ATTR_HASH[mod.hash] and fits(plan[s] or s.stats, mod, i) then
+							local new = with(plan, s, i, mod)
+							local out = measure(new)
+							local score = out and W.score(goal, first.measure, Upgrade.measure(out))
+							if score and (not best or score > best) then fill, best = new, score end
+						end
+					end
+					if fill then
+						try(fill)
+						for _, s2 in ipairs(slots) do
+							for _, attr in ipairs(s2 ~= s and s2.list or {}) do
+								for j, old in ipairs(W.ATTR_HASH[attr.hash] and (fill[s2] or s2.stats) or {}) do
+									-- Boots keep their movement speed
+									if old.hash ~= "2250533757" and fits(fill[s2] or s2.stats, attr, j) then try(with(fill, s2, j, attr)) end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		if not pick then break end
+		plan, cur = pick.plan, pick
+	end
+	local moved = false
+	for _, s in ipairs(slots) do
+		if plan[s] then
+			moved = true
+			W.equip(s.target.slotName, rawOf(s, plan[s]))
+			for i, m in ipairs(plan[s]) do s.target.stats[i] = { hash = m.hash, line = m.line } end
+			W.targetNote(s.target)
+		end
+	end
+	if moved then W.focus(W.mainGroup()); W.refit() end
+	return moved
+end
+
+-- With the gear on, other supports can be the best ones, and those can ask for other passives and gear. Goes round up to
+-- three times and ends on the best legal build seen, which is the one from the first gear step when nothing beats it.
+function Upgrade.W.improve(goal, info, tree, gear)
+	local W = Upgrade.W
+	local first, best
+	local function supportsNow()
+		local list = {}
+		for _, g in ipairs(W.ownGems(W.mainGroup())) do
+			if g.support then list[#list + 1] = { gemId = tostring(g.data.id or g.gem.gemId), name = stripColorCodes(g.data.name) } end
+		end
+		return list
+	end
+	local function key()
+		local names = {}
+		for i, s in ipairs(supportsNow()) do names[i] = s.name end
+		table.sort(names)
+		return table.concat(names, "|")
+	end
+	local function take()
+		local m = Upgrade.measure(W.focus(W.mainGroup()))
+		local r = W.resistInfo()
+		first = first or { measure = m, resists = r }
+		local ok = #W.unmet() == 0
+		for _, e in ipairs({ "fire", "cold", "lightning" }) do ok = ok and r[e] >= math.min(75, first.resists[e]) end
+		if best and (not ok or m.hit < first.measure.hit * 0.9999 or m.ehp < first.measure.ehp * 0.9999) then best.last = false return end
+		local score = W.score(goal, first.measure, m)
+		if best and best.ok and score <= best.score + 0.01 then best.last = false return end
+		best = { ok = ok, score = score, last = true, xml = build:SaveDB("code"), targets = copyTable(info.targets), notes = copyTable(info.notes),
+			notables = info.notables and copyTable(info.notables), supports = supportsNow() }
+	end
+	take()
+	local start, seen = key(), {}
+	local grew = num((build.spec:CountAllocNodes())) > 0
+	seen[start] = true
+	for round = 1, start == "" and 1 or 3 do
+		if start ~= "" then
+			local grp = W.mainGroup()
+			for i = #grp.gemList, 1, -1 do
+				if grp.gemList[i].gemData and grp.gemList[i].gemData.grantedEffect.support then table.remove(grp.gemList, i) end
+			end
+			build.skillsTab:ProcessSocketGroup(grp)
+			W.pickSupports(grp, 5, false)
+			info.notes = W.makeLegal(true)
+			take()
+		end
+		if round > 1 then
+			-- The same supports lead to the same tree and gear again
+			if seen[key()] then break end
+			seen[key()] = true
+			if grew then tree() end
+			gear()
+			take()
+		end
+		if W.moveAttributes(goal, info.targets, first) then take() end
+	end
+	if not best.last then
+		loadBuildFromXML(best.xml, build.buildName)
+		runRecalc()
+	end
+	info.targets, info.notes, info.notables, info.before = best.targets, best.notes, best.notables, first.measure
+	local names = {}
+	for i, s in ipairs(best.supports) do names[i] = s.name end
+	table.sort(names)
+	info.supportsNow = best.supports
+	info.supportsChanged = table.concat(names, "|") ~= start
+end
+
+-- How long Mana and Life last without a flask, while hitting and with nothing to hit. 999 = they do not run out.
+function Upgrade.W.lasts()
+	local env = build.calcsTab.mainEnv
+	local act = env and env.player and env.player.mainSkill
+	if not act or not Upgrade.W.mainGem() then return nil end
+	local f = Upgrade.facts(build.calcsTab.mainOutput, act)
+	local more
+	for _, g in ipairs(Upgrade.W.ownGems(Upgrade.W.mainGroup())) do
+		if g.support then
+			local _, lines = Upgrade.supportStats(g.data.grantedEffect)
+			for _, l in ipairs(lines) do
+				l = l:lower()
+				if l:find("sacrifice") and (l:find("life") or l:find("mana")) then more = stripColorCodes(g.data.name) end
+			end
+		end
+	end
+	return { manaHit = f.manaHit, manaLull = f.manaLull, lifeHit = f.lifeHit, lifeLull = f.lifeLull, more = more }
+end
+
+-- Keeps only these passives, and the quest rewards once all acts are done. Attribute choices stay as they were.
 function Upgrade.W.keepNodes(keep)
 	local spec = build.spec
 	for id, n in pairs(spec.allocNodes) do
-		if not keep[id] and not isStartNode(n) then
+		if not keep[id] and not isStartNode(n) and not (n.isQuestReward and Upgrade.W.questsDone()) then
 			n.alloc = false
 			n.allocMode = 0
 			spec.allocNodes[id] = nil
@@ -5727,15 +5981,16 @@ function Upgrade.W.plannerTable()
 	for point, p in ipairs(Upgrade.W.orderOf(last)) do
 		if p.node.stringId then level[p.node.stringId] = { l = p.level, point = point } end
 	end
-	local free, asc = {}, {}
+	local free, asc, quest = {}, {}, {}
 	for _, n in pairs(spec.allocNodes) do
+		if n.stringId and n.isQuestReward then quest[n.stringId] = true end
 		if n.stringId and isStartNode(n) then free[n.stringId] = true
 		elseif n.stringId and (n.ascendancyName or "") ~= "" then asc[n.stringId] = true end
 	end
 	for _, p in ipairs(root.passives) do
 		local at = level[p.id]
 		p.level_interval = { at and at.l or (asc[p.id] or free[p.id]) and 1 or last.level, 100 }
-		local text = at and string.format("Point %d: take at level %d", at.point, at.l) or asc[p.id] and "Take after a Trial of Ascendancy" or not free[p.id] and "Take last" or nil
+		local text = at and string.format("Point %d: take at level %d", at.point, at.l) or asc[p.id] and "Take after a Trial of Ascendancy" or quest[p.id] and "Quest reward: costs no point" or not free[p.id] and "Take last" or nil
 		p.additional_text = (p.additional_text and text) and p.additional_text .. "\n" .. text or p.additional_text or text
 	end
 	table.sort(root.passives, function(a, b)
@@ -5798,6 +6053,7 @@ function Upgrade.W.run(op, params)
 	local function clearTree()
 		spec:ResetNodes()
 		spec:BuildAllDependsAndPaths()
+		W.questRewards()
 	end
 	local function weapon()
 		local g, grp = W.mainGem()
@@ -5806,6 +6062,21 @@ function Upgrade.W.run(op, params)
 		local w = W.bestWeapon(g.data)
 		if w then W.equip("Weapon 1", w.raw) end
 		W.focus(grp)
+	end
+	local function tree()
+		clearGear()
+		clearTree()
+		weapon()
+		info.notes = W.makeLegal(true)
+		info.notables = W.growTree(goal)
+		for _, n in ipairs(W.makeLegal(true)) do table.insert(info.notes, n) end
+		weapon()
+	end
+	local function gear()
+		clearGear()
+		weapon()
+		info.targets = W.gearTargets(goal, false)
+		info.notes = W.makeLegal(true)
 	end
 	-- Stages were made from the build as it was before this step
 	if op == "skill" or op == "supports" or op == "tree" or op == "gear" then
@@ -5824,6 +6095,7 @@ function Upgrade.W.run(op, params)
 		spec:SelectClass(num(params.classId))
 		if num(params.ascendClassId) > 0 and cls.classes[num(params.ascendClassId)] then spec:SelectAscendClass(num(params.ascendClassId)) end
 		W.setLevel(math.max(1, math.min(100, math.floor(tonumber(params.level) or 65))))
+		W.questRewards()
 	elseif op == "skill" then
 		local gd = data.gems[tostring(params.gemId)]
 		if not gd or gd.grantedEffect.support then error("Skill gem not found.", 0) end
@@ -5842,18 +6114,10 @@ function Upgrade.W.run(op, params)
 		build.skillsTab:ProcessSocketGroup(grp)
 		info.supports, info.checked = W.pickSupports(grp, 5, false)
 	elseif op == "tree" then
-		clearGear()
-		clearTree()
-		weapon()
-		info.notes = W.makeLegal(true)
-		info.notables = W.growTree(goal)
-		for _, n in ipairs(W.makeLegal(true)) do table.insert(info.notes, n) end
-		weapon()
+		tree()
 	elseif op == "gear" then
-		clearGear()
-		weapon()
-		info.targets = W.gearTargets(goal, false)
-		info.notes = W.makeLegal(true)
+		gear()
+		if W.mainGem() then W.improve(goal, info, tree, gear) end
 	elseif op == "finish" then
 		info.notes = W.makeLegal(true)
 	elseif op == "stages" then
@@ -5868,8 +6132,9 @@ function Upgrade.W.run(op, params)
 	local used, asc = build.spec:CountAllocNodes()
 	info.unmet, info.measure, info.resists = W.unmet(), Upgrade.measure(out), W.resistInfo()
 	info.pointsUsed, info.pointsLeft, info.ascUsed = used, Upgrade.unspentPoints(), asc
+	info.lasts, info.questRewards = W.lasts(), 0
+	for _, n in pairs(build.spec.allocNodes) do if n.isQuestReward then info.questRewards = info.questRewards + 1 end end
 	info.skill = g and { name = stripColorCodes(g.data.name), level = num(g.gem.level), maxLevel = (W.gemLevel(g.data)) } or nil
-	info.manaShort = g and num(out.ManaPerSecondCost) > num(out.ManaRegenRecovery) + num(out.ManaLeechGainRate) + 0.01 or false
 	return info
 end
 

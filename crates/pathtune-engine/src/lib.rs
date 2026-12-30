@@ -2810,6 +2810,64 @@ Requires: Level 99, 280 (unmet) Str
         check_wizard(&[(8, 1, "ranged", 75, "survive", false), (10, 2, "melee", 65, "balanced", false), (11, 1, "spells", 20, "damage", false)]);
     }
 
+    /// Quest rewards without a choice count from the last act on, and the gear step only keeps a round that is better.
+    fn check_repairs(class_id: u32, asc: u32, kind: &str, level: u64, goal: &str) {
+        let who = format!("{kind} {level} {goal}");
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        wizard_step(&sup, json!({ "op": "start", "classId": class_id, "ascendClassId": asc, "level": level, "name": "Repairs Test" }));
+        let list = wizard_step(&sup, json!({ "op": "skills", "kind": kind }));
+        let skill = list["skills"].as_array().unwrap().iter().find(|s| s["fits"] == true && s["setup"] == false).unwrap();
+        wizard_step(&sup, json!({ "op": "skill", "gemId": skill["gemId"] }));
+        wizard_step(&sup, json!({ "op": "supports" }));
+        let quests = |snap: &Value| {
+            // Uhtred's Boon and Gemcrust Skull have no choice, Clan Relics has one
+            let ids = alloc_ids(snap);
+            (ids.contains(&7753), snap["wizard"]["questRewards"].as_u64().unwrap())
+        };
+        let want = if level >= 65 { (true, 12) } else { (false, 0) };
+        let tree = wizard_step(&sup, json!({ "op": "tree", "goal": goal }));
+        assert_eq!(quests(&tree), want, "{who}: after the tree step");
+        let snap = wizard_step(&sup, json!({ "op": "gear", "goal": goal }));
+        assert_eq!(quests(&snap), want, "{who}: after the gear step");
+        let (w, dps) = (&snap["wizard"], main_dps(&snap));
+        assert!((w["measure"]["dps"].as_f64().unwrap() - dps).abs() <= dps * 0.001 + 0.01, "{who}: promise and result");
+        for k in ["ehp", "hit"] {
+            let (was, now) = (w["before"][k].as_f64().unwrap(), w["measure"][k].as_f64().unwrap());
+            assert!(now >= was * 0.999, "{who}: {k} fell from {was} to {now}");
+        }
+        assert!(dps >= w["before"]["dps"].as_f64().unwrap() * 0.999, "{who}: damage fell");
+        assert_eq!(w["unmet"], json!([]), "{who}");
+        for k in ["manaHit", "manaLull", "lifeHit", "lifeLull"] {
+            assert!(w["lasts"][k].as_f64().unwrap() > 0.0, "{who}: {k} {}", w["lasts"]);
+        }
+        for t in w["targets"].as_array().unwrap() {
+            for s in t["stats"].as_array().unwrap() {
+                assert!(t["note"].as_str().unwrap().contains(s["line"].as_str().unwrap()), "{who}: the note names every stat: {t}");
+            }
+        }
+        println!("{who}: DPS {:.0} -> {dps:.0}, {} | {}", w["before"]["dps"].as_f64().unwrap(), w["lasts"], w["supportsNow"]);
+        let xml = sup.export_xml().unwrap();
+        let back = sup.undo_steps(1).unwrap();
+        let back = if back["snapshot"].is_object() { &back["snapshot"] } else { &back };
+        assert_eq!(alloc_ids(back), alloc_ids(&tree), "{who}: one undo takes the whole gear step back");
+        assert!((main_dps(back) - main_dps(&tree)).abs() <= main_dps(&tree) * 0.0001, "{who}: undo");
+        // The saved build is the same build
+        let again = sup.load_xml(&xml, "Repairs Again").unwrap();
+        assert_eq!(alloc_ids(&again), alloc_ids(&snap), "{who}: reload");
+        assert!((main_dps(&again) - dps).abs() <= dps * 0.0001, "{who}: reload");
+    }
+
+    #[test]
+    fn test_repairs_keep_the_best_round() {
+        let runs = [(3, 1, "melee", 65, "balanced"), (7, 1, "spells", 65, "survive"), (9, 3, "ranged", 40, "damage"), (1, 1, "minions", 65, "damage")];
+        let threads: Vec<_> = runs.into_iter().map(|(c, a, k, l, g)| std::thread::spawn(move || check_repairs(c, a, k, l, g))).collect();
+        for t in threads {
+            if let Err(e) = t.join() {
+                std::panic::resume_unwind(e);
+            }
+        }
+    }
+
     #[test]
     fn test_f09_a_step_that_fails_keeps_the_build() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();

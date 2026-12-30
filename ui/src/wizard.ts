@@ -157,6 +157,35 @@ function numbers(info: WizardInfo): string {
 const notes = (info: WizardInfo) =>
   info.notes?.length ? `<ul class="wizard-notes">${info.notes.map((n) => `<li>${ctx.esc(n)}</li>`).join("")}</ul>` : "";
 
+/** How long the main skill can go on, and what else to know before playing the build. */
+function lasting(info: WizardInfo): string {
+  const l = info.lasts;
+  const time = (s: number) => (s >= 999 ? "does not run out" : `${s < 10 ? s.toFixed(1) : Math.round(s)} seconds`);
+  const row = (name: string, hit: number, lull: number) =>
+    time(hit) === time(lull) ? `<li>${name}: <strong>${time(hit)}</strong>.</li>` : `<li>${name}: <strong>${time(hit)}</strong> while you hit, <strong>${time(lull)}</strong> with nothing to hit.</li>`;
+  const short = !!l && Math.min(l.manaHit, l.lifeHit, l.manaLull, l.lifeLull) < 60;
+  return `${
+    l
+      ? `<div id="wz-lasts"><p><strong>How long you can keep using your main skill, without a flask</strong></p>
+         <ul class="wizard-notes">${row("Mana", l.manaHit, l.manaLull)}${row("Life", l.lifeHit, l.lifeLull)}</ul>
+         ${l.more ? `<p class="text-muted">${ctx.esc(l.more)} also takes a part of your Life or Mana that Path of Building does not count, so the real time is shorter.</p>` : ""}
+         ${short ? `<p class="text-muted">PathTune does not plan for this yet. Use flasks, pause between uses, or look for more regeneration.</p>` : ""}</div>`
+      : ""
+  }
+  ${v.level >= 65 && info.resists.chaos < 30 ? `<p class="text-muted" id="wz-chaos">Chaos Resistance is low (${info.resists.chaos}%). Look for some on rings, belt and armour before you start maps.</p>` : ""}
+  ${info.questRewards ? `<p class="text-muted">Counts the ${info.questRewards} quest rewards that give no choice. Take the ones with a choice in the Passive Tree.</p>` : v.level < 65 ? `<p class="text-muted">Quest rewards are not counted below level 65, because Path of Building does not say when you get each one.</p>` : ""}`;
+}
+
+/** What trying again with the gear on changed. */
+function improved(info: WizardInfo): string {
+  if (!info.before) return "";
+  const gain = (info.measure.dps / Math.max(1, info.before.dps) - 1) * 100;
+  if (gain < 0.5 && !info.supportsChanged) return `<p class="text-muted">PathTune tried again with this gear on and found nothing better.</p>`;
+  return `<div id="wz-improved"><p>PathTune tried again with this gear on: <strong class="${gain < 0 ? "" : "text-pos"}">${ctx.fmtSignedPct(gain)} damage</strong>.</p>
+    ${info.supportsChanged ? `<p>Your supports changed. Fill them in this order: ${(info.supportsNow || []).map((s) => `<strong>${ctx.esc(s.name)}</strong>`).join(", ")}.</p>` : ""}
+    ${info.notables ? `<p class="text-muted">Your passive tree changed to fit them.</p>` : ""}</div>`;
+}
+
 function body(): string {
   const { esc, fmtSignedPct, fmtInt } = ctx;
   const info = v.done[v.step];
@@ -199,7 +228,7 @@ function body(): string {
         ? `<p>Support gems make your main skill stronger. PathTune tests every support that fits and drops by level ${v.level}, and keeps the best five.</p>
            <p class="text-muted">Rare Lineage supports are left out.</p>`
         : `<p>Tested ${info.checked} supports. Fill them in this order, because sockets come one by one:</p>
-           <ol class="wizard-list">${(info.supports || []).map((x) => `<li><strong>${esc(x.name)}</strong> <span class="text-pos">${fmtSignedPct(x.gain)} damage</span></li>`).join("") || "<li>No support raises the damage PoB 2 counts.</li>"}</ol>
+           <ol class="wizard-list">${(info.supports || []).map((x) => `<li><strong>${esc(x.name)}</strong> ${x.gain === undefined ? "" : `<span class="text-pos">${fmtSignedPct(x.gain)} damage</span>`}</li>`).join("") || "<li>No support raises the damage PoB 2 counts.</li>"}</ol>
            ${info.unmet.length ? `<p class="text-muted">Your gems need more attributes. The passive tree and gear steps take care of that.</p>` : ""}`;
     case 4:
       return `<p>What should your passive points do?</p>
@@ -214,9 +243,9 @@ function body(): string {
         }`;
     case 5:
       return !info
-        ? `<p>PathTune picks a goal for each gear slot: an item you can wear at level ${v.level}, the stats to look for, and a rune.</p>
+        ? `<p>PathTune picks a goal for each gear slot: an item you can wear at level ${v.level}, the stats to look for, and a rune. Then it tries your supports again with the gear on, and keeps the best build it finds.</p>
            <p class="text-muted">These are examples to search for, not items you own. Each stat is a middle roll.</p>`
-        : `${numbers(info)}${notes(info)}
+        : `${numbers(info)}${improved(info)}${notes(info)}${lasting(info)}
            <div class="wizard-table-wrap"><table class="wizard-table"><thead><tr><th>Slot</th><th>Look for</th><th>Rune</th></tr></thead><tbody>
            ${(info.targets || [])
              .map((t) => `<tr><td><strong>${esc(t.slotName)}</strong><div class="text-muted">${esc(t.baseName)}</div></td><td>${t.stats.map((s) => esc(s.line)).join("<br>")}</td><td>${esc(t.rune || "None")}</td></tr>`)
@@ -244,9 +273,8 @@ function body(): string {
             : `<p class="text-pos" id="wz-legal"><strong>Ready. Nothing in this build needs more than level ${v.level} gives.</strong></p>`
           : ""
       }
-      ${info ? numbers(info) + notes(info) : ""}
+      ${info ? numbers(info) + notes(info) + (v.gemId ? lasting(info) : "") : ""}
       ${skipped.length ? `<p class="text-muted">You skipped: ${skipped.join(", ")}. Go back to do them now.</p>` : ""}
-      ${info?.manaShort ? `<p class="text-muted">The main skill costs more mana than you regain. Use a mana flask, or look for mana regeneration.</p>` : ""}
       <label class="wizard-field">Name <input id="wz-name" class="field-input" type="text" maxlength="80" value="${esc(v.name)}" /></label>
       <div class="btn-row" style="flex-wrap:wrap">
         <button type="button" id="wz-save" class="btn btn-primary" ${v.busy ? "disabled" : ""}>Save to My Builds</button>
@@ -301,7 +329,7 @@ function mainButton(): { label: string; act: () => void; off?: boolean } {
     case 4:
       return { label: "Next", act: next, off: !v.done[4] };
     case 5:
-      return v.done[5] ? { label: "Next", act: next } : { label: "Set Gear Targets", act: () => void work("Testing gear for every slot…", 5, { op: "gear", goal: v.goal }) };
+      return v.done[5] ? { label: "Next", act: next } : { label: "Set Gear Targets", act: () => void work("Testing gear for every slot, then trying again with it on. This takes up to a minute…", 5, { op: "gear", goal: v.goal }) };
     case 6:
       return v.done[6] || !v.gemId
         ? { label: "Next", act: next }
@@ -432,7 +460,13 @@ async function work(text: string, step: number, params: Record<string, unknown>)
   if (params.op === "start") v.named = "";
   await busyRun(text, async (live) => {
     const snap = await api.wizard(params);
-    if (live()) v.done[step] = snap.wizard;
+    if (live()) {
+      v.done[step] = snap.wizard;
+      // The gear step can change the supports and the tree, so going back shows them as they are now
+      const { supportsNow, supportsChanged, notables } = snap.wizard;
+      if (supportsChanged && v.done[3]) v.done[3] = { ...snap.wizard, checked: v.done[3].checked, supports: supportsNow };
+      if (params.op === "gear" && notables && v.done[4]) v.done[4] = { ...snap.wizard };
+    }
     await ctx.onBuild(snap, params.op === "start");
   });
 }

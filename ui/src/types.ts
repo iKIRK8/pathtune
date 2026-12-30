@@ -700,11 +700,17 @@ export interface WizardInfo {
   pointsUsed: number;
   pointsLeft: number;
   ascUsed: number;
-  manaShort: boolean;
+  /** Seconds without a flask, while hitting and with nothing to hit. 999 means it does not run out. `more` names a support with a cost PoB 2 leaves out. */
+  lasts?: { manaHit: number; manaLull: number; lifeHit: number; lifeLull: number; more?: string };
+  questRewards: number;
   skill?: { name: string; level: number; maxLevel?: number };
   notes?: string[];
   checked?: number;
-  supports?: Array<{ gemId: string; name: string; gain: number; before: number; after: number }>;
+  supports?: Array<{ gemId: string; name: string; gain?: number; before?: number; after?: number }>;
+  /** Gear step only: the build after its first try, and the supports it ended with. */
+  before?: UpgradeMeasure;
+  supportsNow?: Array<{ gemId: string; name: string }>;
+  supportsChanged?: boolean;
   notables?: Array<{ nodeId: number; name: string; ascendancy?: boolean }>;
   targets?: Array<{ slotName: string; baseName: string; stats: Array<{ hash: string; line: string }>; rune?: string; note: string }>;
   stages?: Array<{ name: string; level: number; dps: number; ehp: number; points: number; skill: string; instead?: string; unmet: string[] }>;
