@@ -303,6 +303,8 @@ def main():
         assert "isn't affiliated with or endorsed by Grinding Gear Games" in page.inner_text(".rail-legal")
         page.click("#btn-about")
         assert "Path of Building Community" in page.inner_text("#dlg-about[open]")
+        page.evaluate("() => document.querySelector('[data-tab=\"skills\"]').click()")
+        assert page.locator("#dlg-about[open]").count() == 1, "2.3.2 a redraw keeps About open"
         page.click('#dlg-about button[value="close"]')
         page.click('[data-tab="plan"]')
         page.select_option("#plan-league", "__other")
@@ -570,7 +572,7 @@ def main():
         page.wait_for_selector("#craft-slot", timeout=10000)
         with page.expect_response(lambda r: "/api/items/crafter-catalog" in r.url and r.status == 200):
             page.select_option("#craft-slot", "Two Hand Sword")
-        page.wait_for_selector("#craft-prefix-list", timeout=10000)
+        page.wait_for_function("() => !/(Minion|Spell) Skills/.test(document.querySelector('#craft-prefix-list')?.innerText + document.querySelector('#craft-suffix-list')?.innerText)", timeout=10000)
         sw_txt = page.inner_text("#craft-prefix-list") + " " + page.inner_text("#craft-suffix-list")
         assert "Minion Skills" not in sw_txt and "Spell Skills" not in sw_txt, "B21 Greatsword crafter must exclude Minion/Spell skills"
         with page.expect_response(lambda r: "/api/items/crafter-catalog" in r.url and r.status == 200):
@@ -932,7 +934,7 @@ def main():
 
     assert len(console_errors) == 0, f"Console errors: {console_errors}"
     assert len(page_errors) == 0, f"Page errors: {page_errors}"
-    print("ALL PATHTUNE v2.3.1 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
+    print("ALL PATHTUNE v2.3.2 LIVE E2E CHECKS PASSED (0 console errors, 0 page errors)")
 
 
 if __name__ == "__main__":

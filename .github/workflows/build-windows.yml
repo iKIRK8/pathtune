@@ -132,12 +132,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.3.1-beta)
+      - name: Publish GitHub Release (v2.3.2-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.3.1-beta"
+          $tag = "v2.3.2-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -149,18 +149,17 @@ jobs:
             @(
               "**PathTune $tag - Windows Installer (Ready to Share)**"
               ""
-              "What's new in ``v2.3.1-beta``:"
-              "- **Load your newest Path of Building 2 build with one click** - Import your character and save it in Path of Building 2, then click Load Newest From PoB 2. After new gear, save there again and click it again. Your files there are never changed."
-              "- **Account sign-in is switched off** - It used the registration of Path of Building, which PathTune should not do. Grinding Gear Games is not taking new apps now. Bring your character in through Path of Building 2 instead."
-              "- **poe.ninja links are no longer loaded** - poe.ninja does not allow it for other apps. Copy the Path of Building code there and paste it instead."
-              "- **League list** - Now has the current leagues and a field to type another one."
-              "- **About and credits** - See who made what, what PathTune sends and where, and the full license texts in the licenses folder."
-              "- **Report a Bug** - A button at the bottom left opens the PathTune page on GitHub. You can also send in what you know about how a support gem works."
+              "What's new in ``v2.3.2-beta``:"
+              "- **Stronger guided builds** - Step-by-Step Build now tries your supports again once the gear is on, and moves attributes to the gear slot where they cost least. Six level 65 test builds got 16% to 64% more damage in Path of Building. Some builds do not change."
+              "- **Quest rewards count** - From level 65, the guided build counts the 12 quest rewards that give no choice. You still pick the others yourself."
+              "- **See how long Mana and Life last** - The guided build shows it in seconds. It does not fix it yet: many builds still need flasks or pauses."
+              "- **Low Chaos Resistance note** - The guided build tells you when yours is low."
+              "- **Fixed** - The About window and the numbers report no longer close by themselves."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.3.1_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.3.2_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; the installer is not signed, so Windows SmartScreen may appear: click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.3.1`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.3.2`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }

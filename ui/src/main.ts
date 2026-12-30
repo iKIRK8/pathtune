@@ -1007,6 +1007,8 @@ function render(): void {
   lastRenderedTab = state.tab;
 
   const railScroll = document.querySelector(".rail")?.scrollTop ?? 0;
+  // These two only open on a click and keep no state, so a redraw behind them must not close them
+  const reading = ["dlg-about", "dlg-inspect-math"].filter((id) => document.querySelector(`#${id}[open]`));
   let treeFocus: number | null | undefined;
   if (state.treeController) {
     if (document.activeElement?.id === "tree-canvas") treeFocus = state.treeController.getCursor();
@@ -1083,7 +1085,7 @@ function render(): void {
             <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
           </svg>
           <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.3.1-beta">v2.3.1</span>
+          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.3.2-beta">v2.3.2</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
@@ -1422,6 +1424,7 @@ function render(): void {
     const row = cur?.closest("ul");
     if (cur && row) row.scrollLeft = cur.offsetLeft - row.offsetLeft - 40;
   }
+  reading.forEach(openDialog);
 }
 
 function getSkillsCtx(s: BuildSnapshot) {
