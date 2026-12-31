@@ -1913,7 +1913,7 @@ function renderTree(s: BuildSnapshot): string {
         </div>
         <label for="tree-search" class="visually-hidden">Search passive nodes</label>
         <span class="tree-search-wrap">
-          <input autocomplete="off" aria-controls="tree-search-results" id="tree-search" class="ask-input" style="width:170px;flex:none" type="search" placeholder="Search (e.g. &quot;attack speed&quot; life)…" value="${esc(state.treeSearch)}" />
+          <input autocomplete="off" aria-controls="tree-search-results" id="tree-search" class="ask-input" style="width:198px;flex:none" type="search" placeholder="Search tree (e.g. life, crit)…" value="${esc(state.treeSearch)}" />
           <div id="tree-search-results" class="tree-search-results" role="region" aria-label="Matching passives" hidden></div>
         </span>
         <span id="tree-search-count" class="small-label muted tabular">${esc(state.treeSearchInfo)}</span>

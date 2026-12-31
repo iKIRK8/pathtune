@@ -4301,6 +4301,30 @@ dialog::backdrop {
 .btn-sk-del {
   border-color: var(--border-subtle);
 }
+.skill-group-head {
+  gap: 6px;
+}
+.skill-group-title-row {
+  gap: 6px;
+}
+.skill-group-title-row .field-select {
+  max-width: 126px;
+}
+.config-item > label {
+  min-width: 0;
+}
+.config-item select,
+.config-item .select-control {
+  width: auto;
+  max-width: 100%;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (min-width: 1100px) {
+  .crafter-grid {
+    grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.2fr) minmax(0, 0.95fr);
+  }
+}
 
 /* Responsive Adjustments for New Utility Strip + Ledger */
 @media (max-width: 1099px) and (min-width: 720px) {

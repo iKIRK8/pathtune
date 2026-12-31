@@ -957,17 +957,15 @@ function renderAnointBlock(
   const idPrefix = scope === "inline" ? "inline-craft" : "craft";
   return `
     <div class="craft-anoint-box">
-      <div class="btn-row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;">
-        <label class="field-label" for="${idPrefix}-anoint" style="margin:0;">Amulet Anointment</label>
-        <div class="btn-row" style="gap:4px;">
-          <select id="${idPrefix}-anoint-sort" class="field-select field-xs" aria-label="Sort anoints by">
-            <option value="dps" ${sortBy === "dps" ? "selected" : ""}>Sort: DPS</option>
-            <option value="ehp" ${sortBy === "ehp" ? "selected" : ""}>Sort: eHP</option>
-            <option value="physHit" ${sortBy === "physHit" ? "selected" : ""}>Sort: Phys Hit</option>
-            <option value="weakestHit" ${sortBy === "weakestHit" ? "selected" : ""}>Sort: Weakest Hit</option>
-          </select>
-          <button type="button" id="btn-${idPrefix}-rank-anoints" class="btn btn-xs">Rank All</button>
-        </div>
+      <label class="field-label" for="${idPrefix}-anoint" style="margin:0 0 4px;">Amulet Anointment</label>
+      <div class="btn-row" style="gap:4px;flex-wrap:nowrap;margin-bottom:4px;">
+        <select id="${idPrefix}-anoint-sort" class="field-select field-xs" aria-label="Sort anoints by" style="flex:1;min-width:0;">
+          <option value="dps" ${sortBy === "dps" ? "selected" : ""}>Sort: DPS</option>
+          <option value="ehp" ${sortBy === "ehp" ? "selected" : ""}>Sort: eHP</option>
+          <option value="physHit" ${sortBy === "physHit" ? "selected" : ""}>Sort: Phys Hit</option>
+          <option value="weakestHit" ${sortBy === "weakestHit" ? "selected" : ""}>Sort: Weakest Hit</option>
+        </select>
+        <button type="button" id="btn-${idPrefix}-rank-anoints" class="btn btn-xs" style="flex-shrink:0;white-space:nowrap;">Rank All</button>
       </div>
       <div class="small-label muted" style="margin:2px 0 4px;">
         ${checked > 0 ? `Checked ${checked} of ${total} anointable notables` : `${total} recipe-verified notables (click Rank All to score)`}
@@ -1445,20 +1443,18 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
 
               <div role="tabpanel" aria-labelledby="cand-tab-paste" ${gearState.candMode === "paste" ? "" : "hidden"}>
                 <div class="cand-panel-inner">
-                  <div class="btn-row" style="justify-content:space-between;">
-                    <div class="btn-row">
-                      <button type="button" id="btn-cand-paste-clip" class="btn btn-xs">Paste Clipboard</button>
-                      <button type="button" id="btn-cand-sample" class="btn btn-xs">Sample Stats</button>
-                      ${
-                        quickRunes.length > 0
-                          ? `<select id="cand-quick-rune" class="field-select field-xs" aria-label="Test adding a socketed Rune">
-                               <option value="">+ Test Rune…</option>
-                               ${quickRunes.map((r) => `<option value="${esc(r.line)}">${esc(r.label)}</option>`).join("")}
-                             </select>`
-                          : ""
-                      }
-                    </div>
-                    ${gearState.candText.trim() ? `<button type="button" id="btn-cand-clear" class="btn btn-xs">Clear</button>` : ""}
+                  <div class="btn-row" style="gap:5px;flex-wrap:nowrap;align-items:center;">
+                    <button type="button" id="btn-cand-paste-clip" class="btn btn-xs" style="white-space:nowrap;">Paste Clipboard</button>
+                    <button type="button" id="btn-cand-sample" class="btn btn-xs" style="white-space:nowrap;">Sample Stats</button>
+                    ${
+                      quickRunes.length > 0
+                        ? `<select id="cand-quick-rune" class="field-select field-xs" style="max-width:136px;min-width:0;flex:1;" aria-label="Test adding a socketed Rune">
+                             <option value="">+ Test Rune…</option>
+                             ${quickRunes.map((r) => `<option value="${esc(r.line)}">${esc(r.label)}</option>`).join("")}
+                           </select>`
+                        : ""
+                    }
+                    ${gearState.candText.trim() ? `<button type="button" id="btn-cand-clear" class="btn btn-xs" style="margin-left:auto;white-space:nowrap;">Clear</button>` : ""}
                   </div>
                   <label for="slot-cand-text" class="visually-hidden">Paste PoE 2 item or marketplace stat lines</label>
                   <textarea id="slot-cand-text" class="field-textarea cand-textarea" rows="6" placeholder="Paste PoE 2 item (Ctrl+C), Trade2 Copy Item, OR bare marketplace stat lines:&#10;+130 to maximum Life&#10;+42% to Cold Resistance&#10;+35% to Chaos Resistance">${esc(gearState.candText)}</textarea>
@@ -1622,7 +1618,7 @@ function renderUniquesSubTab(ctx: GearViewCtx): string {
         <select id="uniq-slot" class="field-select field-xs" aria-label="Filter Unique Items by Type or Slot">
           ${renderGroupedFilterOptions(gearState.uniqSlot, esc, true)}
         </select>
-        <input id="uniq-search" type="search" value="${esc(gearState.uniqSearch)}" placeholder="Search 500+ PoE 2 uniques (e.g. Ingenuity, Astramentis)..." class="field-input" style="flex:1;min-width:190px;" />
+        <input id="uniq-search" type="search" value="${esc(gearState.uniqSearch)}" placeholder="Search PoE 2 uniques (e.g. Ingenuity)…" class="field-input" style="flex:1 1 240px;min-width:220px;" />
         <select id="uniq-sort" class="field-select field-xs" aria-label="Rank uniques by">
           <option value="dps" ${gearState.uniqSortBy === "dps" ? "selected" : ""}>Sort: Combined DPS</option>
           <option value="ehp" ${gearState.uniqSortBy === "ehp" ? "selected" : ""}>Sort: Total eHP</option>
@@ -1746,14 +1742,14 @@ function renderCrafterSubTab(ctx: GearViewCtx): string {
             <div class="crafter-step">
               <h4>2. Prefixes &amp; Suffixes (up to 3 + 3)</h4>
               <label class="field-label" for="craft-prefix-search">Prefixes (${gearState.craftPrefixes.length}/3 &middot; ${cat.prefixes.length} valid for base)</label>
-              <input id="craft-prefix-search" type="search" class="field-input field-xs craft-search-input" value="${esc(gearState.craftPrefixSearch)}" placeholder="Type to search prefixes (e.g. Physical, Life, Movement)…" autocorrect="off" autocapitalize="none" spellcheck="false" />
+              <input id="craft-prefix-search" type="search" class="field-input field-xs craft-search-input" value="${esc(gearState.craftPrefixSearch)}" placeholder="Search prefixes (Physical, Life, Move)…" autocorrect="off" autocapitalize="none" spellcheck="false" />
               <div id="craft-prefix-list" class="craft-search-list">
                 ${renderCraftModRows("full", "pre", cat.prefixes, gearState.craftPrefixes, gearState.craftPrefixSearch, gearState.craftAllowFantasy, esc)}
               </div>
               ${renderSelectedModPills("full", "pre", gearState.craftPrefixes, esc)}
 
               <label class="field-label" for="craft-suffix-search" style="margin-top:10px;">Suffixes (${gearState.craftSuffixes.length}/3 &middot; ${cat.suffixes.length} valid for base)</label>
-              <input id="craft-suffix-search" type="search" class="field-input field-xs craft-search-input" value="${esc(gearState.craftSuffixSearch)}" placeholder="Type to search suffixes (e.g. Resistance, Attack Speed, Strength)…" autocorrect="off" autocapitalize="none" spellcheck="false" />
+              <input id="craft-suffix-search" type="search" class="field-input field-xs craft-search-input" value="${esc(gearState.craftSuffixSearch)}" placeholder="Search suffixes (Resist, Speed, Stats)…" autocorrect="off" autocapitalize="none" spellcheck="false" />
               <div id="craft-suffix-list" class="craft-search-list">
                 ${renderCraftModRows("full", "suf", cat.suffixes, gearState.craftSuffixes, gearState.craftSuffixSearch, gearState.craftAllowFantasy, esc)}
               </div>
