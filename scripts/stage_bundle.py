@@ -144,6 +144,9 @@ def main() -> int:
     copy_file(ROOT / "LICENSE", lic / "PATHTUNE-LICENSE.txt")
     copy_file(ROOT / "CREDITS.md", lic / "CREDITS.md")
     copy_file(pob_src / "LICENSE.md", lic / "PATH-OF-BUILDING-LICENSE.md")
+    plex_lic = ROOT / "ui" / "node_modules" / "@fontsource" / "ibm-plex-sans" / "LICENSE"
+    if plex_lic.is_file():
+        copy_file(plex_lic, lic / "IBM-PLEX-OFL.txt")
     (lic / "RUST-LIBRARIES.txt").write_text(rust_licenses(), encoding="utf-8")
 
     size_mb = dir_size_mb(OUT)

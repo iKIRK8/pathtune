@@ -132,50 +132,50 @@ export function toggleSound(): boolean {
   return soundEnabled;
 }
 
-/** Warm tactile brass/stone lock-in when allocating a passive node. */
+/** Crisp analog relay detent when allocating a passive node. */
 export function playNodeAlloc(): void {
   const ctx = getCtx();
   if (!ctx) return;
-  if (playCustomCue(ctx, "node_alloc", 0.38)) return;
-  tone(ctx, 210, 320, 0.052, 0.055, "triangle", 0);
-  tone(ctx, 440, 528, 0.045, 0.032, "sine", 0.012);
+  if (playCustomCue(ctx, "node_alloc", 0.36)) return;
+  tone(ctx, 640, 290, 0.028, 0.048, "triangle", 0);
+  tone(ctx, 980, 740, 0.022, 0.022, "sine", 0.008);
 }
 
-/** Soft descending release when refunding a passive node. */
+/** Soft muted release click when refunding a passive node. */
 export function playNodeRefund(): void {
   const ctx = getCtx();
   if (!ctx) return;
-  if (playCustomCue(ctx, "node_refund", 0.34)) return;
-  tone(ctx, 285, 165, 0.055, 0.048, "triangle", 0);
+  if (playCustomCue(ctx, "node_refund", 0.32)) return;
+  tone(ctx, 410, 175, 0.032, 0.042, "triangle", 0);
 }
 
-/** Subtle crystalline socket chime when slotting, replacing, or leveling a gem. */
+/** Tight micro-switch chime when slotting, replacing, or leveling a gem. */
 export function playGemSocket(): void {
   const ctx = getCtx();
   if (!ctx) return;
-  if (playCustomCue(ctx, "gem_socket", 0.36)) return;
-  tone(ctx, 523.25, 659.25, 0.055, 0.045, "sine", 0);
-  tone(ctx, 783.99, 987.77, 0.068, 0.034, "triangle", 0.024);
+  if (playCustomCue(ctx, "gem_socket", 0.34)) return;
+  tone(ctx, 740, 520, 0.026, 0.04, "triangle", 0);
+  tone(ctx, 1174.66, 987.77, 0.038, 0.024, "sine", 0.014);
 }
 
-/** Grounded metallic latch when equipping or crafting a piece of gear. */
+/** Grounded hardware latch when equipping or crafting a piece of gear. */
 export function playItemEquip(): void {
   const ctx = getCtx();
   if (!ctx) return;
-  if (playCustomCue(ctx, "item_equip", 0.4)) return;
-  tone(ctx, 155, 118, 0.05, 0.058, "triangle", 0);
-  tone(ctx, 370, 466.16, 0.06, 0.038, "sine", 0.018);
+  if (playCustomCue(ctx, "item_equip", 0.38)) return;
+  tone(ctx, 210, 110, 0.034, 0.056, "triangle", 0);
+  tone(ctx, 620, 440, 0.028, 0.028, "sine", 0.012);
 }
 
-/** Harmonic comparison chord: warm uplifting major dyad on upgrade, soft muted interval on downgrade. */
+/** Concise studio indicator interval: clean upward fifth on upgrade, soft downward step on downgrade. */
 export function playVerdict(isUpgrade: boolean): void {
   const ctx = getCtx();
   if (!ctx) return;
-  if (playCustomCue(ctx, isUpgrade ? "verdict_up" : "verdict_down", 0.38)) return;
+  if (playCustomCue(ctx, isUpgrade ? "verdict_up" : "verdict_down", 0.35)) return;
   if (isUpgrade) {
-    tone(ctx, 392.0, 392.0, 0.085, 0.042, "sine", 0);
-    tone(ctx, 493.88, 587.33, 0.11, 0.044, "triangle", 0.035);
+    tone(ctx, 440.0, 440.0, 0.05, 0.036, "sine", 0);
+    tone(ctx, 659.25, 659.25, 0.068, 0.038, "triangle", 0.028);
   } else {
-    tone(ctx, 311.13, 277.18, 0.085, 0.036, "sine", 0);
+    tone(ctx, 349.23, 293.66, 0.055, 0.032, "sine", 0);
   }
 }

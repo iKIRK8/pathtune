@@ -1,3 +1,10 @@
+import "@fontsource/ibm-plex-sans/400.css";
+import "@fontsource/ibm-plex-sans/500.css";
+import "@fontsource/ibm-plex-sans/600.css";
+import "@fontsource/ibm-plex-sans/700.css";
+import "@fontsource/ibm-plex-mono/400.css";
+import "@fontsource/ibm-plex-mono/600.css";
+import "@fontsource/ibm-plex-mono/700.css";
 import { gemTip, startGemTips } from "./gemTip";
 import { currentLeague } from "./leagues";
 import { api } from "./api";
@@ -642,7 +649,12 @@ function toggleTheme(): void {
     // ignore storage failures
   }
   const btn = document.getElementById("theme-toggle");
-  if (btn) btn.textContent = next === "dark" ? "Light" : "Dark";
+  if (btn) btn.textContent = next === "dark" ? "Swiss (Light)" : "Anodized (Dark)";
+  const bgBtn = document.getElementById("tree-toggle-bg");
+  if (bgBtn) bgBtn.textContent = next === "dark" ? "Canvas: OLED" : "Canvas: Swiss";
+  if (state.treeController) {
+    state.treeController.setBackdropMode(next === "dark" ? "obsidian" : "paper");
+  }
   state.treeController?.draw();
 }
 
@@ -1048,14 +1060,20 @@ function render(): void {
     lRes.locked ? `L locked at ${Math.round(v.LightningResist)}%` : lRes.ignored ? "L ignored" : "",
   ].filter(Boolean);
   const renderResItem = (tag: string, val: number, r: ResistElemState, key: ElemKey) => {
-    if (key === "chaos" && s.vitals.ChaosImmune) return `<span class="res-item text-pos" title="Chaos Inoculation: immune to Chaos Damage"><span class="res-tag">${tag}</span>Immune</span>`;
+    const cap = Math.max(1, Math.round(r.max || 75));
+    if (key === "chaos" && s.vitals.ChaosImmune) {
+      return `<div class="res-meter-row res-item text-pos" title="Chaos Inoculation: immune to Chaos Damage"><span class="res-tag">${tag}</span><span class="res-immune-pill">Immune</span></div>`;
+    }
     const title = r.locked
       ? `Locked at ${Math.round(val)}% by ${r.lockSource || "item/keystone"}${r.armourAppliesPct > 0 ? ` (${Math.round(r.armourAppliesPct)}% Armour applies)` : ""}`
       : r.ignored
         ? `Ignored by ${r.lockSource || "item/keystone"}`
-        : `${tag}: ${Math.round(val)}% / ${Math.round(r.max)}% max`;
+        : `${tag}: ${Math.round(val)}% / ${cap}% max`;
     const lockIcon = r.locked || r.ignored ? ` <span class="res-lock-ico" aria-hidden="true">🔒</span>` : "";
-    return `<span class="res-item ${resClass(val, s, key)}" title="${esc(title)}"><span class="res-tag">${tag}</span>${Math.round(val)}%${lockIcon}</span>`;
+    const pct = Math.max(0, Math.min(100, (val / cap) * 100));
+    const cls = resClass(val, s, key);
+    const barState = cls.includes("text-neg") ? "neg" : cls.includes("res-locked") ? "lock" : cls.includes("text-pos") ? "ok" : "norm";
+    return `<div class="res-meter-row res-item ${cls}" title="${esc(title)}"><span class="res-tag">${tag}</span><span class="res-track" data-state="${barState}" aria-hidden="true"><span class="res-fill" style="width:${pct.toFixed(0)}%"></span></span><span class="res-val">${Math.round(val)}%${lockIcon}</span></div>`;
   };
   const mainGroup = s.skills.groups.find((g) => g.index === s.skills.mainSocketGroup) || s.skills.groups[0];
   const mainSkillLabel =
@@ -1080,59 +1098,49 @@ function render(): void {
     <aside class="rail" aria-label="Workspace controls">
       <div class="brand-row">
         <div class="brand">
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
-            <rect x="1.5" y="1.5" width="21" height="21" rx="5" stroke="currentColor" stroke-opacity="0.28" stroke-width="1.5"/>
-            <path d="M12 5L18.5 12L12 19L5.5 12L12 5Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
-            <path d="M12 7.5V16.5" stroke="#2da46e" stroke-width="1.8" stroke-linecap="round"/>
+          <svg class="brand-mark brand-mark-swiss" aria-hidden="true" viewBox="0 0 28 28">
+            <rect width="28" height="28" fill="#1a47e8"/>
+            <rect x="6" y="6" width="8" height="16" fill="#f5f3ed"/>
+            <rect x="16" y="6" width="6" height="6" fill="#df3b24"/>
           </svg>
-          <span>PathTune</span>
-          <span class="badge badge-neutral" style="font-size:10px;padding:1px 5px" title="PathTune v2.3.5-beta">v2.3.5</span>
+          <svg class="brand-mark brand-mark-anodized" aria-hidden="true" viewBox="0 0 28 28">
+            <circle cx="14" cy="14" r="12" fill="#0b0c0e" stroke="#474b57" stroke-width="1.5"/>
+            <line x1="14" y1="14" x2="21" y2="7" stroke="#f2a32c" stroke-width="2.4" stroke-linecap="round"/>
+            <circle cx="14" cy="14" r="2.2" fill="#3ce3a0"/>
+          </svg>
+          <span class="brand-name">PathTune</span>
+          <span class="badge badge-neutral mono" style="font-size:10px;padding:1px 5px" title="PathTune v2.3.5-beta">v2.3.5</span>
         </div>
         <div class="rail-top-actions">
-          <button type="button" id="btn-toggle-sound" class="btn btn-xs" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
-          <button type="button" id="theme-toggle" class="btn btn-xs">${theme === "dark" ? "Light" : "Dark"}</button>
           <button type="button" id="btn-mobile-drawer" class="btn btn-xs mobile-only-btn" aria-expanded="false" aria-controls="rail-collapsible">Actions ▾</button>
         </div>
       </div>
 
       <nav class="rail-nav" aria-label="Primary">
         <ul>
-          <li><button type="button" class="nav-btn" data-tab="overview" ${state.tab === "overview" ? 'aria-current="page"' : ""}><span>Overview</span>${wCount > 0 ? `<span class="badge badge-warn">${wCount}</span>` : ""}</button></li>
-          <li><button type="button" class="nav-btn" data-tab="skills" ${state.tab === "skills" ? 'aria-current="page"' : ""}><span>Skills &amp; Spirit</span><span class="badge badge-neutral">${s.skills.groups.length}</span></button></li>
-          <li><button type="button" class="nav-btn" data-tab="plan" ${state.tab === "plan" ? 'aria-current="page"' : ""}><span>Survive &amp; Upgrade</span></button></li>
-          <li><button type="button" class="nav-btn" data-tab="gear" ${state.tab === "gear" ? 'aria-current="page"' : ""}><span>Gear &amp; Craft</span>${resShortfalls > 0 ? `<span class="badge badge-caution">${resShortfalls}</span>` : ""}</button></li>
-          <li><button type="button" class="nav-btn" data-tab="tree" ${state.tab === "tree" ? 'aria-current="page"' : ""}><span>Passive Tree</span><span class="badge badge-neutral tabular">${s.meta.pointsUsed}</span></button></li>
-          <li><button type="button" class="nav-btn" data-tab="config" ${state.tab === "config" ? 'aria-current="page"' : ""}><span>Smart Config</span></button></li>
-          <li><button type="button" class="nav-btn" data-tab="calcs" ${state.tab === "calcs" ? 'aria-current="page"' : ""}><span>Damage &amp; Calcs</span></button></li>
-          <li><button type="button" class="nav-btn" data-tab="compare" ${state.tab === "compare" ? 'aria-current="page"' : ""}><span>Compare</span>${state.compareReport ? `<span class="badge badge-accent">1</span>` : ""}</button></li>
+          <li><button type="button" class="nav-btn" data-tab="overview" ${state.tab === "overview" ? 'aria-current="page"' : ""}><span class="nav-label"><span class="nav-idx">01</span><span>Overview</span></span>${wCount > 0 ? `<span class="badge badge-warn">${wCount}</span>` : ""}</button></li>
+          <li><button type="button" class="nav-btn" data-tab="skills" ${state.tab === "skills" ? 'aria-current="page"' : ""}><span class="nav-label"><span class="nav-idx">02</span><span>Skills &amp; Spirit</span></span><span class="badge badge-neutral">${s.skills.groups.length}</span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="plan" ${state.tab === "plan" ? 'aria-current="page"' : ""}><span class="nav-label"><span class="nav-idx">03</span><span>Survive &amp; Upgrade</span></span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="gear" ${state.tab === "gear" ? 'aria-current="page"' : ""}><span class="nav-label"><span class="nav-idx">04</span><span>Gear &amp; Craft</span></span>${resShortfalls > 0 ? `<span class="badge badge-caution">${resShortfalls}</span>` : ""}</button></li>
+          <li><button type="button" class="nav-btn" data-tab="tree" ${state.tab === "tree" ? 'aria-current="page"' : ""}><span class="nav-label"><span class="nav-idx">05</span><span>Passive Tree</span></span><span class="badge badge-neutral tabular">${s.meta.pointsUsed}</span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="config" ${state.tab === "config" ? 'aria-current="page"' : ""}><span class="nav-label"><span class="nav-idx">06</span><span>Smart Config</span></span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="calcs" ${state.tab === "calcs" ? 'aria-current="page"' : ""}><span class="nav-label"><span class="nav-idx">07</span><span>Damage &amp; Calcs</span></span></button></li>
+          <li><button type="button" class="nav-btn" data-tab="compare" ${state.tab === "compare" ? 'aria-current="page"' : ""}><span class="nav-label"><span class="nav-idx">08</span><span>Compare</span></span>${state.compareReport ? `<span class="badge badge-accent">1</span>` : ""}</button></li>
         </ul>
       </nav>
 
       <div id="rail-collapsible" class="rail-collapsible">
-        <button type="button" id="btn-engine-proof" class="engine-pill" aria-haspopup="dialog">
-          <span class="ok-label">Matches Path of Building</span>
-          <span class="lat-label tabular">${esc(state.lastLatencyLabel)}</span>
-        </button>
-
         <div class="rail-section">
           <div class="current-build-card">
             <span class="rail-label">Current Build</span>
             <strong class="current-build-title" title="${esc(s.meta.name)}">${esc(s.meta.name)}</strong>
             <span class="small-label muted">Lv ${s.meta.level} ${esc(s.meta.ascendClassName !== "None" ? s.meta.ascendClassName : s.meta.className)}${state.isDirty ? `<span class="unsaved-dot" title="Unsaved changes"> • Unsaved</span>` : state.activeSavedPath ? " · Saved" : ""}</span>
           </div>
-          <button type="button" id="btn-import-export" class="btn btn-primary" style="width:100%">Import My Build</button>
+          <button type="button" id="btn-import-export" class="btn btn-sm" style="width:100%">Import My Build</button>
           ${state.library?.pob2Recent?.length ? `<button type="button" data-pob-newest class="btn btn-sm" style="width:100%" title="Loads the build you saved last in Path of Building 2">Load Newest From PoB 2</button>` : ""}
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
             <button type="button" id="btn-my-builds" class="btn btn-sm">My Builds${state.library?.builds.length ? ` (${state.library.builds.length})` : ""}</button>
             <button type="button" id="btn-rail-share" class="btn btn-sm">Share / Export</button>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
-            <button type="button" id="btn-save-build" class="btn btn-sm" ${state.health?.sandbox ? `disabled title="Finish trying changes first"` : `title="Save to My Builds"`}>Save</button>
-            <button type="button" id="btn-try" class="btn btn-sm" data-sandbox="begin" title="Test several changes, then keep or drop them all" ${state.health?.sandbox ? "disabled" : ""}>Try Changes</button>
-          </div>
-          <div class="undo-row">
-            <button type="button" id="btn-undo" class="btn btn-sm" title="${esc(undoText)} (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>${esc(undoText)}</button>
-            <button type="button" id="btn-redo" class="btn btn-sm" title="${esc(state.health?.redoLabel ? `Redo: ${state.health.redoLabel}` : "Redo")} (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
           </div>
           ${
             history.length > 0
@@ -1164,14 +1172,13 @@ function render(): void {
         </div>
 
         <div class="rail-footer">
-          <button type="button" id="btn-check-item" class="btn btn-primary">Check Item (Ctrl+V)</button>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
-            <button type="button" id="btn-open-party" class="btn btn-sm">Party${partyActiveCount(state.partyState) > 0 ? ` (${partyActiveCount(state.partyState)})` : ""}</button>
-            <button type="button" id="btn-inspect-math" class="btn btn-sm">Inspect Math</button>
+            <button type="button" id="btn-open-party" class="btn btn-xs btn-ghost">Party${partyActiveCount(state.partyState) > 0 ? ` (${partyActiveCount(state.partyState)})` : ""}</button>
+            <button type="button" id="btn-inspect-math" class="btn btn-xs btn-ghost">Inspect Math</button>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:5px">
-            <button type="button" id="btn-report" class="btn btn-sm" title="Report a problem or an idea. Opens the PathTune page on GitHub in your browser.">Report a Bug</button>
-            <button type="button" id="btn-about" class="btn btn-sm">About</button>
+            <button type="button" id="btn-report" class="btn btn-xs btn-ghost" title="Report a problem or an idea. Opens the PathTune page on GitHub in your browser.">Report a Bug</button>
+            <button type="button" id="btn-about" class="btn btn-xs btn-ghost">About</button>
           </div>
           <p class="rail-legal">This product isn't affiliated with or endorsed by Grinding Gear Games in any way.</p>
         </div>
@@ -1179,70 +1186,91 @@ function render(): void {
     </aside>
 
     <div class="workspace">
+      <div class="global-bar" role="toolbar" aria-label="Workspace actions">
+        <div class="global-bar-group">
+          <button type="button" id="btn-undo" class="btn btn-xs btn-ghost undo-chip" title="${esc(undoText)} (Ctrl+Z)" ${state.health?.canUndo ? "" : "disabled"}>${esc(undoText)}</button>
+          <button type="button" id="btn-redo" class="btn btn-xs btn-ghost" title="${esc(state.health?.redoLabel ? `Redo: ${state.health.redoLabel}` : "Redo")} (Ctrl+Y)" ${state.health?.canRedo ? "" : "disabled"}>Redo</button>
+          <button type="button" id="btn-save-build" class="btn btn-xs" ${state.health?.sandbox ? `disabled title="Finish trying changes first"` : `title="Save to My Builds"`}>Save</button>
+          <button type="button" id="btn-try" class="btn btn-xs" data-sandbox="begin" title="Test several changes, then keep or drop them all" ${state.health?.sandbox ? "disabled" : ""}>Try Changes</button>
+        </div>
+        <div class="global-bar-group">
+          <button type="button" id="btn-engine-proof" class="engine-pill" aria-haspopup="dialog" title="Verify engine parity with Path of Building 2">
+            <span class="status-led" aria-hidden="true"></span>
+            <span class="ok-label">PoB 2</span>
+            <span class="lat-label tabular">${esc(state.lastLatencyLabel)}</span>
+          </button>
+          <button type="button" id="btn-toggle-sound" class="btn btn-xs btn-ghost" aria-pressed="${soundOn}" title="Toggle tactile UI sound effects">${soundOn ? "Sound: On" : "Muted"}</button>
+          <button type="button" id="theme-toggle" class="btn btn-xs" title="Switch between Swiss Monograph (Light) and Anodized Patchbay (Dark)">${theme === "dark" ? "Swiss (Light)" : "Anodized (Dark)"}</button>
+          <button type="button" id="btn-check-item" class="btn btn-xs btn-primary">Check Item (Ctrl+V)</button>
+        </div>
+      </div>
+
       <header class="top-header">
         <div class="title-row">
-          <div>
+          <div class="title-main">
             <h1>${esc(s.meta.name)}</h1>
-            <div class="char-edit-bar">
-              <label for="char-level-input">Lv</label>
-              <input id="char-level-input" class="char-lvl tabular" type="number" min="1" max="100" value="${s.meta.level}" aria-label="Character Level" />
-              ${
-                state.treeStatic?.classes?.length
-                  ? (() => {
-                      const curCls =
-                        state.treeStatic!.classes.find((c) => c.id === s.tree.classId) ||
-                        state.treeStatic!.classes[0];
-                      return `
-                        <select id="char-class-select" class="char-select" aria-label="Character Class">
-                          ${state.treeStatic!.classes
-                            .map((c) => `<option value="${c.id}" ${c.id === s.tree.classId ? "selected" : ""}>${esc(c.name)}</option>`)
-                            .join("")}
-                        </select>
-                        <select id="char-asc-select" class="char-select" aria-label="Ascendancy Class">
-                          ${curCls.ascendancies
-                            .map((a) => `<option value="${a.id}" ${a.id === s.tree.ascendClassId ? "selected" : ""}>${esc(a.name)}</option>`)
-                            .join("")}
-                        </select>`;
-                    })()
-                  : `<span>${esc(s.meta.ascendClassName)} (${esc(s.meta.className)})</span>`
-              }
-              <span>· Weapon Set ${weaponSetRoman(s.meta.weaponSet)} · ${s.meta.pointsUsed} / ${s.meta.pointsMax} passives${s.survival?.unspentPoints ? ` (about ${s.survival.unspentPoints} to spend)` : ""}${s.warnings.some((w) => w.includes("too many passive points")) ? ` <span class="text-neg">(exceeds max for Lv ${s.meta.level})</span>` : ""}, ${s.meta.ascUsed}/${s.meta.ascMax} ascendancy</span>
-            </div>
-            <div class="loadout-bar">
-              <label for="header-main-skill-select" class="text-muted" style="font-size:11.5px;font-weight:600">Main Skill:</label>
-              ${
-                s.skills.groups.length > 0
-                  ? `<select id="header-main-skill-select" class="char-select" aria-label="Active Main Skill">
-                      ${s.skills.groups
-                        .map((grp) => {
-                          const title =
-                            grp.displayName ||
-                            grp.label ||
-                            grp.gems.find((g) => !g.isSupport)?.name ||
-                            `Skill Group #${grp.index}`;
-                          const wsSuffix =
-                            grp.weaponSet && grp.weaponSet > 0 ? ` [Set ${weaponSetRoman(grp.weaponSet)}]` : "";
-                          return `<option value="${grp.index}" ${grp.index === s.skills.mainSocketGroup ? "selected" : ""}>${esc(title + wsSuffix)}</option>`;
-                        })
-                        .join("")}
-                    </select>`
-                  : `<span class="small-label muted">Unarmed (no skills yet)</span>`
-              }
-              <span class="text-muted" style="font-size:11.5px;font-weight:600;margin-left:6px">Stage:</span>
-              ${
-                (s.sets?.loadouts?.length || 0) >= 1
-                  ? `<select id="loadout-select" class="char-select" aria-label="Progression Loadout">
-                      ${s.sets.loadouts
-                        .map((lo) => `<option value="${esc(lo.name)}" ${lo.active ? "selected" : ""}>${esc(lo.name)}</option>`)
-                        .join("")}
-                    </select>`
-                  : `<select id="spec-select" class="char-select" aria-label="Passive Tree Spec">
-                      ${s.sets.treeSpecs
-                        .map((sp) => `<option value="${sp.index}" ${sp.active ? "selected" : ""}>${esc(sp.title)}</option>`)
-                        .join("")}
-                    </select>`
-              }
-              <button type="button" id="btn-manage-stages" class="btn btn-xs">Stages…</button>
+            <div class="char-ribbon">
+              <div class="char-edit-bar">
+                <label for="char-level-input">Lv</label>
+                <input id="char-level-input" class="char-lvl tabular" type="number" min="1" max="100" value="${s.meta.level}" aria-label="Character Level" />
+                ${
+                  state.treeStatic?.classes?.length
+                    ? (() => {
+                        const curCls =
+                          state.treeStatic!.classes.find((c) => c.id === s.tree.classId) ||
+                          state.treeStatic!.classes[0];
+                        return `
+                          <select id="char-class-select" class="char-select" aria-label="Character Class">
+                            ${state.treeStatic!.classes
+                              .map((c) => `<option value="${c.id}" ${c.id === s.tree.classId ? "selected" : ""}>${esc(c.name)}</option>`)
+                              .join("")}
+                          </select>
+                          <select id="char-asc-select" class="char-select" aria-label="Ascendancy Class">
+                            ${curCls.ascendancies
+                              .map((a) => `<option value="${a.id}" ${a.id === s.tree.ascendClassId ? "selected" : ""}>${esc(a.name)}</option>`)
+                              .join("")}
+                          </select>`;
+                      })()
+                    : `<span>${esc(s.meta.ascendClassName)} (${esc(s.meta.className)})</span>`
+                }
+                <span class="char-meta mono">Set ${weaponSetRoman(s.meta.weaponSet)} · ${s.meta.pointsUsed}/${s.meta.pointsMax} pts${s.survival?.unspentPoints ? ` (${s.survival.unspentPoints} free)` : ""}${s.warnings.some((w) => w.includes("too many passive points")) ? ` <span class="text-neg">(over cap)</span>` : ""} · ${s.meta.ascUsed}/${s.meta.ascMax} asc</span>
+              </div>
+              <div class="loadout-bar">
+                <label for="header-main-skill-select" class="ribbon-label">Main</label>
+                ${
+                  s.skills.groups.length > 0
+                    ? `<select id="header-main-skill-select" class="char-select" aria-label="Active Main Skill">
+                        ${s.skills.groups
+                          .map((grp) => {
+                            const title =
+                              grp.displayName ||
+                              grp.label ||
+                              grp.gems.find((g) => !g.isSupport)?.name ||
+                              `Skill Group #${grp.index}`;
+                            const wsSuffix =
+                              grp.weaponSet && grp.weaponSet > 0 ? ` [Set ${weaponSetRoman(grp.weaponSet)}]` : "";
+                            return `<option value="${grp.index}" ${grp.index === s.skills.mainSocketGroup ? "selected" : ""}>${esc(title + wsSuffix)}</option>`;
+                          })
+                          .join("")}
+                      </select>`
+                    : `<span class="small-label muted">Unarmed</span>`
+                }
+                <span class="ribbon-label">Stage</span>
+                ${
+                  (s.sets?.loadouts?.length || 0) >= 1
+                    ? `<select id="loadout-select" class="char-select" aria-label="Progression Loadout">
+                        ${s.sets.loadouts
+                          .map((lo) => `<option value="${esc(lo.name)}" ${lo.active ? "selected" : ""}>${esc(lo.name)}</option>`)
+                          .join("")}
+                      </select>`
+                    : `<select id="spec-select" class="char-select" aria-label="Passive Tree Spec">
+                        ${s.sets.treeSpecs
+                          .map((sp) => `<option value="${sp.index}" ${sp.active ? "selected" : ""}>${esc(sp.title)}</option>`)
+                          .join("")}
+                      </select>`
+                }
+                <button type="button" id="btn-manage-stages" class="btn btn-xs">Stages…</button>
+              </div>
             </div>
           </div>
           <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
@@ -1278,7 +1306,6 @@ function render(): void {
                    </div>`
                 : ""
             }
-            <button type="button" id="btn-header-import" class="btn btn-sm btn-primary">Import Build</button>
           </div>
         </div>
 
@@ -1903,7 +1930,7 @@ function renderTree(s: BuildSnapshot): string {
             : ""
         }
         ${questNodes.length > 0 ? `<button type="button" id="tree-toggle-quests" class="btn btn-sm" aria-pressed="${state.showQuestDrawer}">Campaign Bonuses</button>` : ""}
-        <button type="button" id="tree-toggle-bg" class="btn btn-sm" title="Toggle PoE 2 Dark Stone vs Soft Paper tree canvas">${(typeof localStorage !== "undefined" && localStorage.getItem("pathtune-tree-bg") === "paper") ? "Canvas: Paper" : "Canvas: PoE Dark"}</button>
+        <button type="button" id="tree-toggle-bg" class="btn btn-sm" title="Toggle Anodized OLED Dark vs Swiss Paper Light canvas">${(() => { try { const bg = localStorage.getItem("pathtune-tree-bg"); return bg === "paper" ? "Canvas: Swiss" : bg === "obsidian" ? "Canvas: OLED" : getCurrentTheme() === "dark" ? "Canvas: OLED" : "Canvas: Swiss"; } catch { return getCurrentTheme() === "dark" ? "Canvas: OLED" : "Canvas: Swiss"; } })()}</button>
       </div>
     </div>
 
@@ -4094,7 +4121,7 @@ function bindEvents(s: BuildSnapshot): void {
     const next = state.treeController.getBackdropMode() === "obsidian" ? "paper" : "obsidian";
     state.treeController.setBackdropMode(next);
     const btn = document.getElementById("tree-toggle-bg");
-    if (btn) btn.textContent = next === "paper" ? "Canvas: Paper" : "Canvas: PoE Dark";
+    if (btn) btn.textContent = next === "paper" ? "Canvas: Swiss" : "Canvas: OLED";
   });
 
   document.querySelectorAll<HTMLButtonElement>("[data-alloc-mode]").forEach((btn) => {

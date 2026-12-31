@@ -80,6 +80,8 @@ export class TreeCanvasController {
       const savedBg = localStorage.getItem("pathtune-tree-bg");
       if (savedBg === "paper" || savedBg === "obsidian") {
         this.backdropMode = savedBg;
+      } else {
+        this.backdropMode = document.documentElement.dataset.theme === "dark" ? "obsidian" : "paper";
       }
       const savedAsc = localStorage.getItem("pathtune-tree-asc-pos");
       if (savedAsc === "outer") {
@@ -836,27 +838,28 @@ export class TreeCanvasController {
 
   public draw(): void {
     const isObsidian = this.backdropMode === "obsidian";
-    const edgeColor = isObsidian ? "rgba(132, 120, 96, 0.44)" : "rgba(104, 112, 128, 0.48)";
-    const edgeGlow = isObsidian ? "rgba(229, 179, 75, 0.26)" : "rgba(176, 124, 28, 0.22)";
-    const edgeAlloc = isObsidian ? "#ecc56b" : "#9c6d16";
-    const edgeWs1 = "#e05545";
-    const edgeWs2 = "#35b6c9";
-    const edgeWs3 = "#b36ef2";
-    const nodeColor = isObsidian ? "#3c3933" : "#7c8698";
-    const nodeAlloc = isObsidian ? "#f3cf7a" : "#b8821c";
-    const pos = "#35c97d";
-    const heatBright = isObsidian ? "#42f59b" : "#159957";
-    const heatGold = isObsidian ? "#ffd966" : "#b87a08";
-    const caution = "#e8ad3a";
-    const textCol = isObsidian ? "#f2ece1" : "#1f2430";
-    const wheelFill = isObsidian ? "rgba(216, 186, 128, 0.022)" : "rgba(33, 37, 46, 0.035)";
-    const wheelStroke = isObsidian ? "rgba(196, 168, 116, 0.065)" : "rgba(33, 37, 46, 0.08)";
+    // Unified Anodized Patchbay (Dark / OLED) <-> Swiss Monograph (Light / Newsprint) tree palette
+    const edgeColor = isObsidian ? "rgba(110, 118, 134, 0.42)" : "rgba(17, 17, 16, 0.24)";
+    const edgeGlow = isObsidian ? "rgba(242, 163, 44, 0.24)" : "rgba(26, 71, 232, 0.18)";
+    const edgeAlloc = isObsidian ? "#f2a32c" : "#111110";
+    const edgeWs1 = isObsidian ? "#f25a4c" : "#df3b24";
+    const edgeWs2 = isObsidian ? "#3ce3a0" : "#1a47e8";
+    const edgeWs3 = isObsidian ? "#9b82f3" : "#6f42c1";
+    const nodeColor = isObsidian ? "#3d424e" : "#8c887e";
+    const nodeAlloc = isObsidian ? "#f2a32c" : "#111110";
+    const pos = isObsidian ? "#3ce3a0" : "#1a47e8";
+    const heatBright = isObsidian ? "#3ce3a0" : "#126d48";
+    const heatGold = isObsidian ? "#f2a32c" : "#1a47e8";
+    const caution = isObsidian ? "#f2a32c" : "#9f7216";
+    const textCol = isObsidian ? "#e8e9ec" : "#111110";
+    const wheelFill = isObsidian ? "rgba(242, 163, 44, 0.02)" : "rgba(17, 17, 16, 0.028)";
+    const wheelStroke = isObsidian ? "rgba(242, 163, 44, 0.075)" : "rgba(17, 17, 16, 0.09)";
 
     const w = this.canvas.clientWidth;
     const h = this.canvas.clientHeight;
     const ctx = this.ctx;
 
-    // 0. Authentic PoE 2 Obsidian / Stone Vignette Backdrop
+    // 0. Anodized OLED Dot-Matrix (Dark) / Swiss Newsprint Architectural Grid (Light)
     if (isObsidian) {
       const [ox, oy] = this.worldToScreen(0, 0);
       const gradR = Math.max(w, h) * 0.95;
@@ -868,14 +871,36 @@ export class TreeCanvasController {
         h / 2,
         gradR
       );
-      grad.addColorStop(0, "#15171f");
-      grad.addColorStop(0.55, "#0c0e14");
-      grad.addColorStop(1, "#07080c");
+      grad.addColorStop(0, "#12151b");
+      grad.addColorStop(0.55, "#0b0c0e");
+      grad.addColorStop(1, "#07080a");
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, w, h);
+      // Subtle hardware OLED dot matrix
+      ctx.fillStyle = "rgba(60, 227, 160, 0.055)";
+      const step = 22;
+      for (let gx = 11; gx < w; gx += step) {
+        for (let gy = 11; gy < h; gy += step) {
+          ctx.fillRect(gx, gy, 1, 1);
+        }
+      }
     } else {
-      ctx.fillStyle = "#dfe2e8";
+      ctx.fillStyle = "#f5f3ed";
       ctx.fillRect(0, 0, w, h);
+      // Faint Swiss architectural ruling grid
+      ctx.strokeStyle = "rgba(17, 17, 16, 0.055)";
+      ctx.lineWidth = 1;
+      const step = 48;
+      ctx.beginPath();
+      for (let gx = 0; gx < w; gx += step) {
+        ctx.moveTo(gx + 0.5, 0);
+        ctx.lineTo(gx + 0.5, h);
+      }
+      for (let gy = 0; gy < h; gy += step) {
+        ctx.moveTo(0, gy + 0.5);
+        ctx.lineTo(w, gy + 0.5);
+      }
+      ctx.stroke();
     }
 
     // 1. Center BGTree wheel + Outer Painted Ascendancy Medallions
@@ -1372,21 +1397,21 @@ export class TreeCanvasController {
         }
 
         ctx.beginPath();
-        ctx.roundRect(px, py, pillW, pillH, 5);
-        ctx.fillStyle = isObsidian ? "rgba(11, 15, 22, 0.92)" : "rgba(255, 255, 255, 0.95)";
+        ctx.roundRect(px, py, pillW, pillH, isObsidian ? 3 : 0);
+        ctx.fillStyle = isObsidian ? "rgba(11, 12, 14, 0.94)" : "rgba(245, 243, 237, 0.96)";
         ctx.fill();
         ctx.strokeStyle = rnk <= 3 ? heatGold : heatBright;
         ctx.lineWidth = rnk <= 3 ? 1.6 : 1.2;
         ctx.stroke();
 
-        ctx.fillStyle = isObsidian ? (rnk <= 3 ? "#ffe48a" : "#75f7b5") : "#0f6e3f";
+        ctx.fillStyle = isObsidian ? (rnk <= 3 ? "#f5c46a" : "#75f7b5") : rnk <= 3 ? "#1a47e8" : "#126d48";
         ctx.fillText(label, px + 6, py + pillH / 2 + 0.5);
       }
     }
 
     // 7. Names, most important first. One that would cover other text is left out until you zoom in or point at it.
     labelQueue.sort((a, b) => a.prio - b.prio);
-    ctx.font = "600 11.5px system-ui, -apple-system, sans-serif";
+    ctx.font = '600 11.5px "IBM Plex Mono", "Cascadia Mono", Consolas, ui-monospace, monospace';
     ctx.textAlign = "left";
     ctx.textBaseline = "middle";
     for (const l of labelQueue) {
@@ -1396,10 +1421,14 @@ export class TreeCanvasController {
       taken.push([labelX, l.sy - 8, bw, 16]);
       if (isObsidian) {
         ctx.lineWidth = 3;
-        ctx.strokeStyle = "rgba(7, 8, 12, 0.88)";
+        ctx.strokeStyle = "rgba(7, 8, 10, 0.9)";
+        ctx.strokeText(l.name, labelX, l.sy);
+      } else {
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "rgba(245, 243, 237, 0.9)";
         ctx.strokeText(l.name, labelX, l.sy);
       }
-      ctx.fillStyle = l.alloc ? (isObsidian ? "#f8dfa1" : textCol) : textCol;
+      ctx.fillStyle = l.alloc ? (isObsidian ? "#f5c46a" : "#111110") : textCol;
       ctx.fillText(l.name, labelX, l.sy);
     }
   }
