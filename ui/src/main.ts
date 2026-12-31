@@ -1109,7 +1109,7 @@ function render(): void {
             <circle cx="14" cy="14" r="2.2" fill="#3ce3a0"/>
           </svg>
           <span class="brand-name">PathTune</span>
-          <span class="badge badge-neutral mono" style="font-size:10px;padding:1px 5px" title="PathTune v2.3.6-beta">v2.3.6</span>
+          <span class="badge badge-neutral mono" style="font-size:10px;padding:1px 5px" title="PathTune v2.4.0-beta">v2.4.0</span>
         </div>
         <div class="rail-top-actions">
           <button type="button" id="btn-mobile-drawer" class="btn btn-xs mobile-only-btn" aria-expanded="false" aria-controls="rail-collapsible">Actions ▾</button>

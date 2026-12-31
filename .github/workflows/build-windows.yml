@@ -140,12 +140,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.3.6-beta)
+      - name: Publish GitHub Release (v2.4.0-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.3.6-beta"
+          $tag = "v2.4.0-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -157,17 +157,18 @@ jobs:
             @(
               "**PathTune $tag - Windows Installer (Ready to Share)**"
               ""
-              "What's new in ``v2.3.6-beta``:"
-              "- **New look: Swiss Monograph (Light) & Anodized Patchbay (Dark)** - Opens in warm newsprint light with cobalt and ink architectural grid lines. One click in the top bar switches to Anodized dark mode with recessed OLED readouts and tungsten amber/mint highlights."
-              "- **Cleaner layout & top utility bar** - Undo, Redo, Save, Try Changes, Sound, Theme, PoB 2 status, and Check Item now sit in one persistent top bar. Removed the duplicate Import button and numbered the sidebar tabs 01-08."
-              "- **Signal-chain Skills & LED/Caliper Resistances** - Each skill group shows a horizontal wired signal-chain strip (CH 01, CH 02...). Resistance meters scale to each element's real max cap (with lock icons and Immune badge)."
-              "- **Themed Passive Tree, bundled fonts & new icon** - Passive Tree canvas switches cleanly between Swiss newsprint grid and OLED dot-matrix. Bundled IBM Plex Sans and Mono locally (no external CDNs), tightened tactile relay clicks, and added a new geometric PathTune icon."
-              "- **No engine changes** - Path of Building 2 calculations and 0.0000% golden parity are unchanged."
+              "What's new in ``v2.4.0-beta``:"
+              "- **Helper skills are judged fairly** - A skill that feeds or strengthens another skill is no longer skipped for doing little damage itself. Optimize Supports now shows a job for every skill: Damage, Feeds another skill, Strengthens you, Weakens enemies, Keeps you alive, or Not measured."
+              "- **One number for the whole build** - The plan shows an estimate for the whole build. It counts bursts, charges, Rage and effects that are on part of the time. It is PathTune's own estimate and sits apart from the Path of Building DPS."
+              "- **Supports for helpers** - Helpers now get supports too, chosen by what the whole build gains. A support that feeds another skill stays, unless another one feeds the same thing."
+              "- **How often do you parry?** - Builds that need a parry ask this once. The answer changes the estimate a lot, so pick the one that fits how you play."
+              "- **It takes longer** - Every skill is tested now. Small builds take a few seconds. A big build took about 20 seconds here, and a slower computer can take a minute or more."
+              "- **Good to know** - The estimate is for one boss, so effects that need a kill are not counted. Some skills cannot be measured in Path of Building. They say Not measured, and the supports on them stay. The estimate has not been checked against damage in the game yet."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.3.6_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.4.0_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; the installer is not signed, so Windows SmartScreen may appear: click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.3.6`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.4.0`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }
