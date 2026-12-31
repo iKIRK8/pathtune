@@ -3645,7 +3645,10 @@ body:has(#try-bar) .toast {
   color: #ffffff;
 }
 .global-bar .btn:disabled {
-  opacity: 0.42;
+  opacity: 0.85;
+  color: rgba(245, 243, 237, 0.58);
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
 }
 .global-bar .undo-chip {
   max-width: 240px;
@@ -3833,6 +3836,7 @@ body:has(#try-bar) .toast {
 }
 .ledger-chunk + .ledger-chunk {
   padding-left: 14px;
+  padding-right: 12px;
   border-left: 1px solid var(--border);
 }
 .ledger-label {
@@ -4274,6 +4278,28 @@ dialog[open] {
   height: 8px;
   border-radius: var(--radius-sm);
   overflow: hidden;
+}
+
+/* QA Polish Fixes */
+dialog::backdrop {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.tree-toolbar {
+  gap: 5px;
+}
+.tree-toolbar .btn-sm {
+  padding: 4px 7px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.tree-heatmap-panel {
+  padding-right: 16px;
+}
+.btn-sk-del {
+  border-color: var(--border-subtle);
 }
 
 /* Responsive Adjustments for New Utility Strip + Ledger */

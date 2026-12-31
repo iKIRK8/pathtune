@@ -987,14 +987,14 @@ function observeTopVitalsSentinel(): void {
     topVitalsObserver.disconnect();
     topVitalsObserver = null;
   }
-  if (!sentinel) {
+  if (!sentinel || window.scrollY <= 40) {
     hud.classList.remove("is-visible");
-    return;
   }
+  if (!sentinel) return;
   topVitalsObserver = new IntersectionObserver(
     (entries) => {
       const entry = entries[0];
-      const show = entry ? !entry.isIntersecting && entry.boundingClientRect.top < 0 : false;
+      const show = entry ? window.scrollY > 40 && !entry.isIntersecting && entry.boundingClientRect.top < 0 : false;
       if (show) {
         hud.classList.add("is-visible");
       } else {
