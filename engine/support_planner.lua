@@ -642,8 +642,13 @@ return function(Upgrade, h)
 			for j, gm in ipairs(grp.gemList) do sets[j] = { gm = gm, set = gm.statSet } end
 			saved[i] = { grp = grp, gems = grp.gemList, sets = sets }
 		end
+		local config, input = build.configTab, {}
+		for k, v in pairs(config.input) do input[k] = v end
 		local ok, res = pcall(work)
 		build.mainSocketGroup = main
+		for k in pairs(config.input) do if input[k] == nil then config.input[k] = nil end end
+		for k, v in pairs(input) do config.input[k] = v end
+		config:BuildModList()
 		for _, s in ipairs(saved) do
 			s.grp.gemList = s.gems
 			for _, x in ipairs(s.sets) do x.gm.statSet = x.set end
@@ -1782,11 +1787,13 @@ return function(Upgrade, h)
 	end
 
 	function Upgrade.supportPlan(params)
+		Upgrade.H.failAt = tonumber(params.failAt) -- tests only: stops at this calculation
 		if params.mode == "check" then return safely(check) end
 		if params.mode == "sources" then return safely(function() return sources(params) end) end
 		if params.mode == "average" then return safely(function() return average(params) end) end
 		if params.mode == "switch" then return safely(function() return compareSwitch(params) end) end
 		if params.mode == "speed" then return safely(function() return compareSpeed(params) end) end
+		if params.mode == "states" then return safely(function() return Upgrade.H.compareStates(params) end) end
 		if params.mode then error("Unknown support_plan mode: " .. tostring(params.mode)) end
 		if type(params.passives) == "table" then return together(params) end
 		return safely(function() return plan(params) end)

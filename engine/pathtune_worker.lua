@@ -6305,7 +6305,9 @@ survivalSummary = Upgrade.survival
 
 do
 	local dir = arg[0]:match("^(.*[/\\])") or ""
-	dofile(dir .. "support_planner.lua")(Upgrade, { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, hitter = hitter, resistMax = resistMax, stripColorCodes = stripColorCodes, configOptions = ConfigOptions, checkOffhandOccupiedBy2H = checkOffhandOccupiedBy2H })
+	local planner = { dir = dir, dkjson = dkjson, num = num, findActiveSkillForGroup = findActiveSkillForGroup, newGemInstance = newGemInstance, dpsOf = dpsOf, hitter = hitter, resistMax = resistMax, stripColorCodes = stripColorCodes, configOptions = ConfigOptions, checkOffhandOccupiedBy2H = checkOffhandOccupiedBy2H }
+	dofile(dir .. "support_planner.lua")(Upgrade, planner)
+	dofile(dir .. "helper_model.lua")(Upgrade, planner)
 	dofile(dir .. "build_advice.lua")(Upgrade, { num = num, stripColorCodes = stripColorCodes, dpsOf = dpsOf })
 	dofile(dir .. "long_fight.lua")(Upgrade, { num = num, stripColorCodes = stripColorCodes, dpsOf = dpsOf, interpolateModRanges = interpolateModRanges })
 end

@@ -2575,6 +2575,56 @@ Requires: Level 99, 280 (unmet) Str
         assert_eq!(r["different"].as_array().unwrap().len(), 0, "{r}");
     }
 
+    // ---------- 2.4: helpers judged fairly ----------
+    /// Every switch on the Config screen, added on top of a cached base, gives PoB's own numbers
+    fn check_states(sup: &EngineSupervisor, group: u64) -> Value {
+        let before = live_xml(sup);
+        let r = sup.support_plan(json!({ "mode": "states", "groupIndex": group })).unwrap();
+        let states = r["states"].as_array().unwrap();
+        assert!(states.len() > 20, "{r}");
+        for s in states { assert_eq!(s["diffs"], 0, "{s}"); }
+        assert_eq!(r["restored"], true, "{r}");
+        assert_eq!(live_xml(sup), before);
+        r
+    }
+
+    #[test]
+    fn test_h01_states_match_the_full_calculation() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        for name in ["titan_warrior", "invoker_monk", "deadeye_la", "stormweaver_spark", "witchhunter_xbow"] {
+            golden(&sup, name);
+            check_states(&sup, 1);
+        }
+        duelist(&sup);
+        sup.skill_action(json!({ "op": "set_group_weapon_set", "groupIndex": 2, "weaponSet": 2 })).unwrap();
+        for group in [1, 2] {
+            let r = check_states(&sup, group);
+            assert!(r["states"].as_array().unwrap().iter().any(|s| s["changes"] == true), "{r}");
+        }
+    }
+
+    #[test]
+    fn test_h01b_nothing_is_left_behind() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        duelist(&sup);
+        sup.set_config(json!({ "key": "multiplierRage", "value": 12 })).unwrap();
+        let (xml, before) = (live_xml(&sup), check_states(&sup, 1));
+        let err = sup.support_plan(json!({ "mode": "states", "groupIndex": 1, "failAt": 3 })).unwrap_err();
+        assert!(format!("{err:?}").contains("Stopped by a test"), "{err:?}");
+        assert_eq!(live_xml(&sup), xml);
+        // another key, so the answer is not the saved one
+        let after = sup.support_plan(json!({ "mode": "states", "groupIndex": 1, "again": 1 })).unwrap();
+        assert_eq!(after, before);
+        // a second build in the same engine gives the numbers of a fresh engine
+        golden(&sup, "titan_warrior");
+        sup.set_config(json!({ "key": "enemyIsBoss", "value": "Pinnacle" })).unwrap();
+        sup.equip_item("Rarity: RARE\nTest Ring\nRuby Ring\nImplicits: 0\n+80 to maximum Life", Some("Ring 1")).unwrap();
+        let fresh = EngineSupervisor::discover(repo_root()).unwrap();
+        fresh.load_xml(&live_xml(&sup), "again").unwrap();
+        sup.load_xml(&live_xml(&sup), "again").unwrap();
+        assert_eq!(check_states(&sup, 1), check_states(&fresh, 1));
+    }
+
     #[test]
     fn test_f07_refuses_a_sixth_support() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();
