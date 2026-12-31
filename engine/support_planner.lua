@@ -430,6 +430,7 @@ return function(Upgrade, h)
 		r.steady = math.min(r.max, math.floor(r.perSec * QUICK))
 		r.covered = r.perSec > 0 or #r.others > 0
 		r.set = M and M.now.rage or 0
+		r.helped = num(ctx.helperRage) -- Rage a second from the skills that help, known once the whole build is calculated
 		return r
 	end
 
@@ -526,17 +527,18 @@ return function(Upgrade, h)
 			if #r.unsure > 0 then return CANT, string.format("Needs %g Rage a use. Some things in the build may give Rage, but the text sets a condition: %s", row.n, r.unsure[1]) end
 			return NOFIT, string.format("Needs %g Rage a use, and nothing in this build gives Rage.", row.n)
 		end
-		if r.perSec <= 0 then return CLOSE, string.format("Needs %g Rage a use. %s", row.n, r.others[1] or "") end
+		local perSec = r.perSec + r.helped
+		if perSec <= 0 then return CLOSE, string.format("Needs %g Rage a use. %s", row.n, r.others[1] or "") end
 		-- Seen in the game: a skill you hold pays once, when it starts
 		if T.now.held then
-			return r.steady >= row.n and READY or CLOSE, string.format("Spends %g Rage when you start, and no more while you hold the skill. DPS counts the bonus for the whole time you hold it.", row.n)
+			return math.min(r.max, perSec * QUICK) >= row.n and READY or CLOSE, string.format("Spends %g Rage when you start, and no more while you hold the skill. DPS counts the bonus for the whole time you hold it.", row.n)
 		end
 		if T.gi == ctx.main then
-			local share = math.min(1, r.perSec / (row.n * math.max(0.01, T.now.speed)))
+			local share = math.min(1, perSec / (row.n * math.max(0.01, T.now.speed)))
 			return share >= 0.9 and READY or share >= 0.5 and CLOSE or NOFIT, string.format("Spends %g Rage a use. Your Rage pays for about %.0f%% of uses.", row.n, share * 100)
 		end
-		local wait = row.n / r.perSec
-		return wait <= QUICK and READY or CLOSE, string.format("Spends %g Rage a use. Your main skill refills that in about %.0f seconds.", row.n, math.ceil(wait))
+		local wait = row.n / perSec
+		return wait <= QUICK and READY or CLOSE, string.format("Spends %g Rage a use. Your %s refills that in about %.0f seconds.", row.n, r.helped > 0 and "build" or "main skill", math.ceil(wait))
 	end
 	local function judgeGlory(ctx, T, row, rows, inUse)
 		local g = gloryIncome(ctx, T, rows)
@@ -679,8 +681,9 @@ return function(Upgrade, h)
 		end
 		return ctx
 	end
-	-- Marks the skills a plan for the whole build works on. A skill another one needs beside it is left as it is.
-	local function roles(ctx)
+	-- Marks the skills whose supports are chosen by their own damage. The others are chosen by what they do for the whole build.
+	-- A skill another one needs beside it is never judged by its own damage.
+	local function roles(ctx, jobs)
 		local best, partner = 0, {}
 		for _, T in ipairs(ctx.skills) do best = math.max(best, T.now.dps) end
 		for _, T in ipairs(ctx.skills) do
@@ -692,7 +695,10 @@ return function(Upgrade, h)
 			end
 		end
 		for _, T in ipairs(ctx.skills) do
-			T.damage = T.now.dps > 0 and T.now.dps >= best * 0.1 and (T.gi == ctx.main or not partner[T.ge.name])
+			local j = jobs[T.gi]
+			-- damage the whole-build number leaves out can only be judged by itself
+			local helps = j and not j.spends and (j.job ~= "damage" or j.timed and j.counted)
+			T.damage = T.now.dps > 0 and (T.gi == ctx.main or not partner[T.ge.name] and not helps and (j ~= nil or T.now.dps >= best * 0.1))
 		end
 		return best, partner
 	end
@@ -722,20 +728,27 @@ return function(Upgrade, h)
 		if gap == nil then gap = 10 end
 		return { parryEvery = gap and math.max(1, num(gap)) or false, mainRage = ctx.rage.perSec - ctx.rage.flat, flatRage = ctx.rage.flat, fixed = params.fixedParry == true }
 	end
-	local function check(params)
-		local ctx = prepare()
-		roles(ctx)
+	-- The whole-build number and every skill's job, as the build is now. Without a main skill there is neither.
+	local function judgeAll(ctx, params)
 		local A = fight(ctx, params)
 		local whole = Upgrade.H.whole(ctx, A)
 		local jobs = whole and Upgrade.H.jobs(ctx, whole, A) or {}
+		ctx.helperRage = whole and whole.helperRage
+		ctx.rage = rageIncome(ctx)
+		return whole, jobs, A
+	end
+	local function putJob(s, j)
+		if j then s.job, s.also, s.serves, s.jobText, s.missing, s.uptime = j.job, j.also, j.serves, j.text, j.missing, j.uptime end
+		return s
+	end
+	local function check(params)
+		local ctx = prepare()
+		local whole, jobs, A = judgeAll(ctx, params)
+		roles(ctx, jobs)
 		local supports, skills = {}, {}
 		for _, T in ipairs(ctx.skills) do
-			skills[#skills + 1] = { groupIndex = T.gi, name = T.name, planned = T.damage, deals = T.now.dps > 0, dps = T.now.dps, isMain = T.gi == ctx.main, maxSockets = math.max(0, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)) }
-			local j = jobs[T.gi]
-			if j then
-				local s = skills[#skills]
-				s.job, s.also, s.serves, s.jobText, s.missing, s.uptime = j.job, j.also, j.serves, j.text, j.missing, j.uptime
-			end
+			skills[#skills + 1] = { groupIndex = T.gi, name = T.name, planned = T.damage or jobs[T.gi] ~= nil and jobs[T.gi].job ~= "unmeasured", deals = T.now.dps > 0, dps = T.now.dps, isMain = T.gi == ctx.main, maxSockets = math.max(0, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)) }
+			putJob(skills[#skills], jobs[T.gi])
 			for _, c in ipairs(T.current) do
 				local v, why = judge(ctx, T, c.ge, c.id, true)
 				local bonus = Upgrade.promises(c.ge)[1]
@@ -918,7 +931,7 @@ return function(Upgrade, h)
 						put(T, without)
 						local f = T.quick()
 						-- the same or more damage without it: it is there for something else
-						if f and f.dps > 0.999 * T.now.dps then c.stays = "It does something the damage number does not show." end
+						if f and f.dps > 0.999 * T.now.dps then c.stays, c.unmeasured = "It does something the damage number does not show.", true end
 					end
 					if req.accept[key] then c.stays = c.stays or "You chose it." end
 					if c.stays then c.groups = {} end
@@ -1334,25 +1347,40 @@ return function(Upgrade, h)
 	local function empty(why, ctx)
 		return { skills = {}, helpers = {}, leftOut = {}, notes = {}, emptyReason = why, apply = { groups = {} }, resources = ctx and resourcesOf(ctx) or nil }
 	end
-	local function plan(params)
+	-- A burst that needs charges is planned with them on, when a skill in the build makes them. PoB's own setting stays as the player left it.
+	local function planCharged(ctx, T, req, forced, switch)
+		local tab = build.configTab
+		if not switch or T.gi == ctx.main or tab.input[switch] then return planSkill(ctx, T, req, forced) end
+		local now, out = T.now, T.out
+		tab.input[switch] = true
+		tab:BuildModList()
+		local o, act = calculate(T.gi)
+		T.now, T.out = facts(o, act), o
+		planSkill(ctx, T, req, forced)
+		tab.input[switch] = nil
+		tab:BuildModList()
+		T.now, T.out, T.charged = now, out, true
+		T.live = facts(calculate(T.gi))
+	end
+	-- `noHelpers`: leave the skills that help for the next pass
+	local function plan(params, noHelpers)
 		local req = readRequest(params)
 		local ctx = prepare()
 		for _, k in ipairs({ "life", "glory" }) do if req[k] == nil then req[k] = ctx.uses[k] end end
 		if not (req.mana or req.life or req.rage or req.glory) then return empty("Switch on at least one resource.", ctx) end
 		ctx.tried, ctx.taken = 0, {}
 		wantedStates(ctx)
-		local best, partner = roles(ctx)
+		local whole, jobs, A = judgeAll(ctx, params)
+		local best, partner = roles(ctx, jobs)
 		if best <= 0 then return empty("No skill in this build deals damage.", ctx) end
-		local todo, setup = {}, {}
+		local todo, setup, helpers = {}, {}, {}
 		for _, T in ipairs(ctx.skills) do
-			if req.only then
-				if T.gi == req.only then todo[#todo + 1] = T end
-			elseif req.list and req.list[T.gi] and T.now.dps > 0 or not req.list and T.damage then todo[#todo + 1] = T
-			else setup[#setup + 1] = T end
+			local picked = not req.only and (not req.list or req.list[T.gi]) or T.gi == req.only
+			if picked and T.damage then todo[#todo + 1] = T
+			elseif picked and jobs[T.gi] then helpers[#helpers + 1] = T
+			elseif not req.only then setup[#setup + 1] = T end
 		end
-		if req.list and #todo == 0 then return empty("Tick at least one skill that deals damage.", ctx) end
-		if req.only and #todo == 0 then return empty("Choose a skill that is switched on first.", ctx) end
-		if req.only and todo[1].now.dps <= 0 then return empty("This skill deals no damage, so PathTune cannot rank supports for it.", ctx) end
+		if #todo + #helpers == 0 then return empty(req.only and "Choose a skill that is switched on first." or "Tick at least one skill.", ctx) end
 
 		ctx.rageUsed = false
 		for _, T in ipairs(ctx.skills) do
@@ -1381,7 +1409,7 @@ return function(Upgrade, h)
 		local function run(order)
 			for _, T in ipairs(todo) do put(T, T.current) T.live, T.failed = nil, nil end
 			bar()
-			for _, T in ipairs(order) do planSkill(ctx, T, req, T.gi == ctx.main and payer or nil) end
+			for _, T in ipairs(order) do planCharged(ctx, T, req, T.gi == ctx.main and payer or nil, jobs[T.gi] and jobs[T.gi].switch) end
 			local sum = 0
 			for _, T in ipairs(order) do sum = sum + T.top.f.dps / math.max(1, T.now.dps) end
 			return sum
@@ -1403,37 +1431,59 @@ return function(Upgrade, h)
 			run(ordered(req.focus ~= "finisher"))
 		end
 
+		local after
+		if whole then
+			ctx.hm, ctx.rage = nil, rageIncome(ctx)
+			local late = fight(ctx, params)
+			if noHelpers then after = { whole = Upgrade.H.whole(ctx, late) } for _, T in ipairs(helpers) do T.top = { list = T.current, f = T.now } T.notes, T.sockets = {}, #T.current end
+			else
+				after = Upgrade.H.search(ctx, helpers, req, { A = late, seconds = tonumber(params.helperSeconds) or 60, put = put, familyIn = familyIn, candidates = candidates,
+					calculate = calculate, facts = facts, harms = harms, room = function(T) return math.min(MAX_SUPPORTS, MAX_GEMS - T.actives) end })
+			end
+			ctx.tried = ctx.tried + num(after.tried)
+		end
+
 		local out = empty(nil, ctx)
 		local apply = out.apply.groups
+		if after then
+			out.whole = { before = whole.dps, after = after.whole.dps, ehpBefore = whole.ehp, ehpAfter = after.whole.ehp, parryEvery = A.parryEvery, needsParry = whole.needsParry,
+				early = after.early == true, notCounted = after.whole.notCounted }
+		end
 		local final = {}
 		for _, T in ipairs(ctx.skills) do
 			local o, act = calculate(T.gi)
 			final[T.gi] = facts(o, act)
 		end
-		for _, T in ipairs(todo) do
+		local planned = { unpack(todo) }
+		for _, T in ipairs(helpers) do T.helper = true planned[#planned + 1] = T end
+		for _, T in ipairs(planned) do
 			local f, now = final[T.gi], T.now
 			local inn, outs, keep, used = {}, {}, {}, {}
 			for _, c in ipairs(T.top.list) do
 				if c.now then
 					used[c.index] = true
-					keep[#keep + 1] = { name = c.name, gemId = c.id, gemIndex = c.index, why = c.stays or "" }
+					keep[#keep + 1] = { name = c.name, gemId = c.id, gemIndex = c.index, why = c.stays or "", measured = not c.unmeasured }
 				else
 					local t = Upgrade.tradeoffs(c.id, T.act)
 					inn[#inn + 1] = { gemId = c.id, name = c.name, level = c.inst.level, lineage = c.lineage, verdict = c.verdict, why = c.why or "", groups = c.groups or {},
-						play = t.play, cost = t.cost, everySeconds = t.everySeconds, needsTest = t.needsTest, accepted = c.accepted == true, text = select(2, Upgrade.supportStats(c.ge)) }
+						play = t.play, cost = t.cost, everySeconds = t.everySeconds, needsTest = t.needsTest, accepted = c.accepted == true, measured = true, text = select(2, Upgrade.supportStats(c.ge)) }
 				end
 			end
 			for _, c in ipairs(T.current) do if not used[c.index] then outs[#outs + 1] = c.name end end
-			if f.dps < now.dps * 0.995 then T.notes[#T.notes + 1] = "This is less damage than now, because your choices rule out something this skill uses today." end
-			local met, waits = hiddenBonus(T, T.top.list, f.dps)
-			local left = leftOut(ctx, T, { list = T.top.list, f = f }, T.shut, T.open, req)
-			for _, x in ipairs(left) do out.leftOut[#out.leftOut + 1] = x end
+			if T.charged then T.notes[#T.notes + 1] = "Its supports were chosen for a use with charges. The DPS shown is without them, as in Path of Building."
+			elseif not T.helper and f.dps < now.dps * 0.995 then T.notes[#T.notes + 1] = "This is less damage than now, because your choices rule out something this skill uses today." end
+			-- both compare the skill's own damage, which is not what a helper is for
+			local met, waits
+			if not T.helper then
+				met, waits = hiddenBonus(T, T.top.list, f.dps)
+				for _, x in ipairs(leftOut(ctx, T, { list = T.top.list, f = f }, T.shut, T.open, req)) do out.leftOut[#out.leftOut + 1] = x end
+			end
 			if T.sockets == 0 then T.notes[#T.notes + 1] = "This skill has no supports now. Set how many support sockets it has." end
 			local function spend(x) return { mana = x.held and x.manaS or x.mana, life = x.held and x.lifeS or x.life, perSecond = x.held } end
-			out.skills[#out.skills + 1] = { groupIndex = T.gi, name = T.name, part = T.part, isMain = T.gi == ctx.main, role = "damage", sockets = T.sockets,
+			out.skills[#out.skills + 1] = putJob({ groupIndex = T.gi, name = T.name, part = T.part, isMain = T.gi == ctx.main, role = T.helper and "helper" or "damage", partnerOf = partner[T.ge.name], sockets = T.sockets,
 				maxSockets = math.min(MAX_SUPPORTS, MAX_GEMS - T.actives), before = now.dps, after = f.dps, ifMet = met, waitsFor = waits,
 				["in"] = inn, out = outs, keep = keep, costBefore = spend(now), costAfter = spend(f), lullBefore = now.lull, lullAfter = f.lull,
-				lastsHitting = f.hold >= NONSTOP, notes = T.notes }
+				lastsHitting = f.hold >= NONSTOP, notes = T.notes }, jobs[T.gi])
 			if #inn + #outs > 0 then
 				local _, gems, remove = arrange(T, T.top.list)
 				apply[#apply + 1] = { groupIndex = T.gi, gems = gems, remove = remove }
@@ -1441,11 +1491,11 @@ return function(Upgrade, h)
 			T.top.f = f
 		end
 		if req.only then
-			out.helpers = helpersFor(ctx, todo[1], req)
+			if todo[1] then out.helpers = helpersFor(ctx, todo[1], req) end
 		else
 			for _, T in ipairs(setup) do
-				out.skills[#out.skills + 1] = { groupIndex = T.gi, name = T.name, part = T.part, isMain = T.gi == ctx.main, role = req.list and T.now.dps > 0 and "skipped" or "setup", sockets = #T.current, maxSockets = #T.current,
-					before = T.now.dps, after = final[T.gi].dps, ["in"] = {}, out = {}, keep = {}, notes = {}, partnerOf = partner[T.ge.name] }
+				out.skills[#out.skills + 1] = putJob({ groupIndex = T.gi, name = T.name, part = T.part, isMain = T.gi == ctx.main, role = "skipped", sockets = #T.current, maxSockets = #T.current,
+					before = T.now.dps, after = final[T.gi].dps, ["in"] = {}, out = {}, keep = {}, notes = {}, partnerOf = partner[T.ge.name] }, jobs[T.gi])
 			end
 		end
 		local M = ctx.mainSkill
@@ -1774,7 +1824,7 @@ return function(Upgrade, h)
 	-- Supports first, then the passives that suit those supports, then the supports again with the new passives in place.
 	local function together(params)
 		local want = params.passives
-		local first = safely(function() return plan(params) end)
+		local first = safely(function() return plan(params, true) end)
 		if first.emptyReason then return first end
 		local trees = safely(function()
 			for _, g in ipairs(first.apply.groups) do
@@ -1798,7 +1848,10 @@ return function(Upgrade, h)
 				for _, key in ipairs({ "before", "costBefore", "lullBefore" }) do k[key] = w[key] end
 			end
 			if res.main then res.main.before = first.main.before end
+			if res.whole then res.whole.before, res.whole.ehpBefore = first.whole.before, first.whole.ehpBefore end
 			res.apply.tree = tree.apply
+		else
+			res = safely(function() return plan(params) end)
 		end
 		res.passives = { goal = trees.goal, points = trees.points, refunds = trees.refunds, unspentPoints = trees.unspentPoints, plan = tree }
 		return res

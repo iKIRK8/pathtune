@@ -473,7 +473,7 @@ return function(Upgrade, h)
 			end
 			share[ctx.main] = avg.dps * (1 - busy)
 			return { dps = share[ctx.main] + extra, ehp = avg.ehp, lifeNet = avg.life - spendLife, manaNet = avg.mana - spendMana, busy = busy, rage = rage, uptime = R.uptime,
-				bursts = bursts, per = R.per, share = share, out = alone.out, maker = R.maker, charges = R.charges }
+				bursts = bursts, per = R.per, share = share, out = alone.out, maker = R.maker, charges = R.charges, helperRage = R.rage - A.flatRage - A.mainRage * (before and 1 - before.busy or 1) }
 		end
 		-- the first round tells how much time is left for the main skill, the second one uses it
 		local function rhythm(every) return round(every, round(every)) end
@@ -580,7 +580,7 @@ return function(Upgrade, h)
 				if roles.main or roles.burst or roles.totem_trap or roles.minion and T.now.dps > 0 then add("damage") end
 				if #found == 0 then add("unmeasured") end
 
-				local j = { job = found[1], also = { unpack(found, 2) }, serves = serves, timed = timed, uptime = uptime, every = whole.per[T.gi] }
+				local j = { job = found[1], also = { unpack(found, 2) }, serves = serves, timed = timed, counted = whole.share[T.gi] ~= nil, uptime = uptime, every = whole.per[T.gi] }
 				-- something the skill must have, and nothing in the build makes
 				if r and r.spends or r and r.mustSpend then
 					local made = false
@@ -591,6 +591,9 @@ return function(Upgrade, h)
 					for _, V in ipairs(ctx.skills) do for _, g in ipairs(V ~= T and recs[V.gi] and recs[V.gi].label.gives or {}) do made = made or sameState(g, r.eats) end end
 					if not made then j.missing = title(stem(r.eats)) end
 				end
+				-- a burst is planned with the charges it spends, when the build makes them
+				j.spends = r and r.spends ~= nil
+				if r and r.burst and not j.missing then j.switch = CHARGES[r.spends] end
 				if j.missing then j.text = "It needs " .. (j.missing:find("Charge$") and j.missing .. "s" or j.missing) .. ", and nothing in this build makes " .. (j.missing:find("Charge") and "them" or "it") .. "."
 				elseif j.job == "damage" then
 					j.text = T.gi == ctx.main and "Your main skill." or T.now.dps <= 0 and "Path of Building shows no damage for it." or not whole.share[T.gi] and string.format("%.0f%% of the damage of your strongest skill.", own * 100) or own >= 0.005 and string.format("%.0f%% of the total.", own * 100) or "Less than 1% of the total."
@@ -601,6 +604,258 @@ return function(Upgrade, h)
 			end
 			return jobs
 		end)
+	end
+
+	-- ---------- supports for the skills that help ----------
+	local WORTH = 100 * math.log(1.01) -- a support in use only goes when the whole build gains 1%
+	local TINY = 0.05
+	local LIST, FEEDERS, ROUNDS = 9, 2, 3
+	-- What a skill hands to the others, as text: two sets of supports with the same text do the same for them
+	local function flows(r)
+		local t = { r.life > 0 and "life" or "", num(r.extra), num(r.gloryHit), num(r.gloryLife) }
+		for _, k in ipairs({ "frenzy", "power", "endurance", "rageHit", "ragePower" }) do t[#t + 1] = num(r.makes[k]) end
+		return table.concat(t, ",")
+	end
+	local function delivers(r)
+		local t = { flows(r), r3(r.dps), r3(r.avg), r3(r.speed), r3(r.cooldown), r3(r.time), r3(r.mana), r3(r.life), num(r.glory), r3(r.part), r3(r.again), r.totem and r3(r.totem.dur) or 0, r.buffs }
+		for _, s in ipairs(r.states) do t[#t + 1] = r3(s.dur) end
+		return table.concat(t, ",")
+	end
+	-- What a set of supports makes for other skills
+	local function feedsOf(ctx, T, list)
+		local own, others, out = Upgrade.links(T.ge), Upgrade.buildLinks(T.grp), {}
+		for _, c in ipairs(list) do
+			local gives = Upgrade.links(c.ge)
+			for _, res in ipairs(Upgrade.RESOURCES) do
+				if not c.off and (gives[res] or gives.more and own[res]) and #others[res].uses > 0 then out[res] = true end
+			end
+		end
+		return out
+	end
+	-- Chooses supports for `helpers` by what the whole build gains. Leaves every skill's best set in its group and in T.top.
+	-- P: the planner's own functions, and P.A (the fight, as for H.whole) and P.seconds (the time it may take).
+	-- shortcut: the supports of the damage skills are chosen before, so one that only pays with a changed helper is not found
+	function H.search(ctx, helpers, req, P)
+		local began, early, tried, done = os.clock(), false, 0, {}
+		local function late()
+			early = early or os.clock() - began >= P.seconds
+			return early
+		end
+		local function set(T, list) T.set = list P.put(T, list) end
+		local function swapped(list, c, at)
+			local out = { unpack(list) }
+			out[at or #out + 1] = c
+			return out
+		end
+		for _, T in ipairs(helpers) do
+			T.notes, T.stay = {}, {}
+			for _, c in ipairs(T.current) do
+				c.unmeasured = nil
+				if req.locked[T.gi .. "|" .. c.index] then c.locked, c.stays = true, "You locked it."
+				elseif c.off then c.stays = "Switched off, so PathTune left it alone."
+				elseif c.lineage then c.stays = "It is a Lineage support, so PathTune left it alone."
+				elseif req.accept[T.gi .. "|" .. c.id] then c.stays = "You chose it."
+				else c.stays = nil end
+				if c.stays then T.stay[#T.stay + 1] = c end
+			end
+			T.sockets = math.max(#T.stay, math.min(P.room(T), math.max(0, math.floor(tonumber(req.sockets[tostring(T.gi)]) or #T.current))))
+			T.open, T.shut = {}, {}
+			if T.sockets > #T.stay then T.open, T.shut = P.candidates(ctx, T, req, T.stay) end
+			local list = { unpack(T.stay) }
+			for _, c in ipairs(T.current) do
+				if not c.stays and not req.refuse[T.gi .. "|" .. c.id] and not P.familyIn(list, c) and #list < T.sockets then list[#list + 1] = c end
+			end
+			set(T, list)
+		end
+
+		quietly(ctx, function(S)
+			local A = P.A
+			local function whole(fixed)
+				tried = tried + 1
+				return evaluate(S, ctx, { parryEvery = A.parryEvery, mainRage = num(A.mainRage), flatRage = num(A.flatRage), fixed = fixed, all = {} })
+			end
+			local base = { [true] = whole(true), [false] = whole(false) }
+			local function score(fixed)
+				local w, b = whole(fixed), base[fixed]
+				local s = 100 * (math.log(math.max(1, w.dps) / math.max(1, b.dps)) + 0.5 * math.log(math.max(1, w.ehp) / math.max(1, b.ehp)))
+				local bad = w.ehp < b.ehp * 0.95 or w.manaNet < math.min(0, b.manaNet) - 0.01 or w.lifeNet < math.min(0, b.lifeNet) - 0.01 or Upgrade.breaks(b.out, w.out, true)
+				for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
+					local function most(o) return num(o[e .. "Resist"]) + num(o["Missing" .. e .. "Resist"]) end
+					bad = bad or most(w.out) < most(b.out)
+				end
+				return bad and -math.huge or s, w
+			end
+			local function forget() S.recs, S.memo = {}, {} end
+			-- With the attributes and Spirit of the full calculation, for this skill and the main one
+			local function solid(T)
+				for _, V in ipairs({ T, ctx.mainSkill }) do
+					local out, act = P.calculate(V.gi)
+					if not out or Upgrade.breaks(V.out, out, true) then return false end
+					local f = P.facts(out, act)
+					if f.mana > f.manaPool and f.mana > V.now.mana * 1.001 then return false end
+					if V == T and P.harms(ctx, T, f) then return false end
+				end
+				return true
+			end
+
+			-- a support that changes nothing anybody can see stays where it is
+			for _, T in ipairs(helpers) do
+				local all = T.set
+				for i, c in ipairs(all) do
+					if not c.stays and not req.replaceUnseen then
+						P.put(T, all)
+						local w, d = whole(true), delivers(read(S, ctx, T.gi))
+						local rest = { unpack(all) }
+						table.remove(rest, i)
+						P.put(T, rest)
+						local x = whole(true)
+						local moves = (w.per[T.gi] or w.share[T.gi]) and delivers(read(S, ctx, T.gi)) ~= d
+						for _, k in ipairs({ "dps", "ehp", "manaNet", "lifeNet" }) do moves = moves or math.abs(w[k] - x[k]) > 1e-9 * math.max(1, math.abs(w[k])) end
+						if not moves and num(w.out.SpiritUnreserved) == num(x.out.SpiritUnreserved) then c.unmeasured, c.stays = true, "Its effect cannot be measured." end
+					end
+				end
+				P.put(T, all)
+				T.stay = {}
+				for _, c in ipairs(all) do if c.stays then T.stay[#T.stay + 1] = c end end
+				T.feeds = feedsOf(ctx, T, all)
+			end
+
+			-- The supports worth trying on this skill, each one alone, with the charge chain running all the time
+			local function shortlist(T)
+				T.list = {}
+				if #T.stay >= T.sockets then return end
+				local keep, scored = T.set, {}
+				P.put(T, T.stay)
+				local bare = read(S, ctx, T.gi)
+				local d0, f0, s0 = bare and delivers(bare), bare and flows(bare), score(true)
+				if bare and s0 > -math.huge then
+					for _, c in ipairs(T.open) do
+						if late() then break end
+						if not P.familyIn(T.stay, c) then
+							P.put(T, swapped(T.stay, c))
+							local r = read(S, ctx, T.gi)
+							if r and delivers(r) ~= d0 then
+								c.gain, c.feeds = score(true) - s0, flows(r) ~= f0
+								scored[#scored + 1] = c
+							end
+						end
+					end
+				end
+				P.put(T, keep)
+				table.sort(scored, function(a, b) if a.gain ~= b.gain then return a.gain > b.gain end return a.id < b.id end)
+				for _, c in ipairs(scored) do if #T.list < LIST and c.gain > TINY and not P.familyIn(T.list, c) then T.list[#T.list + 1] = c end end
+				local extra = 0
+				for _, c in ipairs(scored) do
+					if c.feeds and extra < FEEDERS and not P.familyIn(T.list, c) then T.list[#T.list + 1] = c extra = extra + 1 end
+				end
+			end
+			local function allowed(T, c, at)
+				local old = T.set[at]
+				if old and old.stays or P.familyIn(T.set, c, old) then return false end
+				if c.lineage then for _, V in ipairs(ctx.skills) do for _, x in ipairs(V.set or V.top and V.top.list or V.current) do if x ~= old and x.id == c.id then return false end end end end
+				local now = feedsOf(ctx, T, swapped(T.set, c, at))
+				for res in pairs(T.feeds) do if not now[res] then return false end end
+				return true
+			end
+			local function accept(T, list)
+				done[#done + 1] = { T = T, was = T.set }
+				set(T, list)
+				forget()
+				done[#done].dps = whole(false).dps
+			end
+			local function undo(n) while #done > n do local x = table.remove(done) set(x.T, x.was) end forget() end
+			-- One swap at a time on one skill, until nothing helps. `held` is a support that has to stay for now.
+			local function improve(held)
+				local any, moved = false, true
+				while moved and not late() do
+					moved = false
+					for _, T in ipairs(helpers) do
+						local banned, again = {}, true
+						while again and not late() do
+							again = false
+							local cur, best, most, id = score(false), nil, 0, nil
+							for at = 1, T.sockets do
+								local old = T.set[at]
+								if (old or at == #T.set + 1) and (not held or old ~= held) then
+									for _, c in ipairs(T.list) do
+										local key = c.id .. "|" .. at
+										if not banned[key] and allowed(T, c, at) then
+											if late() then break end
+											local list = swapped(T.set, c, at)
+											P.put(T, list)
+											local over = score(false) - cur - (old and old.now and WORTH or TINY)
+											if over > most then best, most, id = list, over, key end
+										end
+									end
+								end
+							end
+							P.put(T, T.set)
+							if best and not early then
+								P.put(T, best)
+								local good = solid(T)
+								P.put(T, T.set)
+								if good then accept(T, best) moved, any = true, true else banned[id] = true end
+								again = true
+							end
+						end
+					end
+				end
+				return any
+			end
+			-- Again from the start when something changed: with other supports beside it, another list may win
+			for _ = 1, ROUNDS do
+				for _, T in ipairs(helpers) do shortlist(T) end
+				local any = improve()
+				-- a support that feeds another skill may only pay after the rest has settled around it
+				for _, T in ipairs(helpers) do
+					for _, c in ipairs(T.list) do
+						if c.feeds and not late() then
+							local n, was, best, most = #done, score(false), nil, -math.huge
+							for at = 1, T.sockets do
+								if (T.set[at] or at == #T.set + 1) and allowed(T, c, at) then
+									local list = swapped(T.set, c, at)
+									P.put(T, list)
+									local s = score(false)
+									if s > most then best, most = list, s end
+								end
+							end
+							if best then P.put(T, best) if not solid(T) then best = nil end end
+							P.put(T, T.set)
+							if best then
+								accept(T, best)
+								improve(c)
+								if score(false) < was + WORTH then undo(n) else any = true end
+							end
+						end
+					end
+				end
+				if not any or late() then break end
+			end
+		end)
+
+		-- The last word: every skill in full, and the number with nothing remembered. What does not hold is taken back, the last swap first.
+		local whole
+		while true do
+			ctx.hm = nil
+			whole = H.whole(ctx, P.A)
+			local last = done[#done]
+			if not last then break end
+			local fine = math.abs(whole.dps - last.dps) <= 0.001 * last.dps
+			for _, V in ipairs(ctx.skills) do
+				local out, act = P.calculate(V.gi)
+				local f = out and P.facts(out, act)
+				fine = fine and f and not Upgrade.breaks(V.out, out, true) and (f.mana <= f.manaPool or f.mana <= V.now.mana * 1.001)
+			end
+			if fine then break end
+			done[#done] = nil
+			set(last.T, last.was)
+		end
+		for _, T in ipairs(helpers) do
+			local out, act = P.calculate(T.gi)
+			T.top = { list = T.set, f = P.facts(out, act) }
+			T.live, T.set = T.top.f, nil
+		end
+		return { early = early, tried = tried, whole = whole }
 	end
 
 	-- For tests: every switch on the screen, added on top, against PoB's own full calculation with the switch ticked
@@ -634,7 +889,8 @@ return function(Upgrade, h)
 			return env.player.output
 		end
 		local before = full()
-		local res = { states = {}, dps = h.dpsOf(before), mods = #tab.modList + #tab.enemyModList }
+		local res = { states = {}, dps = h.dpsOf(before), mods = #tab.modList + #tab.enemyModList, spare = {} }
+		for _, a in ipairs({ "Str", "Dex", "Int" }) do res.spare[a] = num(before[a]) - num(before["Req" .. a]) end
 		local off = {}
 		for _, v in ipairs(H.switches("check")) do if not input[v.var] then off[#off + 1] = v end end
 		local calc = H.calculator(gi)

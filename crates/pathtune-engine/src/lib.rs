@@ -1989,7 +1989,8 @@ Requires: Level 99, 280 (unmet) Str
         assert!(deals.len() >= 2, "{check}");
         for pick in [vec![deals[1]], deals.clone()] {
             let r = sup.support_plan(json!({ "groups": pick })).unwrap();
-            let done: Vec<u64> = r["skills"].as_array().unwrap().iter().filter(|s| s["role"] == "damage").map(|s| s["groupIndex"].as_u64().unwrap()).collect();
+            let done: Vec<u64> = r["skills"].as_array().unwrap().iter().filter(|s| s["role"] != "skipped").map(|s| s["groupIndex"].as_u64().unwrap()).collect();
+            let done: Vec<u64> = pick.iter().copied().filter(|g| done.contains(g)).chain(done.iter().copied().filter(|g| !pick.contains(g))).collect();
             assert_eq!(done, pick, "{r}");
             for g in r["apply"]["groups"].as_array().unwrap() { assert!(pick.contains(&g["groupIndex"].as_u64().unwrap())); }
         }
@@ -2844,6 +2845,198 @@ Requires: Level 99, 280 (unmet) Str
         let at = group_of(&sup, "Elemental Weakness");
         sup.skill_action(json!({ "op": "toggle_group", "groupIndex": at, "enabled": false })).unwrap();
         assert!(whole_dps(&sup, json!({})) < with["dps"].as_f64().unwrap());
+    }
+
+    /// The same builds with supports on the skills that help
+    fn supported(sup: &EngineSupervisor, kind: &str) {
+        helpers(sup, kind);
+        let gems: &[(&str, &[&str])] = match kind {
+            "chain" => &[("Engage", &["Charge Profusion I", "Rage I", "Heft"]), ("War Banner", &["Magnified Area I", "Prolonged Duration I"]), ("Eviscerate", &["Heft"]), ("Cyclone", &["Heavy Swing"])],
+            "warcry" => &[("Intimidate", &["Cooldown Recovery I"]), ("Infernal Cry", &["Magnified Area I"]), ("Cyclone", &["Heavy Swing"])],
+            "curse" => &[("Elemental Weakness", &["Magnified Area I", "Prolonged Duration I"]), ("Fireball", &["Rapid Casting I"])],
+            "minion" => &[("Skeletal Sniper", &["Heft"])],
+            "totem" => &[("Shockwave Totem", &["Prolonged Duration I"]), ("Overwhelming Presence", &["Magnified Area I"])],
+            _ => &[("Boneshatter", &["Heft"])],
+        };
+        for (skill, list) in gems {
+            let at = group_of(sup, skill);
+            for g in *list { add_gem(sup, at, g); }
+        }
+    }
+    fn planned(r: &Value, name: &str) -> Value { job(r, name) }
+    fn kept(s: &Value, gem: &str) -> Value {
+        s["keep"].as_array().unwrap().iter().find(|g| g["name"] == gem).unwrap_or_else(|| panic!("{gem} is not kept: {s}")).clone()
+    }
+
+    #[test]
+    fn test_h05_feeders_are_kept() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        supported(&sup, "chain");
+        let e = planned(&plan(&sup, json!({ "parryEvery": 2 })), "Engage");
+        assert_eq!(e["role"], "helper", "{e}");
+        for g in ["Charge Profusion I", "Rage I"] {
+            let feeds = kept_or_better(&e, g);
+            assert!(feeds, "{g}: {e}");
+        }
+    }
+    /// The support is still there, or a gem of the same family took its place
+    fn kept_or_better(s: &Value, gem: &str) -> bool {
+        let family = gem.trim_end_matches(" I");
+        s["keep"].as_array().unwrap().iter().chain(s["in"].as_array().unwrap()).any(|g| g["name"].as_str().unwrap().starts_with(family))
+    }
+
+    #[test]
+    fn test_h06_unmeasured_stays() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        supported(&sup, "totem");
+        let s = planned(&plan(&sup, json!({})), "Overwhelming Presence");
+        assert_eq!(s["job"], "unmeasured");
+        assert_eq!(kept(&s, "Magnified Area I")["measured"], false, "{s}");
+        supported(&sup, "chain");
+        let r = plan(&sup, json!({ "parryEvery": 2 }));
+        assert_eq!(kept(&planned(&r, "War Banner"), "Magnified Area I")["measured"], false, "{r}");
+        for g in planned(&r, "Engage")["keep"].as_array().unwrap() { assert_eq!(g["measured"], true, "{g}"); }
+        supported(&sup, "warcry");
+        let s = planned(&plan(&sup, json!({})), "Infernal Cry");
+        assert!(has(&s["out"], "Magnified Area I"), "a weak support on a helper can go: {s}");
+    }
+
+    #[test]
+    fn test_h07_small_gain_changes_nothing() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        for kind in ["chain", "warcry", "curse"] {
+            supported(&sup, kind);
+            // only the helpers, so every change in the number is theirs
+            let r = whole(&sup, json!({}));
+            let list: Vec<u64> = r["skills"].as_array().unwrap().iter().filter(|s| s["job"] != "damage").map(|s| s["groupIndex"].as_u64().unwrap()).collect();
+            let r = plan(&sup, json!({ "groups": list }));
+            let (w, swaps) = (&r["whole"], r["skills"].as_array().unwrap().iter().map(|s| s["out"].as_array().unwrap().len()).sum::<usize>());
+            let of = |k: &str| w[k].as_f64().unwrap();
+            let gain = (of("after") / of("before")).ln() + 0.5 * (of("ehpAfter") / of("ehpBefore")).ln();
+            println!("{kind}: {swaps} swaps, {gain}");
+            assert!(gain >= swaps as f64 * 1.01f64.ln() * 0.999, "{kind}: {gain} for {swaps}: {r}");
+        }
+    }
+
+    #[test]
+    fn test_h08_helper_plan_keeps_its_promise() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let mut changed = 0;
+        for kind in HELPER_BUILDS {
+            supported(&sup, kind);
+            let r = plan(&sup, json!({ "sockets": { "2": 3, "3": 3 } }));
+            assert_eq!(r["whole"]["early"], false);
+            changed += r["skills"].as_array().unwrap().iter().filter(|s| s["role"] == "helper" && !s["in"].as_array().unwrap().is_empty()).count();
+            if r["apply"]["groups"].as_array().unwrap().is_empty() { continue }
+            sup.skill_action(json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "one": false })).unwrap();
+            let now = whole(&sup, json!({}));
+            let close = |a: f64, b: f64| (a - b).abs() <= a.abs() * 0.001 + 0.001;
+            assert!(close(r["whole"]["after"].as_f64().unwrap(), now["whole"]["dps"].as_f64().unwrap()), "{kind}: {} {}", r["whole"], now["whole"]);
+            let again = plan(&sup, json!({}));
+            for s in r["skills"].as_array().unwrap() {
+                let n = skill(&again, s["groupIndex"].as_u64().unwrap());
+                assert!(close(s["after"].as_f64().unwrap(), n["before"].as_f64().unwrap()), "{kind}: {s} {n}");
+                if n["role"] == "helper" { assert!(n["in"].as_array().unwrap().is_empty() && n["out"].as_array().unwrap().is_empty(), "{kind}, planned again: {n}"); }
+            }
+        }
+        assert!(changed >= 3, "the plans do change helpers: {changed}");
+    }
+
+    #[test]
+    fn test_h09_no_helpers_no_change() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        golden(&sup, "stormweaver_spark");
+        // what 2.3.6 answered
+        for (params, dps, gems) in [
+            (json!({}), 2126.9574857143, vec!["Elemental Penetration", "Elemental Focus", "Efficiency II"]),
+            (json!({ "sockets": { "1": 5 } }), 3043.8571428571, vec!["Elemental Penetration", "Elemental Focus", "Deliberation", "Efficiency II"]),
+        ] {
+            let s = skill(&plan(&sup, params), 1);
+            assert_eq!(names(&s["in"]), gems);
+            assert!((s["after"].as_f64().unwrap() - dps).abs() < 1e-6, "{s}");
+        }
+    }
+
+    #[test]
+    fn test_h10_locks_and_time() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        supported(&sup, "warcry");
+        let cry = group_of(&sup, "Infernal Cry");
+        let s = planned(&plan(&sup, json!({ "locked": [{ "groupIndex": cry, "gemIndex": 2 }] })), "Infernal Cry");
+        assert_eq!(kept(&s, "Magnified Area I")["why"], "You locked it.");
+        sup.skill_action(json!({ "op": "toggle_gem", "groupIndex": cry, "gemIndex": 2, "enabled": false })).unwrap();
+        let s = planned(&plan(&sup, json!({})), "Infernal Cry");
+        assert!(kept(&s, "Magnified Area I")["why"].as_str().unwrap().starts_with("Switched off"), "{s}");
+        supported(&sup, "warcry");
+        add_gem(&sup, cry, "Uhtred's Augury");
+        let s = planned(&plan(&sup, json!({})), "Infernal Cry");
+        assert!(kept(&s, "Uhtred's Augury")["why"].as_str().unwrap().starts_with("It is a Lineage"), "{s}");
+        supported(&sup, "warcry");
+        let r = plan(&sup, json!({ "helperSeconds": 0 }));
+        assert_eq!(r["whole"]["early"], true);
+        assert!(r["whole"]["after"].as_f64().unwrap() >= r["whole"]["before"].as_f64().unwrap());
+    }
+
+    #[test]
+    fn test_h11_toughness_floor() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        for kind in HELPER_BUILDS {
+            supported(&sup, kind);
+            let limits = |sup: &EngineSupervisor| {
+                let v = sup.get_snapshot().unwrap()["vitals"].clone();
+                ["Fire", "Cold", "Lightning", "Chaos"].map(|e| v[format!("{e}ResistMax")].as_f64().or(v[format!("{e}Resist")].as_f64()).unwrap_or_else(|| panic!("{v}")))
+            };
+            let before = limits(&sup);
+            let r = plan(&sup, json!({}));
+            let of = |k: &str| r["whole"][k].as_f64().unwrap();
+            assert!(of("ehpAfter") >= of("ehpBefore") * 0.95, "{kind}: {}", r["whole"]);
+            if r["apply"]["groups"].as_array().unwrap().is_empty() { continue }
+            sup.skill_action(json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "one": false })).unwrap();
+            assert!(limits(&sup).iter().zip(before).all(|(a, b)| *a >= b), "{kind}");
+        }
+    }
+
+    #[test]
+    fn test_h12_still_usable() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        let number = |sup: &EngineSupervisor, k: &str| { let v = sup.get_snapshot().unwrap()["vitals"].clone(); v[k].as_f64().unwrap_or_else(|| panic!("no {k}: {v}")) };
+        // exactly enough of each attribute: every support asks for 5 more
+        supported(&sup, "warcry");
+        let sword = |n: [i64; 3], spirit: i64| format!("Rarity: RARE\nRage Sword\nGreatsword\nImplicits: 0\nAdds 50 to 90 Physical Damage\n+{} to Strength\n+{} to Dexterity\n+{} to Intelligence\n+{spirit} to Spirit\nGain 3 Rage on Melee Hit", n[0], n[1], n[2]);
+        let short = |sup: &EngineSupervisor| {
+            let r = sup.support_plan(json!({ "mode": "states", "groupIndex": 1 })).unwrap();
+            ["Str", "Dex", "Int"].map(|a| -r["spare"][a].as_f64().unwrap())
+        };
+        sup.equip_item(&sword(short(&sup).map(|x| 200 + x as i64), 0), Some("Weapon 1")).unwrap();
+        assert!(short(&sup).iter().all(|x| x.abs() <= 3.0), "{:?}", short(&sup));
+        let had = short(&sup);
+        let r = plan(&sup, json!({ "sockets": { "1": 3, "3": 3, "4": 3 } }));
+        if !r["apply"]["groups"].as_array().unwrap().is_empty() {
+            sup.skill_action(json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "one": false })).unwrap();
+            assert!(short(&sup).iter().zip(had).all(|(now, was)| *now <= was.max(0.0)), "{:?} {had:?} {r}", short(&sup));
+        }
+        // most of the Spirit is on the sword of the first weapon set, so the second set is short of it
+        supported(&sup, "chain");
+        sup.equip_item(&sword([200, 200, 200], 70), Some("Weapon 1")).unwrap();
+        sup.equip_item("Rarity: RARE\nSpirit Ring\nGold Ring\nImplicits: 0\n+30 to Spirit", Some("Ring 1")).unwrap();
+        let engage = group_of(&sup, "Engage");
+        for g in ["War Banner", "Berserk"] { let at = group_of(&sup, g); sup.skill_action(json!({ "op": "set_group_weapon_set", "groupIndex": at, "weaponSet": 2 })).unwrap(); }
+        sup.skill_action(json!({ "op": "set_group_weapon_set", "groupIndex": engage, "weaponSet": 2 })).unwrap();
+        let spirit = |sup: &EngineSupervisor| {
+            let list = [1, engage].map(|g| { sup.skill_action(json!({ "op": "select_main", "groupIndex": g })).unwrap(); number(sup, "SpiritUnreserved") });
+            sup.skill_action(json!({ "op": "select_main", "groupIndex": 1 })).unwrap();
+            list
+        };
+        let before = spirit(&sup);
+        assert!(before[0] >= 0.0 && before[1] < 0.0, "{before:?} {}", live_xml(&sup));
+        let r = plan(&sup, json!({ "parryEvery": 2 }));
+        sup.skill_action(json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "one": false })).unwrap();
+        let after = spirit(&sup);
+        assert!(after[0] >= 0.0 && after[1] >= before[1], "{before:?} {after:?}");
+        for s in r["skills"].as_array().unwrap() {
+            let (a, b) = (s["costAfter"]["mana"].as_f64().unwrap_or(0.0), s["costBefore"]["mana"].as_f64().unwrap_or(0.0));
+            assert!(a <= number(&sup, "Mana") || a <= b * 1.001, "{s}");
+        }
     }
 
     #[test]
