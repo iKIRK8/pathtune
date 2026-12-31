@@ -675,15 +675,23 @@ return function(Upgrade, h)
 				return evaluate(S, ctx, { parryEvery = A.parryEvery, mainRage = num(A.mainRage), flatRage = num(A.flatRage), fixed = fixed, all = {} })
 			end
 			local base = { [true] = whole(true), [false] = whole(false) }
-			local function score(fixed)
+			local function pace(T) return { T = T, cooldown = (read(S, ctx, T.gi) or {}).cooldown, per = whole(false).per[T.gi] } end
+			-- `was`: the pace of the skill before the swap. A slower cooldown takes less of the player's time, but waiting is free without it, so that is no gain.
+			local function score(fixed, was)
 				local w, b = whole(fixed), base[fixed]
 				local s = 100 * (math.log(math.max(1, w.dps) / math.max(1, b.dps)) + 0.5 * math.log(math.max(1, w.ehp) / math.max(1, b.ehp)))
-				local bad = w.ehp < b.ehp * 0.95 or w.manaNet < math.min(0, b.manaNet) - 0.01 or w.lifeNet < math.min(0, b.lifeNet) - 0.01 or Upgrade.breaks(b.out, w.out, true)
+				local r, per = was and read(S, ctx, was.T.gi), was and w.per[was.T.gi]
+				if r and per and was.per and r.cooldown > was.cooldown + 1e-6 and per > was.per then
+					local free = math.max(0.01, 1 - w.busy)
+					s = s + 100 * math.log(math.max(0.01, free - r.time * (1 / was.per - 1 / per)) / free)
+				end
+				local poor = w.manaNet < math.min(0, b.manaNet) - 0.01
+				local bad = w.ehp < b.ehp * 0.95 or poor or w.lifeNet < math.min(0, b.lifeNet) - 0.01 or Upgrade.breaks(b.out, w.out, true)
 				for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do
 					local function most(o) return num(o[e .. "Resist"]) + num(o["Missing" .. e .. "Resist"]) end
 					bad = bad or most(w.out) < most(b.out)
 				end
-				return bad and -math.huge or s, w
+				return bad and -math.huge or s, poor and s or -math.huge
 			end
 			local function forget() S.recs, S.memo = {}, {} end
 			-- With the attributes and Spirit of the full calculation, for this skill and the main one
@@ -722,12 +730,13 @@ return function(Upgrade, h)
 
 			-- The supports worth trying on this skill, each one alone, with the charge chain running all the time
 			local function shortlist(T)
-				T.list = {}
+				T.list, T.poor = {}, false
 				if #T.stay >= T.sockets then return end
 				local keep, scored = T.set, {}
 				P.put(T, T.stay)
 				local bare = read(S, ctx, T.gi)
 				local d0, f0, s0 = bare and delivers(bare), bare and flows(bare), score(true)
+				local was = pace(T)
 				if bare and s0 > -math.huge then
 					for _, c in ipairs(T.open) do
 						if late() then break end
@@ -735,7 +744,9 @@ return function(Upgrade, h)
 							P.put(T, swapped(T.stay, c))
 							local r = read(S, ctx, T.gi)
 							if r and delivers(r) ~= d0 then
-								c.gain, c.feeds = score(true) - s0, flows(r) ~= f0
+								local s, unpaid = score(true, was)
+								c.gain, c.feeds = s - s0, flows(r) ~= f0
+								T.poor = T.poor or unpaid - s0 > TINY
 								scored[#scored + 1] = c
 							end
 						end
@@ -773,7 +784,7 @@ return function(Upgrade, h)
 						local banned, again = {}, true
 						while again and not late() do
 							again = false
-							local cur, best, most, id = score(false), nil, 0, nil
+							local cur, was, best, most, id = score(false), pace(T), nil, 0, nil
 							for at = 1, T.sockets do
 								local old = T.set[at]
 								if (old or at == #T.set + 1) and (not held or old ~= held) then
@@ -783,7 +794,9 @@ return function(Upgrade, h)
 											if late() then break end
 											local list = swapped(T.set, c, at)
 											P.put(T, list)
-											local over = score(false) - cur - (old and old.now and WORTH or TINY)
+											local s, unpaid = score(false, was)
+											local over = s - cur - (old and old.now and WORTH or TINY)
+											T.poor = T.poor or not old and unpaid - cur > TINY
 											if over > most then best, most, id = list, over, key end
 										end
 									end
@@ -810,12 +823,12 @@ return function(Upgrade, h)
 				for _, T in ipairs(helpers) do
 					for _, c in ipairs(T.list) do
 						if c.feeds and not late() then
-							local n, was, best, most = #done, score(false), nil, -math.huge
+							local n, was, before, best, most = #done, score(false), pace(T), nil, -math.huge
 							for at = 1, T.sockets do
 								if (T.set[at] or at == #T.set + 1) and allowed(T, c, at) then
 									local list = swapped(T.set, c, at)
 									P.put(T, list)
-									local s = score(false)
+									local s = score(false, before)
 									if s > most then best, most = list, s end
 								end
 							end
@@ -824,7 +837,7 @@ return function(Upgrade, h)
 							if best then
 								accept(T, best)
 								improve(c)
-								if score(false) < was + WORTH then undo(n) else any = true end
+								if score(false, before) < was + WORTH then undo(n) else any = true end
 							end
 						end
 					end
@@ -853,6 +866,7 @@ return function(Upgrade, h)
 		for _, T in ipairs(helpers) do
 			local out, act = P.calculate(T.gi)
 			T.top = { list = T.set, f = P.facts(out, act) }
+			if #T.set < T.sockets and T.poor then T.notes[#T.notes + 1] = "A socket stays empty. The support that would help there uses more Mana than you get back." end
 			T.live, T.set = T.top.f, nil
 		end
 		return { early = early, tried = tried, whole = whole }

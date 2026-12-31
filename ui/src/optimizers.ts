@@ -282,7 +282,7 @@ const JOB_WORDS: Record<string, string> = { damage: "Damage", feeds: "Feeds othe
 function jobLine(k: SkillJob, esc: (s: string) => string): string {
   if (!k.job) return "";
   const word = (job: string) => (job === "feeds" && k.serves?.length ? `Feeds ${k.serves.map(esc).join(", ")}` : JOB_WORDS[job] || esc(job));
-  const text = k.job === "unmeasured" ? "Path of Building cannot calculate what this skill does for the others. Its supports are left as they are." : k.jobText || "";
+  const text = k.job === "unmeasured" ? "Path of Building cannot calculate what this skill does for the others. The supports it has stay as they are." : k.jobText || "";
   return `<span class="plan-detail text-muted plan-job"><strong>${word(k.job)}.</strong> ${esc(text)}${k.also?.length ? ` Also: ${k.also.map(word).join(", ")}.` : ""}</span>`;
 }
 

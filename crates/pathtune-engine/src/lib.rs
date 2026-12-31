@@ -2903,9 +2903,35 @@ Requires: Level 99, 280 (unmet) Str
         let r = plan(&sup, json!({ "parryEvery": 2 }));
         assert_eq!(kept(&planned(&r, "War Banner"), "Magnified Area I")["measured"], false, "{r}");
         for g in planned(&r, "Engage")["keep"].as_array().unwrap() { assert_eq!(g["measured"], true, "{g}"); }
-        supported(&sup, "warcry");
-        let s = planned(&plan(&sup, json!({})), "Infernal Cry");
-        assert!(has(&s["out"], "Magnified Area I"), "a weak support on a helper can go: {s}");
+        supported(&sup, "totem");
+        let s = planned(&plan(&sup, json!({ "sockets": { "1": 3, "2": 3 } })), "Shockwave Totem");
+        assert!(has(&s["out"], "Prolonged Duration I"), "a weak support on a helper can go: {s}");
+    }
+
+    #[test]
+    fn test_h06b_says_why_a_socket_stays_empty() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        supported(&sup, "totem");
+        let at = group_of(&sup, "Shockwave Totem");
+        add_gem(&sup, at, "Heft");
+        let ask = |n: u64| planned(&plan(&sup, json!({ "sockets": { at.to_string(): n }, "locked": [{ "groupIndex": at, "gemIndex": 2 }] })), "Shockwave Totem");
+        let says = |s: &Value| s["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("more Mana than you get back"));
+        let s = ask(3);
+        assert!(s["in"].as_array().unwrap().is_empty() && says(&s), "{s}");
+        assert!(!says(&ask(2)), "no socket is empty");
+    }
+
+    #[test]
+    fn test_h06c_using_a_skill_less_often_is_no_gain() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "warcry");
+        let at = group_of(&sup, "Infernal Cry");
+        add_gem(&sup, at, "Cooldown Recovery I");
+        for n in [1, 3] {
+            // one second lost to the shout costs more here than the shout gives: the player can wait, no support is needed for that
+            let s = planned(&plan(&sup, json!({ "sockets": { at.to_string(): n } })), "Infernal Cry");
+            assert!(!has(&s["in"], "Second Wind I") && kept(&s, "Cooldown Recovery I")["measured"] == true, "{s}");
+        }
     }
 
     #[test]
