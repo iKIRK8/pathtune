@@ -27,7 +27,8 @@ UNCLEAR={"Ahn's Citadel":'No damage penalty since 0.4.0. How the fissure changes
 CHANGE=[('Corrosion','when','build'),('Decay','when','build'),('Decaying Hex','when','build'),('Font of Anger','when','build'),('Dismember I','when','moment'),('Dismember II','when','moment'),('Sharpened Blades','when','moment'),
  ("Helbrym's Hide",'when','moment'),("Khatal's Rejuvenation",'when','average'),("Wind Blades",'when','average'),('Excision','play','adjust'),('Hulking Minions','play','adjust'),
  ('Vampirism','gives',['life']),("Silas' Hunger",'gives',['life']),("Uhtred's Rite",'gives',['flask_charges']),("Sevira's Malice",'gives',['corrupted_blood']),
- ('Flame Breath','gives+',['detonator']),('Frost Bomb','gives-',['elemental_ground','chilled_ground']),('Iron Ward','gives',[]),('Plasma Blast','gives',[]),('Oil Barrage','gives+',['detonatable']),('Skeletal Sniper','gives+',['poison'])]
+ ('Flame Breath','gives+',['detonator']),('Frost Bomb','gives-',['elemental_ground','chilled_ground']),('Iron Ward','gives',[]),('Plasma Blast','gives',[]),('Oil Barrage','gives+',['detonatable']),('Skeletal Sniper','gives+',['poison']),("Wind Serpent's Fury",'gives+',['knockback']),
+ ('Shield Charge','roles',['move','burst']),('Grim Feast','roles',['utility'])]
 NEEDS={'Mysticism I':[('energy_shield','pays')],'Mysticism II':[('energy_shield','pays')],'Skeletal Sniper':[('detonator','bonus')],'Explosive Shot':[('grenade','bonus')]}
 MUST={'Freezing Mark','Voltaic Mark'}   # a Mark only pays off once it Activates
 def reaches(gives):
