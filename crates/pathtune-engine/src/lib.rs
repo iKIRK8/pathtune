@@ -2874,10 +2874,17 @@ Requires: Level 99, 280 (unmet) Str
         supported(&sup, "chain");
         let e = planned(&plan(&sup, json!({ "parryEvery": 2 })), "Engage");
         assert_eq!(e["role"], "helper", "{e}");
-        for g in ["Charge Profusion I", "Rage I"] {
-            let feeds = kept_or_better(&e, g);
-            assert!(feeds, "{g}: {e}");
+        for g in ["Charge Profusion I", "Rage I"] { assert!(kept_or_better(&e, g), "{g}: {e}"); }
+        // Cyclone spends Rage, and the sword alone fills it: the number does not need the Rage of Engage, the player may.
+        // With a weak Eviscerate the hits of Engage count for more, so a damage support in place of Rage I would win.
+        add_gem(&sup, 1, "Rageforged I");
+        for (skill, level) in [("Eviscerate", 1), ("Engage", 20)] {
+            let at = group_of(&sup, skill);
+            sup.skill_action(json!({ "op": "set_gem_stats", "groupIndex": at, "gemIndex": 1, "level": level })).unwrap();
         }
+        let e = planned(&plan(&sup, json!({ "parryEvery": 2, "locked": [{ "groupIndex": 1, "gemIndex": 3 }] })), "Engage");
+        assert_eq!(e["role"], "helper", "{e}");
+        assert!(kept_or_better(&e, "Rage I"), "{e}");
     }
     /// The support is still there, or a gem of the same family took its place
     fn kept_or_better(s: &Value, gem: &str) -> bool {
