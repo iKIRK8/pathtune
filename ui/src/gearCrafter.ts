@@ -1005,7 +1005,7 @@ function renderInlineCraftPanel(ctx: GearViewCtx, selSlotName: string): string {
     return `
       <div class="stack-gap" style="gap:8px;">
         <p class="muted small-label">Craft a replacement directly alongside your equipped ${esc(selSlotName)} — filtered strictly to modifiers that can roll on your chosen base.</p>
-        <div><button type="button" id="btn-inline-craft-load" class="btn btn-xs btn-primary">Start Crafting ${esc(selSlotName)}</button></div>
+        <div><button type="button" id="btn-inline-craft-load" class="btn btn-xs">Start Crafting ${esc(selSlotName)}</button></div>
       </div>
     `;
   }
@@ -1447,7 +1447,7 @@ function renderEquippedSubTab(ctx: GearViewCtx, gear: GearSlot[]): string {
                 <div class="cand-panel-inner">
                   <div class="btn-row" style="justify-content:space-between;">
                     <div class="btn-row">
-                      <button type="button" id="btn-cand-paste-clip" class="btn btn-xs btn-primary">Paste Clipboard</button>
+                      <button type="button" id="btn-cand-paste-clip" class="btn btn-xs">Paste Clipboard</button>
                       <button type="button" id="btn-cand-sample" class="btn btn-xs">Sample Stats</button>
                       ${
                         quickRunes.length > 0

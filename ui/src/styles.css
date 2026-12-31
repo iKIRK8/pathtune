@@ -154,7 +154,7 @@ html, body {
   padding: 8px 14px;
   background: var(--accent-neutral);
   color: var(--accent-neutral-fg);
-  border-radius: 6px;
+  border-radius: var(--radius);
   text-decoration: none;
   font-weight: 600;
 }
@@ -226,7 +226,7 @@ button {
   padding: 6px 9px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 11.5px;
   color: var(--text-primary);
   text-align: left;
@@ -269,7 +269,7 @@ button {
   padding: 5px 8px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 12.5px;
 }
 
@@ -292,7 +292,7 @@ button {
   padding: 6px 9px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius);
   color: var(--text-secondary);
   font-size: 13px;
   font-weight: 500;
@@ -319,7 +319,7 @@ button {
   min-width: 19px;
   height: 18px;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   font-size: 10.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -351,7 +351,7 @@ button {
   gap: 2px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 2px;
 }
 
@@ -360,7 +360,7 @@ button {
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 12px;
   font-weight: 500;
 }
@@ -381,7 +381,7 @@ button {
   padding: 6px 11px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   color: var(--text-primary);
   font-size: 12.5px;
   font-weight: 500;
@@ -566,7 +566,7 @@ button {
   padding: 5px 10px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 12.5px;
 }
 
@@ -579,7 +579,7 @@ button {
 .chip {
   min-height: 26px;
   padding: 2px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   border: 1px solid var(--border);
   color: var(--text-secondary);
@@ -595,7 +595,7 @@ button {
 .ask-answer {
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 10px 14px;
   display: flex;
   flex-direction: column;
@@ -629,7 +629,7 @@ button {
 .section-card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 16px 18px;
   display: flex;
   flex-direction: column;
@@ -665,7 +665,7 @@ button {
 .warn-strip {
   border: 1px solid var(--negative);
   background: var(--negative-bg);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 10px 14px;
   display: flex;
   flex-direction: column;
@@ -773,7 +773,7 @@ button {
   padding: 10px 11px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   text-align: left;
   transition: border-color 110ms ease, background 110ms ease;
 }
@@ -837,7 +837,7 @@ button {
 /* Skills */
 .skill-card {
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 12px 14px;
   background: var(--bg-canvas);
   display: flex;
@@ -869,7 +869,7 @@ button {
   padding: 2px 6px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
@@ -886,7 +886,7 @@ button {
 .tree-wrap {
   position: relative;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--tree-bg);
   overflow: hidden;
   height: clamp(540px, calc(100dvh - 220px), 860px);
@@ -912,7 +912,7 @@ button {
   max-width: calc(100% - 24px);
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 11px 13px;
   pointer-events: none;
   box-shadow: var(--shadow-modal);
@@ -957,7 +957,7 @@ button {
   padding: 10px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.45;
@@ -986,7 +986,7 @@ dialog[open] {
   background: var(--bg-surface);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border-radius: var(--radius);
   box-shadow: var(--shadow-modal);
 }
 
@@ -1025,7 +1025,7 @@ dialog[open] {
   gap: 8px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 12px;
 }
 
@@ -1059,7 +1059,7 @@ dialog[open] {
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 9px 14px;
-  border-radius: 7px;
+  border-radius: var(--radius);
   background: var(--accent-neutral);
   color: var(--accent-neutral-fg);
   font-size: 12.5px;
@@ -1095,7 +1095,7 @@ dialog[open] {
   flex-direction: column;
   gap: 2px;
   padding: 7px 9px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-canvas);
   border: 1px solid var(--border);
 }
@@ -1132,7 +1132,7 @@ dialog[open] {
   gap: 8px;
   flex-wrap: wrap;
   padding: 8px 12px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
 }
@@ -1147,7 +1147,7 @@ dialog[open] {
 .heatmap-pill {
   min-height: 28px;
   padding: 4px 11px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: var(--bg-canvas);
   color: var(--text-primary);
@@ -1193,7 +1193,7 @@ dialog[open] {
   gap: 8px;
   flex-wrap: wrap;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-canvas);
   border: 1px solid var(--border);
   font-size: 12px;
@@ -1230,7 +1230,7 @@ dialog[open] {
 .char-select {
   height: 24px;
   padding: 0 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -1241,7 +1241,7 @@ dialog[open] {
   width: 52px;
   height: 24px;
   padding: 0 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-primary);
@@ -1265,7 +1265,7 @@ dialog[open] {
   max-width: calc(100% - 24px);
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 10px 12px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
   z-index: 10;
@@ -1284,7 +1284,7 @@ dialog[open] {
   overflow-y: auto;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 9px 11px;
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.28);
   z-index: 9;
@@ -1299,7 +1299,7 @@ dialog[open] {
   justify-content: space-between;
   gap: 6px;
   padding: 4px 6px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   border: none;
   background: transparent;
@@ -1319,7 +1319,7 @@ dialog[open] {
   gap: 8px;
   padding: 8px 10px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   background: var(--bg-canvas);
 }
 
@@ -1358,7 +1358,7 @@ dialog[open] {
 .card {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 14px 16px;
   min-width: 0;
 }
@@ -1408,7 +1408,7 @@ dialog[open] {
 .btn-xs {
   padding: 3px 7px;
   font-size: 11.5px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
 }
 
 .btn-danger {
@@ -1440,7 +1440,7 @@ dialog[open] {
   background: var(--bg-canvas);
   color: var(--text-primary);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 6px 9px;
   font: inherit;
   font-size: 12.5px;
@@ -1461,7 +1461,7 @@ dialog[open] {
 .field-num {
   width: 58px;
   padding: 3px 5px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--bg-canvas);
   color: var(--text-primary);
@@ -1504,7 +1504,7 @@ dialog[open] {
   text-align: left;
   cursor: pointer;
   padding: 2px 4px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   transition: background 110ms ease;
 }
 
@@ -1553,7 +1553,7 @@ dialog[open] {
   padding: 6px 10px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   margin-bottom: 8px;
 }
 
@@ -1572,7 +1572,7 @@ dialog[open] {
 
 .subtab-btn {
   padding: 6px 12px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--bg-surface);
   color: var(--text-secondary);
@@ -1599,7 +1599,7 @@ dialog[open] {
   justify-content: space-between;
   gap: 6px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 2px 6px 2px 2px;
   background: var(--bg-canvas);
 }
@@ -1655,14 +1655,14 @@ dialog[open] {
   margin-top: 10px;
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   background: var(--bg-canvas);
 }
 
 .code-box {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 8px 10px;
   font-size: 11.5px;
   white-space: pre-wrap;
@@ -1679,7 +1679,7 @@ dialog[open] {
 .crafter-step {
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 10px 12px;
   min-width: 0;
 }
@@ -1705,7 +1705,7 @@ dialog[open] {
   gap: 6px;
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   padding: 3px 6px;
   font-size: 11.5px;
 }
@@ -1725,7 +1725,7 @@ dialog[open] {
   gap: 2px;
   padding: 7px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-surface);
 }
 
@@ -1798,7 +1798,7 @@ dialog[open] {
 .bd-formula-box {
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 8px 10px;
   margin-bottom: 10px;
 }
@@ -1848,7 +1848,7 @@ dialog[open] {
   flex-wrap: wrap;
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 6px 12px;
   margin-bottom: 8px;
   font-size: 12px;
@@ -1878,7 +1878,7 @@ dialog[open] {
 .mod-block-row {
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 8px 10px;
 }
 
@@ -1894,7 +1894,7 @@ dialog[open] {
 .notes-preview {
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 10px 12px;
   font-size: 13px;
   line-height: 1.5;
@@ -2104,7 +2104,7 @@ dialog::backdrop {
   color: var(--text-secondary);
   background: var(--bg-canvas);
   border: 1px solid var(--border-strong);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   padding: 0 5px;
 }
 
@@ -2126,7 +2126,7 @@ dialog::backdrop {
   background: var(--bg-surface);
   border: 1px solid var(--border-strong);
   border-left: 3px solid var(--accent, #2da46e);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 8px 12px;
   font-size: 12.5px;
   color: var(--text-secondary);
@@ -2163,7 +2163,7 @@ dialog::backdrop {
   background: var(--bg-surface);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border-radius: var(--radius);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
   display: none;
   flex-direction: column;
@@ -2193,7 +2193,7 @@ dialog::backdrop {
   width: 100%;
   padding: 7px 10px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: transparent;
   color: var(--text-primary);
   font: inherit;
@@ -2238,7 +2238,7 @@ dialog::backdrop {
   flex-wrap: wrap;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 8px 10px;
 }
 
@@ -2256,7 +2256,7 @@ dialog::backdrop {
   gap: 6px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 10px 12px;
 }
 
@@ -2279,7 +2279,7 @@ dialog::backdrop {
   flex-wrap: wrap;
   background: rgba(217, 119, 6, 0.12);
   border: 1px solid rgba(217, 119, 6, 0.45);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 8px 12px;
   margin-bottom: 8px;
   font-size: 12.5px;
@@ -2300,7 +2300,7 @@ dialog::backdrop {
   gap: 6px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 5px 7px;
   font-size: 11.5px;
 }
@@ -2335,7 +2335,7 @@ dialog::backdrop {
   flex-direction: column;
   gap: 8px;
   padding: 12px 13px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--bg-canvas);
   min-width: 0;
@@ -2380,7 +2380,7 @@ dialog::backdrop {
 .slot-spec-chip {
   font-size: 11px;
   padding: 2px 7px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   border: 1px solid var(--border);
   color: var(--text-secondary);
@@ -2507,7 +2507,7 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 8px;
   padding: 7px 9px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--bg-surface);
   font-size: 12px;
@@ -2517,7 +2517,7 @@ dialog::backdrop {
 .verdict-panel {
   margin-top: 12px;
   padding: 13px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius);
   border: 1px solid var(--border-strong);
   background: var(--bg-canvas);
   display: flex;
@@ -2563,7 +2563,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -2614,7 +2614,7 @@ dialog::backdrop {
 
 .verdict-alert {
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 12px;
 }
 
@@ -2632,7 +2632,7 @@ dialog::backdrop {
 
 .cand-parsed-summary {
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-surface);
   border: 1px solid var(--border);
   display: flex;
@@ -2649,7 +2649,7 @@ dialog::backdrop {
 .verdict-col {
   background: var(--bg-surface);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   padding: 9px 11px;
   display: flex;
   flex-direction: column;
@@ -2770,7 +2770,7 @@ html {
   font-size: 11.5px;
   line-height: 1.25;
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--bg-canvas);
   color: var(--text-secondary);
@@ -2795,7 +2795,7 @@ html {
 
 .floating-vitals-hud {
   position: fixed;
-  top: 10px;
+  top: 48px;
   left: 50%;
   transform: translate(-50%, -12px);
   z-index: 90;
@@ -2806,7 +2806,7 @@ html {
   flex-wrap: nowrap;
   max-width: calc(100vw - 24px);
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--bg-surface) 94%, transparent);
   backdrop-filter: blur(8px);
   border: 1px solid var(--border-strong);
@@ -2852,7 +2852,7 @@ html {
   font-weight: 700;
   font-size: 11.5px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--bg-canvas);
   border: 1px solid var(--border);
 }
@@ -2862,7 +2862,7 @@ html {
   border: 1px solid color-mix(in srgb, #d43f3a 45%, var(--border));
   color: #a1201d;
   padding: 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 12px;
 }
 
@@ -2876,7 +2876,7 @@ html {
   gap: 8px;
   margin-top: 6px;
   padding: 5px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-canvas);
   border: 1px solid var(--border);
   font-size: 11.5px;
@@ -2895,7 +2895,7 @@ html {
   overflow-y: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   padding: 3px;
   background: var(--bg-canvas);
 }
@@ -2909,7 +2909,7 @@ html {
   text-align: left;
   padding: 5px 7px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: 11.5px;
@@ -2986,7 +2986,7 @@ html {
   font-size: 10px;
   font-weight: 700;
   padding: 1px 5px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, #e8a728 20%, var(--bg-surface));
   color: #8c5a00;
   border: 1px solid color-mix(in srgb, #e8a728 50%, var(--border));
@@ -3001,7 +3001,7 @@ html {
   font-size: 10px;
   font-weight: 600;
   padding: 1px 5px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, #3b82f6 12%, var(--bg-surface));
   color: #1d4ed8;
   border: 1px solid color-mix(in srgb, #3b82f6 35%, var(--border));
@@ -3018,7 +3018,7 @@ html {
   gap: 8px;
   margin-top: 8px;
   padding: 7px 9px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--bg-canvas);
   border: 1px solid var(--border);
 }
@@ -3056,7 +3056,7 @@ html {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--bg-surface);
   font-size: 11.5px;
@@ -3097,7 +3097,7 @@ html {
 .trade-state-group {
   display: inline-flex;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
 }
 
@@ -3187,7 +3187,7 @@ html {
 
 .plan-bar {
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius);
   background: var(--bg-elevated);
   overflow: hidden;
 }
@@ -3413,7 +3413,7 @@ body:has(#try-bar) .toast {
 .wizard-foot { display: flex; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
 .wizard-foot #wz-next { margin-left: auto; }
 .wizard-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.wizard-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; text-align: left; font: inherit; font-size: 13px; line-height: 1.4; color: var(--text-primary); background: var(--bg-canvas); border: 1px solid var(--border-strong); border-radius: 8px; cursor: pointer; }
+.wizard-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 10px 12px; text-align: left; font: inherit; font-size: 13px; line-height: 1.4; color: var(--text-primary); background: var(--bg-canvas); border: 1px solid var(--border-strong); border-radius: var(--radius); cursor: pointer; }
 .wizard-card:hover:not(:disabled) { border-color: var(--accent); }
 .wizard-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .wizard-card:disabled { cursor: progress; opacity: 0.7; }
@@ -3433,20 +3433,20 @@ body:has(#try-bar) .toast {
 .wizard-table th, .wizard-table td { padding: 6px 8px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
 
 /* 2.2: weapon search and item lines */
-.weapon-target { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+.weapon-target { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); }
 .mod-values { margin-top: 6px; }
 .mod-values-pair { margin-top: 10px; }
 .mod-values-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 10px; }
 .plan-trades { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 4px; }
 
 /* 2.2: gem descriptions and tree search results */
-.gem-tip { position: fixed; z-index: 400; max-width: 380px; padding: 9px 11px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); font-size: 12.5px; pointer-events: none; }
+.gem-tip { position: fixed; z-index: 400; max-width: 380px; padding: 9px 11px; background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); font-size: 12.5px; pointer-events: none; }
 .gem-tip p { margin: 5px 0; }
 .gem-tip ul { margin: 5px 0; padding-left: 16px; }
 [data-gem-tip]:not(button) { text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
 .tree-search-wrap { position: relative; display: inline-flex; }
-.tree-search-results { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; width: 360px; max-width: 80vw; max-height: 340px; overflow: auto; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); padding: 4px; }
-.tree-search-results button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px; padding: 6px 8px; color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
+.tree-search-results { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; width: 360px; max-width: 80vw; max-height: 340px; overflow: auto; background: var(--bg-elevated); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); padding: 4px; }
+.tree-search-results button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: var(--radius); padding: 6px 8px; color: inherit; font: inherit; font-size: 12.5px; cursor: pointer; }
 .tree-search-results button:hover, .tree-search-results button:focus-visible { background: var(--bg-hover); }
 .tree-search-results button .small-label { display: block; }
 .tree-search-results p { margin: 4px 8px; }
@@ -3489,7 +3489,7 @@ body:has(#try-bar) .toast {
   padding: 10px 12px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: var(--radius);
   font-size: 12px;
 }
 .pob-row {
@@ -4168,14 +4168,123 @@ dialog[open] {
   border-radius: var(--radius-sm);
 }
 
+/* Phase 3: Signal-Chain Channel Strips (Skills & Spirit) */
+.chain-ch-tag {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+  background: var(--bg-well);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+}
+.signal-chain {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 8px 10px;
+  margin: 4px 0 8px;
+  overflow-x: auto;
+  background: var(--bg-well);
+  background-image: var(--bg-well-pattern);
+  background-size: var(--bg-well-size);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--well-shadow);
+  scrollbar-width: thin;
+}
+.chain-node {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  flex-shrink: 0;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.chain-node.is-active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+.chain-node.is-off {
+  opacity: 0.48;
+  border-style: dashed;
+}
+.chain-pip {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--positive);
+}
+.chain-node.is-active .chain-pip {
+  background: var(--accent);
+  box-shadow: var(--led-glow);
+  color: var(--accent);
+}
+.chain-node.is-off .chain-pip {
+  background: var(--text-muted);
+  box-shadow: none;
+}
+:root[data-theme="light"] .chain-pip,
+:root:has(> head > meta[name="color-scheme"][content="light"]) .chain-pip {
+  border-radius: 0;
+}
+.chain-name {
+  color: var(--text-primary);
+}
+.chain-slot {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding-left: 3px;
+  border-left: 1px solid var(--border-subtle);
+}
+.chain-wire {
+  display: inline-block;
+  width: 14px;
+  height: 1.5px;
+  flex-shrink: 0;
+  background: var(--border-subtle);
+}
+.chain-wire.is-live {
+  background: var(--accent);
+}
+
+/* Phase 3: Crisp Act Timeline & Progress Bars */
+.act-card {
+  border-top: 1px solid var(--border);
+  padding: 9px 0;
+}
+.act-card summary {
+  font-weight: 600;
+}
+.act-card[open] > summary {
+  color: var(--accent);
+}
+#dlg-wizard progress {
+  height: 8px;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
 /* Responsive Adjustments for New Utility Strip + Ledger */
 @media (max-width: 1099px) and (min-width: 720px) {
   .app-shell {
     grid-template-columns: 196px minmax(0, 1fr);
   }
   .rail .btn-sm {
-    padding: 4px 5px;
+    padding: 4px 4px;
     font-size: 11px;
+    letter-spacing: 0;
     white-space: nowrap;
   }
   .global-bar {

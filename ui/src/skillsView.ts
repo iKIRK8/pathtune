@@ -161,7 +161,7 @@ export function renderSkillsView(ctx: SkillsViewCtx): string {
         </p>
       </div>
       <div class="btn-row">
-        <button type="button" id="btn-sk-new-group" class="btn btn-primary btn-sm">+ New Skill Group</button>
+        <button type="button" id="btn-sk-new-group" class="btn btn-sm">+ New Skill Group</button>
         <button type="button" id="btn-sk-bulk-2020" class="btn btn-sm" title="Set all gems to Lv20 / Q20">All Lv20/Q20</button>
         <button type="button" id="btn-sk-toggle-paste" class="btn btn-sm">+ Paste Group</button>
       </div>
@@ -268,6 +268,7 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
             </form>
           `
               : `
+            <span class="chain-ch-tag">CH ${String(grp.index).padStart(2, "0")}</span>
             <strong>${esc(grp.displayName || grp.label || grp.gems.find((g) => !g.isSupport)?.name || `Skill Group #${grp.index}`)}</strong>
           `
           }
@@ -292,7 +293,7 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
         </div>
         <div class="btn-row">
           <button type="button" class="btn btn-xs btn-sk-add-active" data-group="${grp.index}">+ Active</button>
-          <button type="button" class="btn btn-xs btn-primary btn-sk-add-support" data-group="${grp.index}">+ Support</button>
+          <button type="button" class="btn btn-xs btn-sk-add-support" data-group="${grp.index}">+ Support</button>
           <button type="button" class="btn btn-xs btn-sk-rename" data-group="${grp.index}">Rename</button>
           <button type="button" class="btn btn-xs btn-sk-move" data-from="${grp.index}" data-to="${grp.index - 1}" ${grp.index <= 1 ? "disabled" : ""} aria-label="Move up">&uarr;</button>
           <button type="button" class="btn btn-xs btn-sk-move" data-from="${grp.index}" data-to="${grp.index + 1}" ${grp.index >= totalGroups ? "disabled" : ""} aria-label="Move down">&darr;</button>
@@ -300,7 +301,7 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
             isConfirmDel
               ? `<button type="button" class="btn btn-xs btn-danger btn-sk-del-confirm" data-group="${grp.index}">Confirm?</button>
                  <button type="button" class="btn btn-xs btn-sk-del-cancel">No</button>`
-              : `<button type="button" class="btn btn-xs btn-sk-del" data-group="${grp.index}">Delete</button>`
+              : `<button type="button" class="btn btn-xs btn-ghost btn-sk-del" data-group="${grp.index}">Delete</button>`
           }
         </div>
       </div>
@@ -346,6 +347,24 @@ function renderGroupCard(grp: SkillGroup, mainIdx: number, totalGroups: number, 
           }
         </div>
       `
+          : ""
+      }
+
+      ${
+        grp.gems.length > 0
+          ? `<div class="signal-chain" aria-label="Signal chain for ${esc(grp.displayName || grp.label || `Group ${grp.index}`)}">
+              ${grp.gems
+                .map(
+                  (gm, i) => `${
+                    i > 0 ? `<span class="chain-wire${gm.enabled && grp.enabled ? " is-live" : ""}" aria-hidden="true"></span>` : ""
+                  }<span class="chain-node ${gm.isSupport ? "is-support" : "is-active"}${gm.enabled && grp.enabled ? "" : " is-off"}"${gemTip(gm.gemId, esc)}>
+                    <span class="chain-pip" aria-hidden="true"></span>
+                    <span class="chain-name">${esc(gm.name)}</span>
+                    <span class="chain-slot">${gm.isSupport ? `S${i}` : "IN"}</span>
+                  </span>`
+                )
+                .join("")}
+            </div>`
           : ""
       }
 
