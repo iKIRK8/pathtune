@@ -3334,7 +3334,10 @@ end
 function Upgrade.step(goal, baseOut, newOut, step)
 	if not newOut or Upgrade.breaks(baseOut, newOut) then return nil end
 	local base, new = Upgrade.measure(baseOut), Upgrade.measure(newOut)
-	step.score = Upgrade.score(goal, base, new)
+	-- `wholeBefore` and `wholeAfter`: the damage of the whole build, when the plan was judged by it
+	local a, b = copyTable(base), copyTable(new)
+	if step.wholeAfter then a.dps, b.dps = step.wholeBefore, step.wholeAfter end
+	step.score = Upgrade.score(goal, a, b)
 	if step.score < 0.1 then return nil end
 	step.before, step.after = base, new
 	step.dpsPct, step.ehpPct, step.hitPct = pctDiff(new.dps, base.dps), pctDiff(new.ehp, base.ehp), pctDiff(new.hit, base.hit)
@@ -4545,8 +4548,62 @@ function Upgrade.treePlans(params)
 	local spec = build.spec
 	local calcFunc, baseOut = build.calcsTab:GetMiscCalculator()
 	baseOut = baseOut or build.calcsTab.mainOutput
-	local base = Upgrade.measure(baseOut)
-	local function scoreOf(out) return Upgrade.score(goal, base, Upgrade.measure(out)) end
+	-- With helpers in the build, damage means the whole build, not only the main skill. That takes longer, so there is a limit,
+	-- and every passive gets a quick look first; only the best ones get the full one.
+	local judge = Upgrade.wholeJudge(params)
+	local FULL = 12
+	local began, seconds = os.clock(), tonumber(params.treeSeconds) or 90
+	local early = false
+	local function late()
+		early = early or judge ~= nil and os.clock() - began >= seconds
+		return early
+	end
+	local function measure(out, tree, quick)
+		local m = Upgrade.measure(out)
+		if judge then m.dps = judge(tree, quick) end
+		return m
+	end
+	local base, quickBase = measure(baseOut), judge and measure(baseOut, nil, true)
+	local function scoreOf(out, tree, quick) return Upgrade.score(goal, quick and quickBase or base, measure(out, tree, quick)) end
+	-- The passive of `list` with the best gain per point, as { id, gain, score, points }.
+	-- treeOf(n) gives the change to try and its points, or nil. `known` keeps the gain of each one from the last look; a later step starts from those.
+	local function bestOf(list, known, treeOf)
+		local calc, out0 = build.calcsTab:GetMiscCalculator()
+		local now = { [false] = scoreOf(out0) }
+		local tries = {}
+		local function look(x, quick)
+			local ok, out = pcall(calc, x.tree)
+			known[x.id] = false
+			if not ok or not out or Upgrade.breaks(baseOut, out) then return false end
+			if now[quick] == nil then now[quick] = scoreOf(out0, nil, quick) end
+			x.score = scoreOf(out, x.tree, quick)
+			x.gain = (x.score - now[quick]) / x.points
+			known[x.id] = x.score - now[quick]
+			return true
+		end
+		for i, n in ipairs(list) do
+			local tree, points = treeOf(n)
+			if tree then
+				local x = { id = n.id, tree = tree, points = points, at = i }
+				if not judge then tries[#tries + 1] = x
+				elseif known[n.id] ~= nil or not late() then
+					if known[n.id] then x.gain = known[n.id] / points end
+					if known[n.id] == nil and look(x, true) or x.gain then tries[#tries + 1] = x end
+				end
+			end
+		end
+		if judge then table.sort(tries, function(a, b) if a.gain ~= b.gain then return a.gain > b.gain end return a.at < b.at end) end
+		local best
+		for i = 1, judge and math.min(FULL, #tries) or #tries do
+			local x = tries[i]
+			-- the list is in order of the last look, so the rest is not likely to win
+			if judge and i > 5 and best and best.gain >= x.gain then break end
+			if look(x, false) and (not best or x.gain > best.gain or (x.gain == best.gain and x.at < best.at)) then best = x end
+		end
+		return best
+	end
+	-- What earlier looks found. Supports and passives take turns, so the next turn starts from it.
+	local known = params.known or { adds = {}, refunds = {} }
 	local before = {}
 	for id in pairs(spec.allocNodes) do before[id] = true end
 
@@ -4569,8 +4626,8 @@ function Upgrade.treePlans(params)
 		local n = spec.nodes[id]
 		if n and n.type == "Notable" and mayRefund(n) then
 			local ok, out = pcall(calcFunc, { removeNodes = { [n] = true } })
-			local m = ok and out and Upgrade.measure(out)
-			if m and math.abs(pctDiff(m.dps, base.dps)) < 0.005 and math.abs(pctDiff(m.tough, base.tough)) < 0.005 and math.abs(pctDiff(m.hit, base.hit)) < 0.005 then
+			local m = ok and out and measure(out, { removeNodes = { [n] = true } }, true)
+			if m and math.abs(pctDiff(m.dps, (quickBase or base).dps)) < 0.005 and math.abs(pctDiff(m.tough, base.tough)) < 0.005 and math.abs(pctDiff(m.hit, base.hit)) < 0.005 then
 				quiet[id] = true
 				quietList[#quietList + 1] = Upgrade.nodeInfo(id)
 			end
@@ -4580,62 +4637,55 @@ function Upgrade.treePlans(params)
 
 	-- The refunds that cost least for the chosen goal, tried one after another up to the limit
 	local function cheapestRefunds()
-		local list, left = {}, maxRefund
-		while left > 0 do
-			local calc = build.calcsTab:GetMiscCalculator()
-			local best
+		local list, left, never = {}, maxRefund, {}
+		while left > 0 and not late() do
+			local open = {}
 			for id in pairs(spec.allocNodes) do
 				local n = spec.nodes[id]
-				if mayRefund(n) and n.depends and #n.depends <= left then
-					local rem, ok = {}, true
-					for _, d in ipairs(n.depends) do
-						rem[d] = true
-						if not mayRefund(d) then ok = false end
-					end
-					local okRun, out = pcall(calc, { removeNodes = rem })
-					if ok and okRun and out and not Upgrade.breaks(baseOut, out) then
-						local perPoint = scoreOf(out) / #n.depends
-						if not best or perPoint > best.perPoint or (perPoint == best.perPoint and id < best.id) then
-							best = { id = id, perPoint = perPoint }
-						end
-					end
-				end
+				if not never[id] and mayRefund(n) and n.depends and #n.depends <= left then open[#open + 1] = n end
 			end
+			table.sort(open, function(a, b) return a.id < b.id end)
+			local best = bestOf(open, known.refunds, function(n)
+				local rem = {}
+				for _, d in ipairs(n.depends) do
+					rem[d] = true
+					if not mayRefund(d) then return nil end
+				end
+				return { removeNodes = rem }, #n.depends
+			end)
 			if not best then break end
 			-- The real refund can take more than the listed nodes (weapon-set and orphaned ones)
 			local gone = refundedNodes(spec.nodes[best.id])
 			local legal = #gone <= left
 			for _, id in ipairs(gone) do legal = legal and mayRefund(spec.nodes[id]) end
-			if not legal then break end
-			spec:DeallocNode(spec.nodes[best.id])
-			list[#list + 1] = { id = best.id, count = #gone }
-			left = left - #gone
+			if legal then
+				spec:DeallocNode(spec.nodes[best.id])
+				list[#list + 1] = { id = best.id, count = #gone }
+				left = left - #gone
+			else
+				never[best.id] = true
+			end
 		end
 		return list
 	end
 
 	-- Takes the notable with the best gain per point until the points are used
 	local function spend(budget, skip)
-		local adds, current = {}, nil
-		while budget > 0 do
-			local calc, out0 = build.calcsTab:GetMiscCalculator()
-			current = current or scoreOf(out0)
-			local best
+		local adds = {}
+		while budget > 0 and not (late() and #adds > 0) do
+			local open = {}
 			for _, n in ipairs(reachableNotables(math.min(budget, 7))) do
-				if n.type == "Notable" and (n.ascendancyName or "") == "" and not skip[n.id] then
-					local add = {}
-					for _, pn in ipairs(n.path) do add[pn] = true end
-					local ok, out = pcall(calc, { addNodes = add })
-					if ok and out and not Upgrade.breaks(baseOut, out) then
-						local gain = (scoreOf(out) - current) / #n.path
-						if gain > 0.02 and (not best or gain > best.gain) then best = { id = n.id, gain = gain, cost = #n.path, score = scoreOf(out) } end
-					end
-				end
+				if n.type == "Notable" and (n.ascendancyName or "") == "" and not skip[n.id] then open[#open + 1] = n end
 			end
-			if not best then break end
+			local best = bestOf(open, known.adds, function(n)
+				local add = {}
+				for _, pn in ipairs(n.path) do add[pn] = true end
+				return { addNodes = add }, #n.path
+			end)
+			if not best or best.gain <= 0.02 then break end
 			allocPassive(spec.nodes[best.id])
 			adds[#adds + 1] = best.id
-			budget, current = budget - best.cost, best.score
+			budget = budget - best.points
 		end
 		return adds, budget
 	end
@@ -4674,9 +4724,10 @@ function Upgrade.treePlans(params)
 		if #adds == 0 then return end
 		local roots = {}
 		for _, r in ipairs(refunds) do roots[#roots + 1] = r.id end
-		local added, removed = {}, {}
+		local added, removed, after = {}, {}, nil
 		local out = Upgrade.tryTree(function()
 			Upgrade.changeTree(roots, adds)
+			after = judge and judge() or nil
 			for id in pairs(spec.allocNodes) do if not before[id] then added[#added + 1] = id end end
 			for id in pairs(before) do if not spec.allocNodes[id] then removed[#removed + 1] = id end end
 		end)
@@ -4685,7 +4736,7 @@ function Upgrade.treePlans(params)
 		local key = table.concat(added, ",") .. "|" .. table.concat(removed, ",")
 		if #added == 0 or #removed > maxRefund or #added > points + #removed or seen[key] then return end
 		seen[key] = true
-		local step = Upgrade.step(goal, baseOut, out, { id = "tree_" .. (#plans + 1), points = #added - #removed, add = {}, remove = {}, apply = { refunds = roots, adds = adds } })
+		local step = Upgrade.step(goal, baseOut, out, { id = "tree_" .. (#plans + 1), points = #added - #removed, wholeBefore = judge and base.dps or nil, wholeAfter = after, add = {}, remove = {}, apply = { refunds = roots, adds = adds } })
 		if not step then return end
 		for i, id in ipairs(added) do step.add[i] = Upgrade.nodeInfo(id) end
 		for i, id in ipairs(removed) do step.remove[i] = Upgrade.nodeInfo(id, quiet) end
@@ -4712,7 +4763,7 @@ function Upgrade.treePlans(params)
 	table.sort(plans, byScore)
 	while #plans > 3 do table.remove(plans) end
 	build.calcsTab:BuildOutput()
-	return { goal = goal, points = points, refunds = maxRefund, unspentPoints = unspent, plans = plans, noChange = quietList }
+	return { goal = goal, points = points, refunds = maxRefund, unspentPoints = unspent, plans = plans, noChange = quietList, early = early or nil }
 end
 
 -- ---------------------------------------------------------------------------

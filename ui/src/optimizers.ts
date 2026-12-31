@@ -378,6 +378,13 @@ const pointCost = (p: TreePlan) =>
 const pointsWarning = (points: number, free: number) =>
   points > free ? `<p class="plan-detail text-caution" style="margin:0">Your level suggests about ${free} free point${free === 1 ? "" : "s"}. Check the number the game shows before you use a plan with ${points}.</p>` : "";
 
+/** Passives that help the other skills do not show in the main skill's DPS */
+function wholeLine(ctx: OptimizerCtx, p: TreePlan): string {
+  if (!p.wholeBefore || p.wholeAfter === undefined) return "";
+  const { fmtInt, fmtSignedPct } = ctx;
+  return `<div class="plan-detail" data-plan-whole><strong>Whole build (estimate): ${fmtInt(p.wholeBefore)} &rarr; ${fmtInt(p.wholeAfter)}</strong> (${fmtSignedPct((p.wholeAfter / p.wholeBefore - 1) * 100)})</div>`;
+}
+
 function renderPlanPassives(ctx: OptimizerCtx, r: NonNullable<SupportPlan["passives"]>): string {
   const p = r.plan;
   if (!p) return `<p class="plan-detail" id="plan-passives" style="margin:0">${r.points + r.refunds === 0 ? "No passives were planned. Allow at least one new point or one refund." : "No passive change helps here without breaking your resistances, attributes, Spirit or mana."}</p>`;
@@ -386,7 +393,8 @@ function renderPlanPassives(ctx: OptimizerCtx, r: NonNullable<SupportPlan["passi
     <div class="gem-advisor-row plan-step" id="plan-passives">
       <div>
         <strong>Passives.</strong> ${pointCost(p)}.
-        <div class="plan-numbers tabular"><span>On top of the supports: DPS <strong class="${deltaClass(p.dpsPct)}">${fmtSignedPct(p.dpsPct)}</strong></span><span>eHP <strong class="${deltaClass(p.ehpPct)}">${fmtSignedPct(p.ehpPct)}</strong></span><span>Weakest hit <strong class="${deltaClass(p.hitPct)}">${fmtSignedPct(p.hitPct)}</strong></span></div>
+        ${wholeLine(ctx, p)}
+        <div class="plan-numbers tabular"><span>On top of the supports: main skill DPS <strong class="${deltaClass(p.dpsPct)}">${fmtSignedPct(p.dpsPct)}</strong></span><span>eHP <strong class="${deltaClass(p.ehpPct)}">${fmtSignedPct(p.ehpPct)}</strong></span><span>Weakest hit <strong class="${deltaClass(p.hitPct)}">${fmtSignedPct(p.hitPct)}</strong></span></div>
         <div class="plan-detail">Take: ${passiveNames(ctx, p.add)}</div>
         ${p.remove.length ? `<div class="plan-detail">Refund: ${passiveNames(ctx, p.remove)}</div>` : ""}
       </div>
@@ -459,7 +467,7 @@ function renderSupportPlanResult(ctx: OptimizerCtx, p: SupportPlan): string {
     </div>`;
 }
 
-const WAIT_TEXT = "Testing supports on every skill. This takes longer than before, often 20 seconds and up to about a minute. Your build does not change until you apply the plan.";
+const WAIT_TEXT = "Testing supports on every skill, judged by your whole build. This often takes 30 seconds, and up to 2 minutes for a build with many skills. Your build does not change until you apply the plan.";
 
 /** The older search for one skill: cooldown, area, duration and other things that are not damage. */
 function renderMoreIdeas(ctx: OptimizerCtx): string {
@@ -527,7 +535,7 @@ export function renderSupportPlanner(ctx: OptimizerCtx): string {
           <label>New points <input id="passive-points" class="field-input field-xs" type="number" min="0" max="12" value="${esc(view.points || "0")}" style="width:62px" ${off} /></label>
           <label>Refunds allowed <input id="passive-refunds" class="field-input field-xs" type="number" min="0" max="8" value="${esc(view.refunds)}" style="width:62px" ${off} /></label>
         </div>
-        <p class="text-muted plan-detail" style="margin:4px 0 0">Passives are picked for your main skill, with the new supports in place. Keystones, jewel sockets, ascendancy passives and passives that give Rage or Glory are never refunded.</p>`
+        <p class="text-muted plan-detail" style="margin:4px 0 0">Passives are picked for your whole build, with the new supports in place. Keystones, jewel sockets, ascendancy passives and passives that give Rage or Glory are never refunded.</p>`
             : ""
         }
       </div>
@@ -555,7 +563,7 @@ export function renderSupportPlanner(ctx: OptimizerCtx): string {
         <button type="button" id="btn-find-plan" class="btn btn-sm btn-primary" ${nothing ? "disabled" : off}>${view.passives ? "Find My Supports and Passives" : "Find My Supports"}</button>
         ${nothing ? `<span class="plan-detail">Tick at least one skill.</span>` : ""}
       </div>
-      ${view.busy === "plan" ? `<p class="text-muted" role="status">${WAIT_TEXT}${view.passives ? " Passives add up to 20 seconds." : ""}</p>` : view.plan ? renderSupportPlanResult(ctx, view.plan) : ""}
+      ${view.busy === "plan" ? `<p class="text-muted" role="status">${WAIT_TEXT}${view.passives ? " With passives it can take up to 4 minutes, because supports and passives take turns until nothing gets better." : ""}</p>` : view.plan ? renderSupportPlanResult(ctx, view.plan) : ""}
       ${view.scope === "one" ? renderMoreIdeas(ctx) : ""}
       ${errorLine(ctx)}
     </section>`;
@@ -566,6 +574,7 @@ function renderPlan(ctx: OptimizerCtx, p: TreePlan, i: number): string {
     <div class="gem-advisor-row plan-step" data-tree-plan="${i}">
       <div>
         <strong>Plan ${i + 1}.</strong> ${pointCost(p)}.
+        ${wholeLine(ctx, p)}
         ${numbers(ctx, p)}
         <div class="plan-detail">Take: ${passiveNames(ctx, p.add)}</div>
         ${p.remove.length ? `<div class="plan-detail">Refund: ${passiveNames(ctx, p.remove)}</div>` : ""}
@@ -587,12 +596,13 @@ export function renderTreePlanner(ctx: OptimizerCtx): string {
     `<button type="button" class="seg-btn" data-tree-goal="${id}" aria-pressed="${view.goal === id}" ${off}>${label}</button>`;
   let body = `<p class="text-muted plan-detail">Type the number of points the game shows. Refunding takes back every passive that depends on it. Keystones, jewel sockets and ascendancy passives are left alone.</p>`;
   if (view.busy === "tree") {
-    body = `<p class="text-muted" role="status">Building connected plans. This takes up to 15 seconds.</p>`;
+    body = `<p class="text-muted" role="status">Building connected plans, judged by your whole build. This takes a few seconds, and up to 2 minutes for a build with many skills.</p>`;
   } else if (r) {
     body = `
       <div id="tree-plans" class="stack-gap" style="gap:6px">
         ${r.plans.map((p, i) => renderPlan(ctx, p, i)).join("") || `<p class="text-muted" style="margin:0">${r.points + r.refunds === 0 ? "Allow at least one new point or one refund." : "No plan helps this goal without breaking your resistances, attributes, Spirit or mana. Try more points or more refunds."}</p>`}
         ${pointsWarning(r.points, r.unspentPoints)}
+        ${r.early ? `<p class="plan-detail text-caution" style="margin:0">PathTune ran out of time and shows the best plans so far.</p>` : ""}
         ${
           r.noChange.length
             ? `<p class="text-muted plan-detail" style="margin:0"><strong>No change in DPS or eHP:</strong> ${r.noChange.map((n) => esc(n.name)).join(", ")}. These can still help in ways the numbers miss, such as speed, mana or comfort.</p>`

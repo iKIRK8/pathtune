@@ -3072,6 +3072,149 @@ Requires: Level 99, 280 (unmet) Str
         }
     }
 
+    // ---------- one ruler: supports, helpers and passives are all judged by the whole build ----------
+    const SOCKETS5: [&str; 8] = ["1", "2", "3", "4", "5", "6", "7", "8"];
+    /// `supported`, a "chain" build whose damage skills hold more supports, or one of the example builds
+    fn one_ruler(sup: &EngineSupervisor, kind: &str) {
+        match kind {
+            "full chain" => {
+                helpers(sup, "chain");
+                for (skill, list) in [("Cyclone", vec!["Heavy Swing"]), ("Engage", vec!["Charge Profusion I", "Rage I", "Heft"]), ("Eviscerate", vec!["Heft", "Heavy Swing"]),
+                    ("War Banner", vec!["Magnified Area I", "Prolonged Duration I"]), ("Berserk", vec!["Vitality I"])] {
+                    let at = group_of(sup, skill);
+                    for g in list { add_gem(sup, at, g); }
+                }
+            }
+            "invoker_monk" => golden(sup, kind),
+            _ => supported(sup, kind),
+        }
+    }
+    fn five() -> Value { json!({ "sockets": SOCKETS5.iter().map(|g| (g.to_string(), json!(5))).collect::<serde_json::Map<_, _>>() }) }
+    fn use_plan(sup: &EngineSupervisor, r: &Value) {
+        let mut op = json!({ "op": "apply_support_plan", "groups": r["apply"]["groups"], "one": false });
+        if r["apply"]["tree"].is_object() { op["tree"] = r["apply"]["tree"].clone(); }
+        sup.skill_action(op).unwrap();
+    }
+
+    /// No swap a player makes by hand may beat the plan without costing more mana or life, and a plan for a planned build may not take it back.
+    fn check_no_hand_swap_wins(kind: &str, sockets: Value, swaps: &[&str]) {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        one_ruler(&sup, kind);
+        let r = plan(&sup, sockets.clone());
+        let promised = r["whole"]["after"].as_f64().unwrap();
+        use_plan(&sup, &r);
+        let done = live_xml(&sup);
+        let used = whole(&sup, json!({}))["whole"].clone();
+        let now = used["dps"].as_f64().unwrap();
+        assert!((now / promised - 1.0).abs() < 0.001, "{kind}: {now}, promised {promised}");
+        let again = plan(&sup, sockets.clone());
+        assert!(again["whole"]["after"].as_f64().unwrap() >= now * 0.999, "{kind}: planned a good build down: {}", again["whole"]);
+        let snap = sup.get_snapshot().unwrap();
+        let groups = snap["skills"]["groups"].as_array().unwrap().clone();
+        for s in r["skills"].as_array().unwrap().iter().filter(|s| s["role"] == "damage") {
+            let at = s["groupIndex"].as_u64().unwrap();
+            let gems = groups[at as usize - 1]["gems"].as_array().unwrap();
+            for i in 1..gems.len() {
+                for new in swaps {
+                    if gems.iter().any(|g| g.to_string().contains(new)) { continue; }
+                    if sup.skill_action(json!({ "op": "replace_gem", "groupIndex": at, "gemIndex": i + 1, "gemName": new })).is_ok() {
+                        let w = whole(&sup, json!({}))["whole"].clone();
+                        let runs_out = |k: &str| w[k].as_f64().unwrap() < used[k].as_f64().unwrap().min(0.0) - 0.5;
+                        let x = if runs_out("manaNet") || runs_out("lifeNet") { 0.0 } else { w["dps"].as_f64().unwrap() };
+                        assert!(x <= now * 1.01, "{kind}: {new} instead of {} on {} gives {x}, the plan {now}", gems[i], s["name"]);
+                    }
+                    sup.load_xml(&done, kind).unwrap();
+                }
+            }
+        }
+    }
+    const MELEE: [&str; 6] = ["Heft", "Concentrated Area", "Heavy Swing", "Pure Brutality", "Rapid Attacks I", "Deliberation"];
+    #[test]
+    fn test_j01_no_hand_swap_wins_chain() { check_no_hand_swap_wins("chain", five(), &MELEE); }
+    #[test]
+    fn test_j01_no_hand_swap_wins_full_chain() { check_no_hand_swap_wins("full chain", five(), &MELEE); }
+    #[test]
+    fn test_j01_no_hand_swap_wins_warcry() { check_no_hand_swap_wins("warcry", five(), &MELEE); }
+    #[test]
+    fn test_j01_no_hand_swap_wins_charge() { check_no_hand_swap_wins("charge", five(), &MELEE); }
+    #[test]
+    fn test_j01_no_hand_swap_wins_totem() { check_no_hand_swap_wins("totem", five(), &MELEE); }
+    #[test]
+    fn test_j01_no_hand_swap_wins_curse() { check_no_hand_swap_wins("curse", five(), &["Elemental Focus", "Controlled Destruction", "Elemental Penetration", "Rapid Casting I"]); }
+    // Rage lifts the whole build more than the supports with the best number of their own
+    #[test]
+    fn test_j01_no_hand_swap_wins_monk() { check_no_hand_swap_wins("invoker_monk", json!({}), &["Rage III", "Elemental Armament II", "Heft", "Close Combat I"]); }
+    #[test]
+    fn test_j01_no_hand_swap_wins_minion() { check_no_hand_swap_wins("minion", five(), &["Elemental Focus", "Controlled Destruction", "Rapid Casting I", "Feeding Frenzy II"]); }
+
+    #[test]
+    fn test_j02_refunds_go_on_after_a_weapon_set_passive() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        sup.load_golden("witchhunter_xbow").unwrap();
+        let ask = json!({ "goal": "damage", "points": 0, "refunds": 4 });
+        assert!(!sup.tree_plan(ask.clone()).unwrap()["plans"].as_array().unwrap().is_empty());
+        // a weapon-set passive behind the cheapest refund: that one cannot be given back, the others still can
+        sup.tree_set_alloc_mode(1).unwrap();
+        sup.toggle_tree_node(28370).unwrap();
+        sup.tree_set_alloc_mode(0).unwrap();
+        let r = sup.tree_plan(ask).unwrap();
+        let plans = r["plans"].as_array().unwrap();
+        assert!(!plans.is_empty(), "{r}");
+        assert!(plans.iter().all(|p| p["remove"].as_array().unwrap().iter().all(|n| n["nodeId"] != 28370)), "{r}");
+    }
+
+    #[test]
+    fn test_j03_passives_are_judged_by_the_whole_build() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        supported(&sup, "chain");
+        let start = whole_dps(&sup, json!({}));
+        let r = sup.tree_plan(json!({ "goal": "damage", "points": 6, "refunds": 0 })).unwrap();
+        for p in r["plans"].as_array().unwrap() {
+            let (a, b) = (p["wholeBefore"].as_f64().unwrap(), p["wholeAfter"].as_f64().unwrap());
+            assert!((a / start - 1.0).abs() < 0.001 && b > a, "{start} {p}");
+            sup.tree_apply_plan(p["apply"].clone()).unwrap();
+            let now = whole_dps(&sup, json!({}));
+            assert!((now / b - 1.0).abs() < 0.001, "{now} {p}");
+            sup.undo().unwrap();
+        }
+        assert!(!r["plans"].as_array().unwrap().is_empty(), "{r}");
+        // one skill: the main skill's own damage is the whole build
+        golden(&sup, "invoker_monk");
+        assert!(sup.tree_plan(json!({ "goal": "damage", "points": 3, "refunds": 0 })).unwrap()["plans"].is_array());
+    }
+
+    /// Supports and passives in turns give at least what a player gets by using one planner after the other.
+    fn check_turns(kind: &str) {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        one_ruler(&sup, kind);
+        let start = whole_dps(&sup, json!({}));
+        let both = plan(&sup, json!({ "passives": { "goal": "damage", "points": 4, "refunds": 4 } }));
+        let after = both["whole"]["after"].as_f64().unwrap();
+        assert!((both["whole"]["before"].as_f64().unwrap() / start - 1.0).abs() < 0.001, "{}", both["whole"]);
+        let before = live_xml(&sup);
+        use_plan(&sup, &both);
+        let now = whole_dps(&sup, json!({}));
+        assert!((now / after - 1.0).abs() < 0.001, "{kind}: {now}, promised {after}");
+        sup.load_xml(&before, kind).unwrap();
+        // by hand: the supports first, or the supports of the plan, and then the passives for them
+        for gems in [plan(&sup, json!({})), json!({ "apply": { "groups": both["apply"]["groups"] } })] {
+            use_plan(&sup, &gems);
+            let tree = sup.tree_plan(json!({ "goal": "damage", "points": 4, "refunds": 4 })).unwrap();
+            if let Some(p) = tree["plans"].get(0) { sup.tree_apply_plan(p["apply"].clone()).unwrap(); }
+            let steps = whole_dps(&sup, json!({}));
+            assert!(after >= steps * 0.995, "{kind}: together {after}, one after the other {steps}");
+            sup.load_xml(&before, kind).unwrap();
+        }
+    }
+    #[test]
+    fn test_j04_turns_chain() { check_turns("chain"); }
+    #[test]
+    fn test_j04_turns_monk() { check_turns("invoker_monk"); }
+    #[test]
+    fn test_j04_turns_curse() { check_turns("curse"); }
+    #[test]
+    fn test_j04_turns_charge() { check_turns("charge"); }
+
     #[test]
     fn test_f07_refuses_a_sixth_support() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();

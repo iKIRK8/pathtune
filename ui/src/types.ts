@@ -317,6 +317,9 @@ export interface TreePlan {
   dpsPct: number;
   ehpPct: number;
   hitPct: number;
+  /** The whole-build estimate, when the plan was judged by it */
+  wholeBefore?: number;
+  wholeAfter?: number;
   add: PlanNode[];
   remove: PlanNode[];
   apply: { refunds: number[]; adds: number[] };
@@ -377,6 +380,8 @@ export interface TreePlans {
   unspentPoints: number;
   plans: TreePlan[];
   noChange: PlanNode[];
+  /** The time ran out before every passive was tried */
+  early?: boolean;
 }
 
 export interface BudgetPlan {

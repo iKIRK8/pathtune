@@ -47,7 +47,8 @@ return function(Upgrade, h)
 		end
 	end
 	-- `lists` holds pairs from H.modsOf. The settings are those of the moment the calculator is made.
-	function H.calculator(gi)
+	-- `tree`: passives to add or remove for it, as PoB's own calculators take them
+	function H.calculator(gi, tree)
 		local tab, calcs = build.configTab, build.calcsTab.calcs
 		local function as(fn, ...)
 			local keep = build.mainSocketGroup
@@ -60,7 +61,7 @@ return function(Upgrade, h)
 		local _, pdb, edb, mdb = as(calcs.initEnv, build, "CALCULATOR")
 		local env
 		local function run()
-			env = calcs.initEnv(build, "CALCULATOR", nil, { cachedPlayerDB = pdb, cachedEnemyDB = edb, cachedMinionDB = mdb, env = env, accelerate = env and REUSE or nil })
+			env = calcs.initEnv(build, "CALCULATOR", tree, { cachedPlayerDB = pdb, cachedEnemyDB = edb, cachedMinionDB = mdb, env = env, accelerate = env and REUSE or nil })
 			env.triggerSourceCache = {}
 			if H.failAt then
 				H.failAt = H.failAt - 1
@@ -130,7 +131,7 @@ return function(Upgrade, h)
 		return gm and h.stripColorCodes(gm.nameSpec or (effectOf(gm) or {}).name or "Skill") or "Skill"
 	end
 	local function calcFor(S, gi, lists)
-		S.calcs[gi] = S.calcs[gi] or H.calculator(gi)
+		S.calcs[gi] = S.calcs[gi] or H.calculator(gi, S.tree)
 		S.tried = S.tried + 1
 		return S.calcs[gi](lists)
 	end
@@ -509,6 +510,13 @@ return function(Upgrade, h)
 		end)
 	end
 
+	-- The same number with other passives. Nothing but the text of the gems is remembered from one tree to the next.
+	function H.wholeWith(ctx, tree, A)
+		local S = session(ctx)
+		S.tree, S.calcs, S.recs, S.memo = tree, {}, {}, {}
+		return H.whole(ctx, A)
+	end
+
 	-- ---------- each skill's job ----------
 	-- What the rest of the build loses when skill gi is switched off: shares of the whole build's damage and toughness
 	function H.effect(ctx, gi, A, whole)
@@ -633,8 +641,8 @@ return function(Upgrade, h)
 		return out
 	end
 	-- Chooses supports for `helpers` by what the whole build gains. Leaves every skill's best set in its group and in T.top.
-	-- P: the planner's own functions, and P.A (the fight, as for H.whole) and P.seconds (the time it may take).
-	-- shortcut: the supports of the damage skills are chosen before, so one that only pays with a changed helper is not found
+	-- P: the planner's own functions, P.fight() (the fight as for H.whole, with the gems of this moment), P.seconds (the time it may take)
+	-- and P.damage: damage skills that already have the best set for themselves in T.top. They take part with the supports on their short list.
 	function H.search(ctx, helpers, req, P)
 		local began, early, tried, done = os.clock(), false, 0, {}
 		local function late()
@@ -667,11 +675,21 @@ return function(Upgrade, h)
 			end
 			set(T, list)
 		end
+		local all = { unpack(P.damage) }
+		for _, T in ipairs(helpers) do all[#all + 1] = T end
+		for _, T in ipairs(P.damage) do
+			for _, c in ipairs(T.fixed) do c.stays = c.stays or "" end
+			T.stay, T.open, T.feeds, T.own = T.fixed, T.short, {}, T.top
+			set(T, T.usable and T.current or T.top.list)
+		end
 
 		quietly(ctx, function(S)
-			local A = P.A
+			local fights = {}
 			local function whole(fixed)
 				tried = tried + 1
+				local key = gemKey(ctx.main)
+				local A = fights[key] or P.fight()
+				fights[key] = A
 				return evaluate(S, ctx, { parryEvery = A.parryEvery, mainRage = num(A.mainRage), flatRage = num(A.flatRage), fixed = fixed, all = {} })
 			end
 			local base = { [true] = whole(true), [false] = whole(false) }
@@ -694,14 +712,22 @@ return function(Upgrade, h)
 				return bad and -math.huge or s, poor and s or -math.huge
 			end
 			local function forget() S.recs, S.memo = {}, {} end
-			-- With the attributes and Spirit of the full calculation, for this skill and the main one
+			-- With the attributes and Spirit of the full calculation, for this skill, the main one and one skill for each weapon set
+			local perSet, seenSet = {}, {}
+			for _, V in ipairs(ctx.skills) do
+				local key = tostring(V.grp.set1) .. tostring(V.grp.set2) .. tostring(V.grp.set3)
+				if not seenSet[key] then seenSet[key] = true perSet[#perSet + 1] = V end
+			end
 			local function solid(T)
-				for _, V in ipairs({ T, ctx.mainSkill }) do
+				local check = { T, ctx.mainSkill }
+				for _, V in ipairs(perSet) do if V ~= T and V ~= ctx.mainSkill then check[#check + 1] = V end end
+				for _, V in ipairs(check) do
 					local out, act = P.calculate(V.gi)
 					if not out or Upgrade.breaks(V.out, out, true) then return false end
 					local f = P.facts(out, act)
 					if f.mana > f.manaPool and f.mana > V.now.mana * 1.001 then return false end
 					if V == T and P.harms(ctx, T, f) then return false end
+					if V == T and T.own and not P.lasts(ctx, T, f, req, T.bare, T.own.ok) then return false end
 				end
 				return true
 			end
@@ -775,12 +801,12 @@ return function(Upgrade, h)
 				done[#done].dps = whole(false).dps
 			end
 			local function undo(n) while #done > n do local x = table.remove(done) set(x.T, x.was) end forget() end
-			-- One swap at a time on one skill, until nothing helps. `held` is a support that has to stay for now.
+			-- One swap at a time on one skill, until nothing helps. `held` is a support of a helper that has to stay for now; then only the helpers move.
 			local function improve(held)
 				local any, moved = false, true
 				while moved and not late() do
 					moved = false
-					for _, T in ipairs(helpers) do
+					for _, T in ipairs(held and helpers or all) do
 						local banned, again = {}, true
 						while again and not late() do
 							again = false
@@ -816,8 +842,17 @@ return function(Upgrade, h)
 				return any
 			end
 			-- Again from the start when something changed: with other supports beside it, another list may win
+			for _, T in ipairs(P.damage) do
+				if T.set ~= T.top.list then
+					local cur, list = score(false), T.set
+					P.put(T, T.top.list)
+					local better = score(false) > cur + TINY and solid(T)
+					P.put(T, list)
+					if better then accept(T, T.top.list) end
+				end
+			end
 			for _ = 1, ROUNDS do
-				for _, T in ipairs(helpers) do shortlist(T) end
+				for _, T in ipairs(all) do shortlist(T) end
 				local any = improve()
 				-- a support that feeds another skill may only pay after the rest has settled around it
 				for _, T in ipairs(helpers) do
@@ -850,7 +885,7 @@ return function(Upgrade, h)
 		local whole
 		while true do
 			ctx.hm = nil
-			whole = H.whole(ctx, P.A)
+			whole = H.whole(ctx, P.fight(true))
 			local last = done[#done]
 			if not last then break end
 			local fine = math.abs(whole.dps - last.dps) <= 0.001 * last.dps
@@ -863,10 +898,10 @@ return function(Upgrade, h)
 			done[#done] = nil
 			set(last.T, last.was)
 		end
-		for _, T in ipairs(helpers) do
+		for _, T in ipairs(all) do
 			local out, act = P.calculate(T.gi)
 			T.top = { list = T.set, f = P.facts(out, act) }
-			if #T.set < T.sockets and T.poor then T.notes[#T.notes + 1] = "A socket stays empty. The support that would help there uses more Mana than you get back." end
+			if not T.own and #T.set < T.sockets and T.poor then T.notes[#T.notes + 1] = "A socket stays empty. The support that would help there uses more Mana than you get back." end
 			T.live, T.set = T.top.f, nil
 		end
 		return { early = early, tried = tried, whole = whole }

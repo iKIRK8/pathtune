@@ -188,7 +188,8 @@ return function(Upgrade, h)
 		for _, l in ipairs(select(2, Upgrade.supportStats(ge))) do rows[#rows + 1] = read(l) end
 		return rows
 	end
-	local function buildRows()
+	local function buildRows(tree)
+		local more, less = tree and tree.addNodes or {}, tree and tree.removeNodes or {}
 		local rows = {}
 		local function add(src, line)
 			local r = read(line)
@@ -203,8 +204,9 @@ return function(Upgrade, h)
 			end
 		end
 		for _, n in pairs(build.spec.allocNodes) do
-			for _, l in ipairs(n.sd or {}) do add(n.dn, l) end
+			for _, l in ipairs(not less[n] and n.sd or {}) do add(n.dn, l) end
 		end
+		for n in pairs(more) do for _, l in ipairs(n.sd or {}) do add(n.dn, l) end end
 		return rows
 	end
 
@@ -399,14 +401,15 @@ return function(Upgrade, h)
 
 	local function rageIncome(ctx)
 		local M = ctx.mainSkill
-		local r = { perSec = 0, flat = 0, sources = {}, unsure = {}, others = {}, max = M and M.now.maxRage or 0 }
+		local f = M and (M.live or M.now)
+		local r = { perSec = 0, flat = 0, sources = {}, unsure = {}, others = {}, max = M and f.maxRage or 0 }
 		local function add(row, src)
 			if row.res ~= "rage" or row.dir == "uses" then return end
 			local t = M and M.act.skillTypes or {}
 			local works = (row.per == "melee hit" and t[SkillType.Melee] and t[SkillType.Attack]) or (row.per == "hit" and t[SkillType.Attack])
 			local text = src .. ": " .. row.line
-			if works and not row.cond and M.now.dps > 0 then
-				r.perSec = r.perSec + row.n * hitsThatCount(M.now)
+			if works and not row.cond and f.dps > 0 then
+				r.perSec = r.perSec + row.n * hitsThatCount(f)
 				r.sources[#r.sources + 1] = text
 			elseif row.dir == "gives" and row.per == "second" and not row.cond then
 				r.perSec, r.flat = r.perSec + row.n, r.flat + row.n
@@ -1052,6 +1055,7 @@ return function(Upgrade, h)
 				end
 			end
 		end
+		T.fixed, T.short, T.usable = fixed, short, nil
 		local seen, good = {}, {}
 		local function eval(list)
 			local key = keyOf(list)
@@ -1076,7 +1080,9 @@ return function(Upgrade, h)
 		end
 		for _, x in ipairs(fixed) do if not x.now then whole = false end end
 		if whole and #current <= T.sockets then
-			keep(eval(current))
+			local x = eval(current)
+			keep(x)
+			T.usable = x and x.ok and not x.harm
 			T.currentKey = keyOf(current)
 		end
 		local beam = { first }
@@ -1434,12 +1440,19 @@ return function(Upgrade, h)
 		local after
 		if whole then
 			ctx.hm, ctx.rage = nil, rageIncome(ctx)
-			local late = fight(ctx, params)
-			if noHelpers then after = { whole = Upgrade.H.whole(ctx, late) } for _, T in ipairs(helpers) do T.top = { list = T.current, f = T.now } T.notes, T.sockets = {}, #T.current end
-			else
-				after = Upgrade.H.search(ctx, helpers, req, { A = late, seconds = tonumber(params.helperSeconds) or 60, put = put, familyIn = familyIn, candidates = candidates,
-					calculate = calculate, facts = facts, harms = harms, room = function(T) return math.min(MAX_SUPPORTS, MAX_GEMS - T.actives) end })
+			if noHelpers then for _, T in ipairs(helpers) do T.top = { list = T.current, f = T.now } T.notes, T.sockets = {}, #T.current end end
+			-- How the main skill fills Rage with the supports it has at this moment
+			local M = ctx.mainSkill
+			local function now(exact)
+				if exact then M.live = facts(calculate(M.gi)) elseif M.top and M.quick then M.live = M.quick() or M.live end
+				ctx.rage = rageIncome(ctx)
+				return fight(ctx, params)
 			end
+			-- The best set for a skill alone is not always the best one for the build, so the damage skills the estimate counts are part of this search
+			local counted, share = {}, Upgrade.H.whole(ctx, now(true)).share
+			for _, T in ipairs(todo) do if not T.failed and (T == M or share[T.gi] or whole.share[T.gi]) then counted[#counted + 1] = T end end
+			after = Upgrade.H.search(ctx, noHelpers and {} or helpers, req, { fight = now, damage = counted, seconds = tonumber(params.helperSeconds) or 60, put = put, familyIn = familyIn, candidates = candidates,
+				calculate = calculate, facts = facts, harms = harms, lasts = lasts, room = function(T) return math.min(MAX_SUPPORTS, MAX_GEMS - T.actives) end })
 			ctx.tried = ctx.tried + num(after.tried)
 		end
 
@@ -1820,25 +1833,73 @@ return function(Upgrade, h)
 		return res
 	end
 
+	-- For the passive planner: a function that gives the damage of the whole build with other passives ({ addNodes, removeNodes }, or nil for the tree as it is).
+	-- Nil when the build has one skill: then the main skill's own damage says the same. `quick` skips the search for the best rhythm; compare it only with another quick one.
+	function Upgrade.wholeJudge(params)
+		local function parts()
+			local list = {}
+			for _, grp in ipairs(build.skillsTab.socketGroupList) do for _, gm in ipairs(grp.gemList) do list[#list + 1] = { gm = gm, set = gm.statSet } end end
+			return list
+		end
+		local function put(list) for _, x in ipairs(list) do x.gm.statSet = x.set end end
+		-- a skill that opens on a part without damage is measured on another part, but only in here
+		local shown = parts()
+		local ctx = prepare()
+		local used = parts()
+		put(shown)
+		local M = ctx.mainSkill
+		if not M or #ctx.skills < 2 then return nil end
+		return function(tree, quick)
+			put(used)
+			local ok, res = pcall(function()
+				local out, env = Upgrade.H.calculator(M.gi, tree)()
+				ctx.rows, M.live = buildRows(tree), facts(out, env.player.mainSkill)
+				ctx.rage = rageIncome(ctx)
+				local A = fight(ctx, params)
+				A.fixed = quick
+				return Upgrade.H.wholeWith(ctx, tree, A).dps
+			end)
+			put(shown)
+			if not ok then error(res, 0) end
+			return res
+		end
+	end
+
 	-- ---------- supports and passives in one plan ----------
 	-- Supports first, then the passives that suit those supports, then the supports again with the new passives in place.
+	-- They take turns until the whole build stops getting better.
+	local TURNS, TURN_SECONDS = 3, 120
 	local function together(params)
 		local want = params.passives
+		local goal, began = want.goal or "damage", os.clock()
 		local first = safely(function() return plan(params, true) end)
 		if first.emptyReason then return first end
-		local trees = safely(function()
-			for _, g in ipairs(first.apply.groups) do
-				local grp, list = plannedGems(g)
-				grp.gemList = list
-				build.skillsTab:ProcessSocketGroup(grp)
-			end
-			build.calcsTab:BuildOutput()
-			return Upgrade.treePlans({ goal = want.goal or "damage", points = want.points, refunds = want.refunds })
-		end)
-		local tree = trees.plans[1]
-		local res = first
+		local known, groups = { adds = {}, refunds = {} }, first.apply.groups
+		local res, tree, trees, last, top
+		for turn = 1, TURNS do
+			if turn > 1 and os.clock() - began > TURN_SECONDS then break end
+			local now = safely(function()
+				for _, g in ipairs(groups) do
+					local grp, list = plannedGems(g)
+					grp.gemList = list
+					build.skillsTab:ProcessSocketGroup(grp)
+				end
+				build.calcsTab:BuildOutput()
+				return Upgrade.treePlans({ goal = goal, points = want.points, refunds = want.refunds, parryEvery = params.parryEvery, known = known })
+			end)
+			trees = trees or now
+			local new = now.plans[1]
+			local key = new and table.concat(new.apply.refunds, ",") .. "|" .. table.concat(new.apply.adds, ",")
+			if not new or key == last then break end
+			last = key
+			local r = Upgrade.withTree(new.apply.refunds, new.apply.adds, function() return safely(function() return plan(params) end) end)
+			local w = r.whole
+			local gain = w and Upgrade.score(goal, { dps = first.whole.before, tough = first.whole.ehpBefore, hit = first.whole.ehpBefore }, { dps = w.after, tough = w.ehpAfter, hit = w.ehpAfter })
+			if res and not (gain and gain > top + 0.1) then break end
+			res, tree, top, groups = r, new, gain, r.apply.groups
+			if not gain then break end
+		end
 		if tree then
-			res = Upgrade.withTree(tree.apply.refunds, tree.apply.adds, function() return safely(function() return plan(params) end) end)
 			-- "Before" is the build as it is, not the build with the new passives
 			local was = {}
 			for _, k in ipairs(first.skills) do was[k.groupIndex] = k end
