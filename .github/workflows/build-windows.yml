@@ -140,12 +140,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.3.5-beta)
+      - name: Publish GitHub Release (v2.3.6-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.3.5-beta"
+          $tag = "v2.3.6-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -157,17 +157,17 @@ jobs:
             @(
               "**PathTune $tag - Windows Installer (Ready to Share)**"
               ""
-              "What's new in ``v2.3.5-beta``:"
-              "- **Right number under every label** - We checked PathTune's numbers against Path of Building and fixed 26 that were wrong or unclear. Deflection always showed 0. Crit damage showed 2% instead of 200%. Minion skills showed your own crit, speed and hit chance instead of the minion's."
-              "- **Skills judged by their real hit** - Some skills have several parts, and guided builds counted only the first one. Vine Arrow was judged without its vines, Tornado Shot without its tornado. For 17 skills, guided builds now count the strongest part that always hits, and tell you which part that is. Rolling Slam is back in the list."
-              "- **Maximum resistance** - PathTune did not read your real maximum resistance, so it could suggest a change that cost you resistance you still needed. Fixed."
-              "- **Immune means immune** - With Chaos Inoculation, chaos resistance and chaos max hit now say Immune."
-              "- **Good to know** - Only one part of a skill is counted at a time. Imported builds keep the part you chose in Path of Building, and you can change it in Skills. For a few skills, such as Rain of Arrows, Path of Building uses a fixed hit rate, so speed may be worth more or less in the game than shown."
+              "What's new in ``v2.3.6-beta``:"
+              "- **New look: Swiss Monograph (Light) & Anodized Patchbay (Dark)** - Opens in warm newsprint light with cobalt and ink architectural grid lines. One click in the top bar switches to Anodized dark mode with recessed OLED readouts and tungsten amber/mint highlights."
+              "- **Cleaner layout & top utility bar** - Undo, Redo, Save, Try Changes, Sound, Theme, PoB 2 status, and Check Item now sit in one persistent top bar. Removed the duplicate Import button and numbered the sidebar tabs 01-08."
+              "- **Signal-chain Skills & LED/Caliper Resistances** - Each skill group shows a horizontal wired signal-chain strip (CH 01, CH 02...). Resistance meters scale to each element's real max cap (with lock icons and Immune badge)."
+              "- **Themed Passive Tree, bundled fonts & new icon** - Passive Tree canvas switches cleanly between Swiss newsprint grid and OLED dot-matrix. Bundled IBM Plex Sans and Mono locally (no external CDNs), tightened tactile relay clicks, and added a new geometric PathTune icon."
+              "- **No engine changes** - Path of Building 2 calculations and 0.0000% golden parity are unchanged."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.3.5_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.3.6_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; the installer is not signed, so Windows SmartScreen may appear: click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.3.5`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.3.6`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }
