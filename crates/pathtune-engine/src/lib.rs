@@ -2625,6 +2625,227 @@ Requires: Level 99, 280 (unmet) Str
         assert_eq!(check_states(&sup, 1), check_states(&fresh, 1));
     }
 
+    fn add_group(sup: &EngineSupervisor, gems: &[&str]) -> u64 {
+        let snap = sup.skill_action(json!({ "op": "create_group", "label": "" })).unwrap();
+        let at = snap["skills"]["groups"].as_array().unwrap().len() as u64;
+        for g in gems { add_gem(sup, at, g); }
+        at
+    }
+
+    const RAGE_SWORD: &str = "Rarity: RARE\nRage Sword\nGreatsword\nImplicits: 0\nAdds 50 to 90 Physical Damage\n+200 to Strength\n+200 to Dexterity\n+200 to Intelligence\nGain 3 Rage on Melee Hit";
+    const SMALL_SWORD: &str = "Rarity: RARE\nSmall Sword\nShortsword\nImplicits: 0\nAdds 50 to 90 Physical Damage";
+
+    /// Builds with helpers, one for every kind of job. Parry is no gem: the two swords of the second weapon set grant it.
+    fn helpers(sup: &EngineSupervisor, kind: &str) {
+        let weapon = |raw: &str, slot: &str| { sup.equip_item(raw, Some(slot)).unwrap(); };
+        match kind {
+            "chain" | "chain without swords" | "warcry" => {
+                duelist(sup);
+                // groups: 1 Cyclone, 2 Engage or Intimidate, 3 Eviscerate or Infernal Cry
+                for g in [3, 2] { sup.skill_action(json!({ "op": "delete_group", "groupIndex": g })).unwrap(); }
+                weapon(RAGE_SWORD, "Weapon 1");
+                if kind.starts_with("chain") {
+                    if kind == "chain" { for slot in ["Weapon 1 Swap", "Weapon 2 Swap"] { weapon(SMALL_SWORD, slot); } }
+                    for g in [["Engage"], ["Eviscerate"], ["War Banner"], ["Berserk"]] { add_group(sup, &g); }
+                    let at = group_of(sup, "Eviscerate");
+                    sup.skill_action(json!({ "op": "set_gem_stats", "groupIndex": at, "gemIndex": 1, "quality": 20 })).unwrap();
+                } else {
+                    for g in [["Intimidate"], ["Infernal Cry"]] { add_group(sup, &g); }
+                }
+            }
+            "curse" => {
+                golden(sup, "stormweaver_spark");
+                for g in ["Elemental Weakness", "Barkskin", "Ghost Dance", "Fireball"] { add_group(sup, &[g]); }
+            }
+            "minion" => {
+                golden(sup, "stormweaver_spark");
+                for g in ["Skeletal Sniper", "Raging Spirits"] { add_group(sup, &[g]); }
+            }
+            "totem" => {
+                golden(sup, "titan_warrior");
+                add_group(sup, &["Shockwave Totem"]);
+            }
+            "charge" => {
+                golden(sup, "titan_warrior");
+                for g in ["Boneshatter", "Spell Totem"] { add_group(sup, &[g]); }
+            }
+            _ => panic!("no build {kind}"),
+        }
+        // PoB fills in default fields the first time a new build is loaded again
+        sup.load_xml(&live_xml(sup), kind).unwrap();
+    }
+    const HELPER_BUILDS: [&str; 6] = ["chain", "warcry", "curse", "minion", "totem", "charge"];
+
+    fn group_of(sup: &EngineSupervisor, name: &str) -> u64 {
+        let r = sup.support_plan(json!({ "mode": "check" })).unwrap();
+        job(&r, name)["groupIndex"].as_u64().unwrap()
+    }
+    fn job(r: &Value, name: &str) -> Value {
+        r["skills"].as_array().unwrap().iter().find(|s| s["name"].as_str().unwrap().starts_with(name)).unwrap_or_else(|| panic!("no {name}: {}", r["skills"])).clone()
+    }
+    fn has(list: &Value, what: &str) -> bool { list.as_array().is_some_and(|l| l.iter().any(|x| x == what)) }
+    fn whole(sup: &EngineSupervisor, params: Value) -> Value {
+        let mut p = params;
+        p["mode"] = json!("check");
+        let r = sup.support_plan(p).unwrap();
+        // JSON has no way to write NaN or infinity, so a bad number arrives as null or text
+        for k in ["dps", "ehp", "busy", "manaNet", "lifeNet"] { assert!(r["whole"][k].is_number(), "{k}: {}", r["whole"]); }
+        assert!((0.0..=1.0).contains(&r["whole"]["busy"].as_f64().unwrap()), "{}", r["whole"]);
+        r
+    }
+    fn whole_dps(sup: &EngineSupervisor, params: Value) -> f64 { whole(sup, params)["whole"]["dps"].as_f64().unwrap() }
+
+    #[test]
+    fn test_h02_jobs() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        // the only skills PathTune may call "not measured" here
+        let unmeasured = ["Overwhelming Presence"];
+        for kind in HELPER_BUILDS {
+            helpers(&sup, kind);
+            let r = whole(&sup, json!({}));
+            for s in r["skills"].as_array().unwrap() {
+                println!("{kind}: {} = {} also {} serves {}: {}", s["name"], s["job"], s["also"], s["serves"], s["jobText"]);
+                assert!(s["job"] != "unmeasured" || unmeasured.contains(&s["name"].as_str().unwrap()), "{kind}: {s}");
+                assert!(s["missing"].is_null() || kind == "charge", "{s}");
+            }
+            let is = |name: &str, want: &str| assert_eq!(job(&r, name)["job"], want, "{kind}: {}", job(&r, name));
+            match kind {
+                "chain" => {
+                    is("Cyclone", "damage");
+                    is("Engage", "feeds");
+                    assert!(has(&job(&r, "Engage")["serves"], "Eviscerate"));
+                    is("Eviscerate", "damage");
+                    is("War Banner", "strengthens");
+                    is("Berserk", "strengthens");
+                }
+                "warcry" => { is("Intimidate", "weakens"); is("Infernal Cry", "strengthens"); }
+                "curse" => {
+                    is("Elemental Weakness", "weakens");
+                    is("Barkskin", "protects");
+                    is("Ghost Dance", "protects");
+                    is("Fireball", "damage");
+                }
+                "minion" => { is("Skeletal Sniper", "damage"); assert!(!r["whole"]["notCounted"].as_array().unwrap().is_empty()); }
+                "totem" => { is("Sunder", "damage"); assert!(has(&job(&r, "Shockwave Totem")["also"], "damage")); }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
+    fn test_h03_broken_chain() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "chain");
+        let engage = group_of(&sup, "Engage");
+        sup.skill_action(json!({ "op": "toggle_group", "groupIndex": engage, "enabled": false })).unwrap();
+        let r = whole(&sup, json!({}));
+        assert_eq!(job(&r, "Eviscerate")["missing"], "Frenzy Charge", "{r}");
+        assert_eq!(r["whole"]["needsParry"], false);
+        helpers(&sup, "chain without swords");
+        let r = whole(&sup, json!({}));
+        assert_eq!(job(&r, "Engage")["missing"], "Parry", "{r}");
+    }
+
+    #[test]
+    fn test_h03b_settings_survive() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "warcry");
+        sup.set_config(json!({ "key": "conditionEnemyIntimidated", "value": true })).unwrap();
+        sup.set_config(json!({ "key": "multiplierRage", "value": 30 })).unwrap();
+        let (xml, good) = (live_xml(&sup), whole(&sup, json!({})));
+        // stopped at every third calculation: while reading the skills, in the whole-build number, in the jobs
+        let mut stops = 0;
+        for at in (1..).step_by(3) {
+            let Err(err) = sup.support_plan(json!({ "mode": "check", "failAt": at })) else { break };
+            assert!(format!("{err:?}").contains("Stopped by a test"), "{at}: {err:?}");
+            assert_eq!(live_xml(&sup), xml, "stopped at {at}");
+            assert_eq!(whole(&sup, json!({ "again": at })), good, "stopped at {at}");
+            stops += 1;
+        }
+        assert!(stops >= 5, "{stops}");
+    }
+
+    #[test]
+    fn test_h04_parry_time() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "chain");
+        let d: Vec<f64> = [json!(false), json!(10), json!(5), json!(2)].iter().map(|p| whole_dps(&sup, json!({ "parryEvery": p }))).collect();
+        println!("{d:?}");
+        assert!(d.windows(2).all(|w| w[1] > w[0]), "{d:?}");
+        assert_eq!(whole(&sup, json!({}))["whole"], whole(&sup, json!({ "parryEvery": 10 }))["whole"], "no answer means 10 seconds");
+        assert_eq!(whole(&sup, json!({}))["whole"]["needsParry"], true);
+        helpers(&sup, "warcry");
+        let same: Vec<f64> = [json!(false), json!(10), json!(5), json!(2)].iter().map(|p| whole_dps(&sup, json!({ "parryEvery": p }))).collect();
+        assert!(same.iter().all(|x| *x == same[0]), "{same:?}");
+        assert_eq!(whole(&sup, json!({}))["whole"]["needsParry"], false);
+    }
+
+    #[test]
+    fn test_h04b_player_settings() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "warcry");
+        let plain = whole_dps(&sup, json!({}));
+        sup.set_config(json!({ "key": "conditionEnemyIntimidated", "value": true })).unwrap();
+        assert_eq!(whole_dps(&sup, json!({})), plain, "a ticked effect of the warcry is not counted twice");
+        let cry = group_of(&sup, "Intimidate");
+        sup.skill_action(json!({ "op": "toggle_group", "groupIndex": cry, "enabled": false })).unwrap();
+        // now nothing in the build causes it, so the player's own tick counts all the time and no time goes into shouting
+        sup.set_config(json!({ "key": "conditionEnemyIntimidated", "value": false })).unwrap();
+        let tough = |r: Value| r["whole"]["ehp"].as_f64().unwrap();
+        let without = tough(whole(&sup, json!({})));
+        sup.undo().unwrap();
+        sup.undo().unwrap();
+        assert!(without < tough(whole(&sup, json!({}))) * 0.95, "the warcry itself is counted");
+        sup.set_config(json!({ "key": "multiplierRage", "value": 20 })).unwrap();
+        let rage = whole_dps(&sup, json!({}));
+        sup.set_config(json!({ "key": "multiplierRage", "value": 0 })).unwrap();
+        assert_eq!(rage, whole_dps(&sup, json!({})));
+    }
+
+    #[test]
+    fn test_h04c_bursts() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "chain");
+        let at = group_of(&sup, "Eviscerate");
+        for (quality, strikes) in [(20, 12.0), (0, 9.0)] {
+            sup.skill_action(json!({ "op": "set_gem_stats", "groupIndex": at, "gemIndex": 1, "quality": quality })).unwrap();
+            let b = whole(&sup, json!({ "parryEvery": 2 }))["whole"]["bursts"][0].clone();
+            assert_eq!(b["name"], "Eviscerate");
+            assert_eq!(b["hits"], strikes, "{b}");
+        }
+        // its Mana is paid each time it fires
+        let mana = |p: Value| whole(&sup, json!({ "parryEvery": p }))["whole"]["manaNet"].as_f64().unwrap();
+        assert!(mana(json!(2)) < mana(json!(false)));
+    }
+
+    #[test]
+    fn test_h04d_two_jobs() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "charge");
+        let b = job(&whole(&sup, json!({})), "Boneshatter");
+        assert!(b["job"] == "damage" && has(&b["also"], "feeds") && has(&b["serves"], "Spell Totem"), "{b}");
+    }
+
+    #[test]
+    fn test_h04e_no_boss_chosen() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "chain");
+        sup.set_config(json!({ "key": "enemyIsBoss", "value": "None" })).unwrap();
+        let r = whole(&sup, json!({}));
+        assert!(job(&r, "War Banner")["uptime"].as_f64().unwrap() > 0.0, "{r}");
+    }
+
+    #[test]
+    fn test_h04f_curse_costs_time() {
+        let sup = EngineSupervisor::discover(repo_root()).unwrap();
+        helpers(&sup, "curse");
+        let with = whole(&sup, json!({}))["whole"].clone();
+        assert!(with["busy"].as_f64().unwrap() > 0.0, "{with}");
+        let at = group_of(&sup, "Elemental Weakness");
+        sup.skill_action(json!({ "op": "toggle_group", "groupIndex": at, "enabled": false })).unwrap();
+        assert!(whole_dps(&sup, json!({})) < with["dps"].as_f64().unwrap());
+    }
+
     #[test]
     fn test_f07_refuses_a_sixth_support() {
         let sup = EngineSupervisor::discover(repo_root()).unwrap();

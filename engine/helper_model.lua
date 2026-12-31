@@ -91,6 +91,518 @@ return function(Upgrade, h)
 		end
 	end
 
+	-- ---------- what one skill does, read from PoB's output, its buffs and the text of its gems ----------
+	-- shortcut: the text only says who makes and spends what; a gem whose text uses other words is not seen, add its wording here
+	local CHARGES = { frenzy = "useFrenzyCharges", power = "usePowerCharges", endurance = "useEnduranceCharges" }
+	local CHARGE_NAMES = { "endurance", "frenzy", "power" }
+	local AILMENTS = { "Bleed", "Ignite", "Poison" }
+	local NEVER = 1e9
+	local RAGE_SECONDS = 12 -- how long Rage may take to build up, the planner's own limit
+	local MOST_STATES = 5 -- effects that are on part of the time and calculated in every combination
+	local function title(c) return c:sub(1, 1):upper() .. c:sub(2) end
+	local function r3(v) return math.floor(num(v) * 1000 + 0.5) / 1000 end
+	local function effectOf(gm) return gm.grantedEffect or (gm.gemData and gm.gemData.grantedEffect) end
+	local function lower(s) return ((s or ""):lower():gsub("%s+", " ")) end
+	local function stem(w) return (w:gsub("ied$", "y"):gsub("ed$", ""):gsub("e$", "")) end
+	-- "ParryActive" holds the word "parry", which is the same state as "parried"
+	local function sameState(cond, word)
+		for w in lower(cond:gsub("(%l)(%u)", "%1 %2")):gmatch("%a+") do if stem(w) == stem(word) then return true end end
+		return false
+	end
+
+	-- Everything remembered for one request. Dropped with `ctx`.
+	local function session(ctx)
+		if ctx.hm then return ctx.hm end
+		local S = { calcs = {}, lines = {}, recs = {}, memo = {}, byVar = {}, stems = {}, condVar = {}, tried = 0 }
+		for _, v in ipairs(h.configOptions) do
+			if v.var and not S.byVar[v.var] then
+				S.byVar[v.var] = v
+				local w = v.type == "check" and v.var:match("^conditionEnemy(%u%l+)$")
+				if w then S.stems[#S.stems + 1] = { stem = stem(lower(w)), var = v.var } end
+			end
+		end
+		ctx.hm = S
+		return S
+	end
+	local function groups() return build.skillsTab.socketGroupList end
+	local function nameOf(grp)
+		local gm = grp.gemList[1]
+		return gm and h.stripColorCodes(gm.nameSpec or (effectOf(gm) or {}).name or "Skill") or "Skill"
+	end
+	local function calcFor(S, gi, lists)
+		S.calcs[gi] = S.calcs[gi] or H.calculator(gi)
+		S.tried = S.tried + 1
+		return S.calcs[gi](lists)
+	end
+	-- The lines of a gem at its own level and quality
+	local function linesOf(S, gm)
+		local ge = effectOf(gm)
+		if not ge then return {} end
+		local key = tostring(ge) .. "|" .. num(gm.level) .. "|" .. num(gm.quality)
+		if S.lines[key] then return S.lines[key] end
+		local out = {}
+		local function add(x)
+			for _, set in ipairs(x.statSets or {}) do
+				local ok, raw = pcall(function()
+					local stats = calcLib.buildSkillInstanceStats({ level = math.max(1, num(gm.level)), quality = num(gm.quality) }, x, set)
+					return data.describeStats(stats, set.statDescriptionScope or "gem_stat_descriptions")
+				end)
+				for _, l in ipairs(ok and raw or {}) do
+					l = lower(h.stripColorCodes(l))
+					if not out[l] then out[l] = true out[#out + 1] = l end
+				end
+			end
+		end
+		add(ge)
+		for _, x in ipairs(gm.gemData and gm.gemData.additionalGrantedEffects or {}) do add(x) end
+		S.lines[key] = out
+		return out
+	end
+	local function gemKey(gi)
+		local t, grp = {}, groups()[gi]
+		for i, gm in ipairs(grp.gemList) do t[i] = tostring(gm.gemId or gm.nameSpec) .. ":" .. num(gm.level) .. ":" .. num(gm.quality) .. (gm.enabled == false and "x" or "") end
+		table.sort(t)
+		return gi .. (grp.enabled == false and "off" or "") .. "|" .. table.concat(t, "|")
+	end
+
+	local function readText(S, r, gm, durationMod)
+		for _, l in ipairs(linesOf(S, gm)) do
+			local n = tonumber(l:match("requires? ([%d%.]+) glory"))
+			if n then r.glory = math.max(r.glory or 0, n) end
+			n = tonumber(l:match("generates? ([%d%.]+)%% of monster power as glory"))
+			if n then r.gloryHit = num(r.gloryHit) + n / 100 end
+			n = tonumber(l:match("glory equal to ([%d%.]+)%% of life spent on other skills"))
+			if n then r.gloryLife = num(r.gloryLife) + n / 100 end
+			n = tonumber(l:match("([%d%.]+)%% less glory from unique"))
+			if n then r.gloryLess = 1 - n / 100 end
+			for _, c in ipairs(CHARGE_NAMES) do
+				-- one boss: "Unique monsters grant 3" counts, a kill does not happen
+				local many = l:match("unique monsters grant ([%d%.]+) " .. c .. " charge") or l:match("grants? ([%d%.]+) " .. c .. " charge") or (l:find("grants? an? " .. c .. " charge") and 1)
+				if many and not l:find("%f[%a]kill") then
+					r.makes[c] = num(r.makes[c]) + tonumber(many)
+					r.eats = r.eats or l:match("consumes (%a+) on hit")
+				end
+				if l:find("requires? [%d%.]+ " .. c .. " charge") then r.spends = c end
+			end
+			n = tonumber(l:match("([%d%.]+)%% chance to grant an additional charge"))
+			if n then r.extra = num(r.extra) + n / 100 end
+			n = tonumber(l:match("grants? ([%d%.]+) rage on melee hit")) or tonumber(l:match("gain ([%d%.]+) rage on melee hit"))
+			if n and r.melee then r.makes.rageHit = num(r.makes.rageHit) + n end
+			local a, b = l:match("grants? ([%d%.]+) rage per ([%d%.]+) power")
+			if a then r.makes.ragePower = num(r.makes.ragePower) + tonumber(a) / tonumber(b) end
+			n = tonumber(l:match("counting up to ([%d%.]+) power"))
+			if n then r.maxPower = n end
+			for _, s in ipairs(S.stems) do
+				n = tonumber(l:match("%f[%a]" .. s.stem .. "%a* enemies for ([%d%.]+) second"))
+				if n then r.states[#r.states + 1] = { var = s.var, dur = n * durationMod } end
+			end
+		end
+	end
+	-- One skill as it is now. `ctx.byGroup` has already chosen the part that deals the damage.
+	local function read(S, ctx, gi)
+		local key = gemKey(gi)
+		if S.recs[key] then return S.recs[key] end
+		local grp = groups()[gi]
+		local o, env = calcFor(S, gi)
+		local a = env.player.mainSkill
+		if not a or a.socketGroup ~= grp then S.recs[key] = false return false end
+		local T, t = ctx.byGroup[gi], a.skillTypes
+		local r = { gi = gi, name = T and T.name or nameOf(grp), source = grp.source ~= nil, o = o, dps = h.dpsOf(o), avg = num(o.AverageDamage), minion = o.Minion ~= nil,
+			speed = num(o.Speed), hit = num(o.HitChance) / 100, cooldown = num(o.Cooldown), mana = num(o.ManaCost), life = num(o.LifeCost), lifeS = num(o.LifePerSecondCost),
+			states = {}, makes = {}, kinds = {}, passive = t[SkillType.HasReservation] == true, banner = t[SkillType.Banner] == true,
+			attack = t[SkillType.Attack] == true, melee = t[SkillType.Attack] and t[SkillType.Melee] or false }
+		local lab = T and T.id and Upgrade.label(T.id) or { needs = {}, roles = {}, needs_state = {} }
+		r.label = lab
+		-- PoB gives the cooldown as the use time of a skill that has one, so the rate before the cooldown is used
+		local rate = r.cooldown > 0 and num((o.MainHand or {}).CastRate or o.CastRate) or r.speed
+		r.time = num(o.WarcryCastTime) > 0 and num(o.WarcryCastTime) or rate > 0 and 1 / rate or num(a.activeEffect.grantedEffect.castTime)
+		if t[SkillType.SummonsTotem] then
+			r.totem = { dur = num(o.TotemDuration), time = num(o.TotemPlacementTime) * math.max(1, num(o.TotemsSummoned)) }
+		elseif num(o.Duration) > 0 and T and T.part and r.dps > 0 then
+			r.part = num(o.Duration) -- a lasting part that works beside the main skill
+		end
+		if r.cooldown <= 0 and not r.passive and ((t[SkillType.AppliesCurse] and not t[SkillType.Mark]) or t[SkillType.Offering]) then r.again = num(o.Duration) end
+		-- What this skill changes in the others inside PoB: its buffs and the Spirit it takes
+		local buffs = { tostring(r3(o.SpiritUnreserved)) }
+		for _, b in ipairs(a.buffList) do
+			r.kinds[b.type] = true
+			for _, x in ipairs(b.modList) do buffs[#buffs + 1] = tostring(b.type) .. b.name .. x.name .. tostring(x.type) .. (type(x.value) == "number" and r3(x.value) or type(x.value)) end
+			if b.cond or b.enemyCond then r.states[#r.states + 1] = { cond = b.cond or b.enemyCond, dur = num(o.Duration) } end
+		end
+		table.sort(buffs)
+		r.buffs = table.concat(buffs, ";")
+		-- a state the player only makes by answering an enemy's hit
+		r.answers = lower(a.activeEffect.grantedEffect.description):find("hit you would take", 1, true) ~= nil
+		local durationMod = calcLib.mod(a.skillModList, a.skillCfg, "Duration", "PrimaryDuration")
+		for _, gm in ipairs(grp.gemList) do
+			local ge = effectOf(gm)
+			if gm.enabled ~= false and ge and (ge.support or gm == a.activeEffect.srcInstance or #grp.gemList == 1) then readText(S, r, gm, durationMod) end
+		end
+		r.gloryHit = r.gloryHit and r.gloryHit * num(r.gloryLess or 1)
+		for _, n in ipairs(lab.needs or {}) do if n.what == "charges" and n.how == "must" then r.mustSpend = true end end
+		-- PoB counts some charge spenders as one burst; it only does so with the charges in hand
+		if r.spends then
+			local b = calcFor(S, gi, { { H.modsOf(S.byVar[CHARGES[r.spends]], true) } })
+			r.burst = num(b.AverageBurstHits) > num(o.AverageBurstHits) and num(b["Removable" .. title(r.spends) .. "Charges"]) > 0
+		end
+		S.recs[key] = r
+		return r
+	end
+	-- The switch that turns a PoB buff's condition on
+	local function varOf(S, s)
+		if s.var then return s.var end
+		if S.condVar[s.cond] == nil then
+			S.condVar[s.cond] = false
+			for _, v in ipairs(h.configOptions) do
+				if v.type == "check" and v.var and v.apply and not S.condVar[s.cond] then
+					local ok, a, b = pcall(H.modsOf, v, true)
+					for _, l in ipairs(ok and { a, b } or {}) do for _, m in ipairs(l) do if m.name == "Condition:" .. s.cond then S.condVar[s.cond] = v.var end end end
+				end
+			end
+		end
+		return S.condVar[s.cond]
+	end
+
+	-- The model works out Rage and timed effects by itself. So the player's Rage and every ticked switch a skill in the build causes are off
+	-- while it runs, or they would count twice. Everything is put back at the end, also after an error.
+	local function quietly(ctx, fn)
+		local tab, input = build.configTab, build.configTab.input
+		local S = session(ctx)
+		local had, inside = {}, S.inside
+		if inside then return fn(S) end
+		S.inside = true
+		local ok, res = pcall(function()
+			if not S.off then
+				S.off = { multiplierRage = true }
+				for gi, grp in ipairs(groups()) do
+					local r = grp.enabled ~= false and read(S, ctx, gi)
+					for _, s in ipairs(r and gi ~= ctx.main and r.states or {}) do
+						local var = varOf(S, s)
+						if var then S.off[var] = true end
+					end
+				end
+				-- those calculators still hold the player's settings
+				S.calcs, S.recs, S.memo = {}, {}, {}
+			end
+			for var in pairs(S.off) do had[var] = input[var] input[var] = nil end
+			tab:BuildModList()
+			return fn(S)
+		end)
+		for var, v in pairs(had) do input[var] = v end
+		tab:BuildModList()
+		S.inside = nil
+		if not ok then error(res, 0) end
+		return res
+	end
+
+	-- ---------- how often each helper is used, and how long its effect is on ----------
+	-- `before` is the first round's answer: time taken from the main skill also takes its hits, and with them Rage and Glory.
+	local function rotation(S, ctx, M, helpers, A, every, before)
+		local free = before and 1 - before.busy or 1
+		local hits = M.attack and math.min(2, M.speed * M.hit) * free or 0 -- the game counts one hit each 0.5 s
+		local R = { busy = 0, uptime = {}, rage = A.flatRage + A.mainRage * free, charges = {}, per = {}, cost = {}, beside = {}, maker = {} }
+		-- seconds until the skill has the Glory it asks for. Its own Life cost does not fill it.
+		local function gloryWait(r)
+			if not r.glory then return 0 end
+			local life = M.lifeS * free
+			for _, x in ipairs(helpers) do if x ~= r and before and before.per[x.gi] then life = life + x.life / before.per[x.gi] end end
+			local rate = num(r.gloryHit) * ctx.power * hits + num(r.gloryLife) * life
+			return rate > 0 and r.glory / rate or NEVER
+		end
+		R.gloryWait = gloryWait
+		for _, r in ipairs(helpers) do
+			local ready, dur = math.max(r.cooldown, gloryWait(r)), r.part or 0
+			for _, s in ipairs(r.states) do dur = math.max(dur, s.dur) end
+			local period, cost
+			if r.totem then
+				if r.totem.dur > 0 and not r.mustSpend then period, cost = r.totem.dur, r.totem.time R.beside[r.gi] = 1 end
+			elseif r.again and r.again > 0 then
+				period, cost = math.max(r.again, r.time), r.time
+			elseif not r.passive and not r.spends and (r.cooldown > 0 or r.glory) then
+				-- a Banner's Glory can build while it stands; any other Glory skill gains none while it is active
+				period, cost = math.max(r.glory and not r.banner and ready + dur or ready, dur, r.time), r.time
+			end
+			-- a skill that uses up a short state another skill makes, and grants charges for it
+			if r.eats then
+				for _, x in ipairs(A.all) do
+					for _, s in ipairs(x ~= r and x.states or {}) do if s.cond and sameState(s.cond, r.eats) then R.maker[r.gi] = x end end
+				end
+				local x = R.maker[r.gi]
+				if x then
+					cost = x.time + r.time
+					period = math.max(period or 0, ready, cost, x.answers and every or 0)
+				end
+			end
+			if period and period < NEVER then
+				R.per[r.gi], R.cost[r.gi] = period, cost
+				R.busy = R.busy + cost / period
+				if r.part then R.beside[r.gi] = math.min(1, r.part / period) end
+			end
+		end
+		-- more than all of the time: everything comes round less often
+		local slow = math.max(1, R.busy)
+		R.busy = R.busy / slow
+		for _, r in ipairs(helpers) do
+			local period = R.per[r.gi]
+			if period then
+				period = period * slow
+				R.per[r.gi] = period
+				if r.part or r.totem then R.beside[r.gi] = R.beside[r.gi] / slow end
+				local longest = {}
+				for _, s in ipairs(r.states) do
+					local var = varOf(S, s)
+					if var then longest[var] = math.max(longest[var] or 0, s.dur) end
+				end
+				for var, dur in pairs(longest) do R.uptime[var] = 1 - (1 - num(R.uptime[var])) * (1 - math.min(1, dur / period)) end
+				if R.maker[r.gi] or not r.eats then
+					for _, c in ipairs(CHARGE_NAMES) do if r.makes[c] and r.eats then R.charges[c] = num(R.charges[c]) + r.makes[c] * (1 + num(r.extra)) / period end end
+					R.rage = R.rage + num(r.makes.rageHit) / period + num(r.makes.ragePower) * math.min(ctx.power, r.maxPower or ctx.power) / period
+				end
+			end
+		end
+		return R
+	end
+
+	-- ---------- the whole build: average damage and toughness ----------
+	local KEEP = { "SpiritUnreserved", "Mana", "ManaUnreserved", "MaximumRage", "ManaPerSecondCost", "LifePerSecondCost", "Speed" }
+	for _, a in ipairs({ "Str", "Dex", "Int" }) do KEEP[#KEEP + 1] = a KEEP[#KEEP + 1] = "Req" .. a end
+	for _, e in ipairs({ "Fire", "Cold", "Lightning", "Chaos" }) do KEEP[#KEEP + 1] = e .. "Resist" KEEP[#KEEP + 1] = "Missing" .. e .. "Resist" end
+	for _, a in ipairs(AILMENTS) do KEEP[#KEEP + 1] = a .. "DPS" KEEP[#KEEP + 1] = a .. "StacksMax" end
+	local function measure(S, gi, tag, world, lists)
+		local key = gemKey(gi) .. "/" .. tag .. "/" .. world
+		local x = S.memo[key]
+		if not x then
+			local o = calcFor(S, gi, lists)
+			x = { dps = h.dpsOf(o), ehp = num(o.TotalEHP), life = num(o.LifeRegenRecovery) + Upgrade.gain(o, "Life"), mana = num(o.ManaRegenRecovery) + Upgrade.gain(o, "Mana"), out = {} }
+			for _, k in ipairs(KEEP) do x.out[k] = o[k] end
+			x.hits, x.damage = num(o.AverageBurstHits), num(o.AverageBurstDamage)
+			for _, c in ipairs(CHARGE_NAMES) do x[c] = num(o["Removable" .. title(c) .. "Charges"]) end
+			S.memo[key] = x
+		end
+		return x
+	end
+	-- Bleeding, Ignite and Poison of two skills do not add up: the stronger one counts, unless they stack
+	local function besideMain(x, main)
+		local d = x.dps
+		for _, a in ipairs(AILMENTS) do if num(x.o[a .. "StacksMax"]) <= 1 then d = d - math.min(num(x.o[a .. "DPS"]), num(main[a .. "DPS"])) end end
+		return math.max(0, d)
+	end
+	local function evaluate(S, ctx, A)
+		local M, helpers, world = nil, {}, {}
+		for gi, grp in ipairs(groups()) do
+			local r = grp.enabled ~= false and read(S, ctx, gi)
+			if r and gi == ctx.main then M = r
+			elseif r then
+				-- skills that come with a weapon or an item only count as makers
+				if not r.source then helpers[#helpers + 1] = r end
+				world[#world + 1] = gi .. ":" .. r.buffs
+			end
+			if r then A.all[#A.all + 1] = r end
+		end
+		world = table.concat(world, "|")
+		local alone = measure(S, ctx.main, "", world)
+		M.speed, M.lifeS = num(alone.out.Speed), num(alone.out.LifePerSecondCost)
+		local spenders = {}
+		for _, r in ipairs(helpers) do if r.spends then spenders[r.spends] = num(spenders[r.spends]) + 1 end end
+
+		local function round(every, before)
+			local R = rotation(S, ctx, M, helpers, A, every, before)
+			local rage = math.floor(math.min(num(alone.out.MaximumRage), RAGE_SECONDS * R.rage))
+			local always, part, tag, vars = {}, {}, "r" .. rage, {}
+			if rage > 0 then always[1] = { H.modsOf(S.byVar.multiplierRage, rage) } end
+			for var, u in pairs(R.uptime) do if not build.configTab.input[var] and u > 0.01 then vars[#vars + 1] = var end end
+			table.sort(vars, function(a, b) if R.uptime[a] ~= R.uptime[b] then return R.uptime[a] > R.uptime[b] end return a < b end)
+			for _, var in ipairs(vars) do
+				local l = { H.modsOf(S.byVar[var], true) }
+				if R.uptime[var] >= 0.999 then always[#always + 1] = l tag = tag .. "," .. var
+				-- shortcut: more than 5 at once are not combined, the shortest ones are left out; raise it when a build has that many
+				elseif #part < MOST_STATES then part[#part + 1] = l l.u, l.var = R.uptime[var], var end
+			end
+			-- every combination of the effects that are on part of the time, by how likely it is
+			local avg = { dps = 0, ehp = 0, life = 0, mana = 0 }
+			for m = 0, 2 ^ #part - 1 do
+				local l, t, p = { unpack(always) }, tag, 1
+				for i, s in ipairs(part) do
+					local on = math.floor(m / 2 ^ (i - 1)) % 2 == 1
+					p = p * (on and s.u or 1 - s.u)
+					if on then l[#l + 1] = s t = t .. "," .. s.var end
+				end
+				local x = measure(S, ctx.main, t, world, l)
+				for k in pairs(avg) do avg[k] = avg[k] + p * x[k] end
+			end
+			local busy, share, bursts, used = R.busy, {}, {}, {}
+			local function burst(r, damage, time, wait, hits)
+				if busy > 0.999 or time <= 0 or wait >= NEVER then return end
+				local period = math.max(wait, time / (1 - busy))
+				local b = { name = r.name, groupIndex = r.gi, every = period, seconds = time, damage = damage, hits = hits, perSecond = damage / period }
+				-- only worth stopping for when it beats the main skill in the same time
+				if damage / time > avg.dps then
+					share[r.gi], busy = damage / period, busy + time / period
+					R.per[r.gi], R.cost[r.gi] = period, time
+					bursts[#bursts + 1] = b
+				end
+			end
+			for _, r in ipairs(helpers) do
+				local period = R.per[r.gi]
+				local onlyHits = period and not R.maker[r.gi] and not r.totem and not r.part and not r.again and #r.states == 0 and not next(r.makes) and not next(r.kinds)
+				if R.beside[r.gi] then share[r.gi] = besideMain(r, alone.out) * R.beside[r.gi]
+				elseif onlyHits and r.avg > 0 then
+					-- time already counted for a skill that does nothing but hit is given back, then it has to earn it
+					busy = busy - R.cost[r.gi] / period
+					R.per[r.gi] = nil
+					burst(r, r.avg, r.time, period)
+				elseif period and r.avg > 0 then share[r.gi] = r.avg / period end
+			end
+			for _, r in ipairs(helpers) do
+				local income = r.burst and num(R.charges[r.spends]) / spenders[r.spends] or 0
+				if income > 0 then
+					local l = { unpack(always) }
+					l[#l + 1] = { H.modsOf(S.byVar[CHARGES[r.spends]], true) }
+					local x = measure(S, r.gi, tag .. "," .. r.spends, world, l)
+					burst(r, x.damage, x.hits / math.max(0.1, num(x.out.Speed)), math.max(x[r.spends] / income, R.gloryWait(r)), x.hits)
+				end
+			end
+			local spendMana, spendLife, extra = num(alone.out.ManaPerSecondCost) * (1 - busy), num(alone.out.LifePerSecondCost) * (1 - busy), 0
+			for _, r in ipairs(helpers) do
+				if R.per[r.gi] then
+					spendMana, spendLife = spendMana + r.mana / R.per[r.gi], spendLife + r.life / R.per[r.gi]
+					local x = R.maker[r.gi]
+					if x then spendMana, spendLife = spendMana + x.mana / R.per[r.gi], spendLife + x.life / R.per[r.gi] end
+				end
+				extra = extra + num(share[r.gi])
+			end
+			share[ctx.main] = avg.dps * (1 - busy)
+			return { dps = share[ctx.main] + extra, ehp = avg.ehp, lifeNet = avg.life - spendLife, manaNet = avg.mana - spendMana, busy = busy, rage = rage, uptime = R.uptime,
+				bursts = bursts, per = R.per, share = share, out = alone.out, maker = R.maker, charges = R.charges }
+		end
+		-- the first round tells how much time is left for the main skill, the second one uses it
+		local function rhythm(every) return round(every, round(every)) end
+		local best, chain = nil, false
+		for _, r in ipairs(helpers) do chain = chain or r.eats ~= nil end
+		local every = A.parryEvery or NEVER
+		best = rhythm(every)
+		-- the player goes through the chain only as often as it helps
+		if chain and every < NEVER and not A.fixed then
+			for _, k in ipairs({ 2, 4, NEVER }) do
+				local x = rhythm(every * k)
+				if x.dps > best.dps then best = x end
+			end
+		end
+		best.needsParry = false
+		for _, r in ipairs(helpers) do
+			for _, x in ipairs(r.eats and A.all or {}) do
+				if x ~= r and x.answers then for _, s in ipairs(x.states) do best.needsParry = best.needsParry or s.cond ~= nil and sameState(s.cond, r.eats) end end
+			end
+		end
+		best.notCounted = {}
+		for _, r in ipairs(helpers) do
+			if not best.share[r.gi] and (r.avg > 0 or r.dps > 0 or r.minion) then best.notCounted[#best.notCounted + 1] = r.name end
+		end
+		return best
+	end
+	-- One number for the whole build, or nil without a main skill
+	-- A: parryEvery = seconds between enemy hits the player answers (false: never), mainRage = Rage a second from the main skill's hits, flatRage = Rage a second from anything else
+	function H.whole(ctx, A)
+		if not ctx.mainSkill then return nil end
+		return quietly(ctx, function(S)
+			return evaluate(S, ctx, { parryEvery = A.parryEvery, mainRage = num(A.mainRage), flatRage = num(A.flatRage), fixed = A.fixed, all = {} })
+		end)
+	end
+
+	-- ---------- each skill's job ----------
+	-- What the rest of the build loses when skill gi is switched off: shares of the whole build's damage and toughness
+	function H.effect(ctx, gi, A, whole)
+		local grp = groups()[gi]
+		return quietly(ctx, function()
+			local on = grp.enabled
+			grp.enabled = false
+			local ok, w = pcall(H.whole, ctx, A)
+			grp.enabled = on
+			if not ok then error(w, 0) end
+			return { dps = (whole.dps - w.dps - num(whole.share[gi])) / math.max(1, whole.dps), ehp = (whole.ehp - w.ehp) / math.max(1, whole.ehp) }
+		end)
+	end
+	local JOB_LINES = { strengthens = "Its effect is counted as always on.", weakens = "Its effect is counted as always on.", protects = "It makes you tougher.",
+		unmeasured = "Path of Building cannot calculate what this skill does for the others." }
+	local RESOURCES = { frenzy = "Frenzy Charge", power = "Power Charge", endurance = "Endurance Charge" }
+	-- `whole` is the answer of H.whole for the same request `A`
+	function H.jobs(ctx, whole, A)
+		return quietly(ctx, function(S)
+			local jobs, recs = {}, {}
+			for gi, grp in ipairs(groups()) do recs[gi] = grp.enabled ~= false and read(S, ctx, gi) or nil end
+			local best = 0
+			for _, T in ipairs(ctx.skills) do best = math.max(best, T.now.dps) end
+			-- what each skill makes and uses, its supports included
+			local gives, uses = {}, {}
+			for _, T in ipairs(ctx.skills) do
+				gives[T], uses[T] = {}, {}
+				for _, gm in ipairs(T.grp.gemList) do
+					local ge = gm.enabled ~= false and effectOf(gm)
+					if ge then
+						local g, u = Upgrade.links(ge)
+						for res in pairs(g) do gives[T][res] = true end
+						for res in pairs(u) do uses[T][res] = true end
+					end
+				end
+			end
+			for _, T in ipairs(ctx.skills) do
+				local r, found, serves = recs[T.gi], {}, {}
+				local roles = {}
+				for _, x in ipairs(r and r.label.roles or {}) do roles[x] = true end
+				local function add(job) if not found[job] then found[job] = true found[#found + 1] = job end end
+				local timed = r and whole.per[T.gi] ~= nil or false
+				-- a skill the model has no rhythm for is compared with the best skill, as Path of Building shows it
+				local own = whole.share[T.gi] and whole.share[T.gi] / math.max(1, whole.dps) or timed and 0 or T.now.dps / math.max(1, best)
+				local loss = T.gi ~= ctx.main and r and H.effect(ctx, T.gi, A, whole) or { dps = 0, ehp = 0 }
+				if T.gi == ctx.main or own >= 0.1 and own > loss.dps then add("damage") end
+				for _, V in ipairs(ctx.skills) do
+					local v, helps = recs[V.gi], false
+					if V ~= T and r and v then
+						for res in pairs(gives[T]) do helps = helps or res ~= "more" and uses[V][res] end
+						for _, n in ipairs(v.label.needs_state or {}) do
+							for _, g in ipairs(n.by ~= "self" and r.label.gives or {}) do helps = helps or g == n.state end
+						end
+					end
+					if helps then serves[#serves + 1] = V.name end
+				end
+				if #serves > 0 then add("feeds") end
+				local uptime
+				for _, s in ipairs(r and r.states or {}) do
+					local var = varOf(S, s)
+					if var and whole.uptime[var] then uptime = math.max(uptime or 0, whole.uptime[var]) end
+				end
+				if loss.dps > 0.001 or uptime or timed and next(r.kinds) then
+					local enemy = r.kinds.Curse or r.kinds.Debuff or r.kinds.AuraDebuff
+					for _, s in ipairs(r.states) do enemy = enemy or s.var ~= nil and s.var:find("^conditionEnemy") ~= nil end
+					add(enemy and "weakens" or "strengthens")
+				end
+				if loss.ehp > 0.001 or roles.defence then add("protects") end
+				if roles.main or roles.burst or roles.totem_trap or roles.minion and T.now.dps > 0 then add("damage") end
+				if #found == 0 then add("unmeasured") end
+
+				local j = { job = found[1], also = { unpack(found, 2) }, serves = serves, timed = timed, uptime = uptime, every = whole.per[T.gi] }
+				-- something the skill must have, and nothing in the build makes
+				if r and r.spends or r and r.mustSpend then
+					local made = false
+					for _, V in ipairs(ctx.skills) do for _, c in ipairs(CHARGE_NAMES) do made = made or V ~= T and gives[V][RESOURCES[c]] and (not r.spends or r.spends == c) end end
+					if not made then j.missing = r.spends and RESOURCES[r.spends] or "Charges" end
+				elseif r and r.eats and not whole.maker[T.gi] then
+					local made = false
+					for _, V in ipairs(ctx.skills) do for _, g in ipairs(V ~= T and recs[V.gi] and recs[V.gi].label.gives or {}) do made = made or sameState(g, r.eats) end end
+					if not made then j.missing = title(stem(r.eats)) end
+				end
+				if j.missing then j.text = "It needs " .. (j.missing:find("Charge$") and j.missing .. "s" or j.missing) .. ", and nothing in this build makes " .. (j.missing:find("Charge") and "them" or "it") .. "."
+				elseif j.job == "damage" then
+					j.text = T.gi == ctx.main and "Your main skill." or T.now.dps <= 0 and "Path of Building shows no damage for it." or not whole.share[T.gi] and string.format("%.0f%% of the damage of your strongest skill.", own * 100) or own >= 0.005 and string.format("%.0f%% of the total.", own * 100) or "Less than 1% of the total."
+				elseif uptime then j.text = string.format("On about %.0f%% of the time.", uptime * 100)
+				elseif j.every and not (r.again or r.totem) then j.text = string.format("Used about every %.0f seconds.", j.every)
+				else j.text = JOB_LINES[j.job] or "" end
+				jobs[T.gi] = j
+			end
+			return jobs
+		end)
+	end
+
 	-- For tests: every switch on the screen, added on top, against PoB's own full calculation with the switch ticked
 	local function flat(o, pre, t)
 		t, pre = t or {}, pre or ""

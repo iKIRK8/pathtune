@@ -399,7 +399,7 @@ return function(Upgrade, h)
 
 	local function rageIncome(ctx)
 		local M = ctx.mainSkill
-		local r = { perSec = 0, sources = {}, unsure = {}, others = {}, max = M and M.now.maxRage or 0 }
+		local r = { perSec = 0, flat = 0, sources = {}, unsure = {}, others = {}, max = M and M.now.maxRage or 0 }
 		local function add(row, src)
 			if row.res ~= "rage" or row.dir == "uses" then return end
 			local t = M and M.act.skillTypes or {}
@@ -409,7 +409,7 @@ return function(Upgrade, h)
 				r.perSec = r.perSec + row.n * hitsThatCount(M.now)
 				r.sources[#r.sources + 1] = text
 			elseif row.dir == "gives" and row.per == "second" and not row.cond then
-				r.perSec = r.perSec + row.n
+				r.perSec, r.flat = r.perSec + row.n, r.flat + row.n
 				r.sources[#r.sources + 1] = text
 			else
 				r.unsure[#r.unsure + 1] = text
@@ -665,6 +665,8 @@ return function(Upgrade, h)
 			local env = select(3, calculate(ctx.main))
 			ctx.power = num(env.enemyDB.multipliers.EnemyPower) + num(env.enemyDB:Sum("BASE", nil, "Multiplier:EnemyPower"))
 			if ctx.power == 0 then ctx.power = num(env.modDB:Sum("BASE", nil, "Multiplier:EnemyPower")) end
+			-- without a boss chosen, PoB still counts the Power of one Unique enemy
+			if ctx.power == 0 then ctx.power = num(env.modDB:Override(nil, "MonsterPower") or env.modDB:Sum("BASE", nil, "MonsterPower")) end
 		end
 		ctx.rage = rageIncome(ctx)
 		-- Life and Glory start switched on only for a build that already pays with them
@@ -714,19 +716,35 @@ return function(Upgrade, h)
 			glory = glory,
 		}
 	end
-	local function check()
+	-- What the player told us about the fight, for the whole-build number. No answer about parrying means about every 10 seconds.
+	local function fight(ctx, params)
+		local gap = params.parryEvery
+		if gap == nil then gap = 10 end
+		return { parryEvery = gap and math.max(1, num(gap)) or false, mainRage = ctx.rage.perSec - ctx.rage.flat, flatRage = ctx.rage.flat, fixed = params.fixedParry == true }
+	end
+	local function check(params)
 		local ctx = prepare()
 		roles(ctx)
+		local A = fight(ctx, params)
+		local whole = Upgrade.H.whole(ctx, A)
+		local jobs = whole and Upgrade.H.jobs(ctx, whole, A) or {}
 		local supports, skills = {}, {}
 		for _, T in ipairs(ctx.skills) do
 			skills[#skills + 1] = { groupIndex = T.gi, name = T.name, planned = T.damage, deals = T.now.dps > 0, dps = T.now.dps, isMain = T.gi == ctx.main, maxSockets = math.max(0, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)) }
+			local j = jobs[T.gi]
+			if j then
+				local s = skills[#skills]
+				s.job, s.also, s.serves, s.jobText, s.missing, s.uptime = j.job, j.also, j.serves, j.text, j.missing, j.uptime
+			end
 			for _, c in ipairs(T.current) do
 				local v, why = judge(ctx, T, c.ge, c.id, true)
 				local bonus = Upgrade.promises(c.ge)[1]
 				supports[#supports + 1] = { groupIndex = T.gi, skill = T.name, name = c.name, verdict = v, why = why, bonus = bonus and bonus.line or nil }
 			end
 		end
-		return { resources = resourcesOf(ctx), supports = supports, skills = skills, lullSeconds = ctx.mainSkill and math.min(8, ctx.mainSkill.now.lull) or 8 }
+		return { whole = whole and { dps = whole.dps, ehp = whole.ehp, busy = whole.busy, parryEvery = A.parryEvery, needsParry = whole.needsParry, notCounted = whole.notCounted,
+				manaNet = whole.manaNet, lifeNet = whole.lifeNet, rage = whole.rage, uptime = whole.uptime, bursts = whole.bursts } or nil,
+			resources = resourcesOf(ctx), supports = supports, skills = skills, lullSeconds = ctx.mainSkill and math.min(8, ctx.mainSkill.now.lull) or 8 }
 	end
 	-- For tests: the bonus read from a support's text, against PoB's own switch for the same condition
 	local function compareSwitch(params)
@@ -1788,7 +1806,7 @@ return function(Upgrade, h)
 
 	function Upgrade.supportPlan(params)
 		Upgrade.H.failAt = tonumber(params.failAt) -- tests only: stops at this calculation
-		if params.mode == "check" then return safely(check) end
+		if params.mode == "check" then return safely(function() return check(params) end) end
 		if params.mode == "sources" then return safely(function() return sources(params) end) end
 		if params.mode == "average" then return safely(function() return average(params) end) end
 		if params.mode == "switch" then return safely(function() return compareSwitch(params) end) end
