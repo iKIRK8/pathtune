@@ -649,6 +649,41 @@ def main():
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v16_presets.png"), full_page=False)
         print("OK: v1.6 F04 presets verified")
 
+        # 2.4: a skill that needs a parry. The two swords of the second weapon set grant the parry.
+        duelist = next(c for c in api_json("/api/tree/static")["classes"] if c["name"] == "Duelist")
+        api_json("/api/build/new", "POST", {"classId": duelist["id"], "name": "Parry Test"})
+        api_json("/api/build/character", "POST", {"level": 90})
+        for i, gems in enumerate([["Cyclone", "Heavy Swing"], ["Engage", "Charge Profusion I", "Heft"], ["Eviscerate"], ["War Banner", "Magnified Area I"], ["Berserk"]], 1):
+            api_json("/api/skill", "POST", {"op": "create_group", "label": ""})
+            for gem in gems:
+                api_json("/api/skill", "POST", {"op": "add_gem", "groupIndex": i, "gemName": gem})
+        attributes = "+200 to Strength\n+200 to Dexterity\n+200 to Intelligence\nGain 3 Rage on Melee Hit"
+        api_json("/api/item/equip", "POST", {"rawText": f"Rarity: RARE\nRage Sword\nGreatsword\nImplicits: 0\nAdds 50 to 90 Physical Damage\n{attributes}", "slotName": "Weapon 1"})
+        for slot in ["Weapon 1 Swap", "Weapon 2 Swap"]:
+            api_json("/api/item/equip", "POST", {"rawText": "Rarity: RARE\nSmall Sword\nShortsword\nImplicits: 0\nAdds 50 to 90 Physical Damage", "slotName": slot})
+        page.goto(BASE_URL, wait_until="networkidle")
+        page.click('[data-tab="skills"]')
+        page.wait_for_selector("[data-plan-skill] .plan-job", timeout=60000)
+        jobs = {r.locator("strong").first.inner_text(): r.locator(".plan-job").inner_text() for r in page.locator("[data-plan-skill]").all()}
+        assert len(jobs) == 5 and "Damage" in jobs["Cyclone (main)"] and "Feeds Eviscerate" in jobs["Engage"], jobs
+        assert "Not recommended" not in page.inner_text("#support-optimizer")
+        assert page.get_attribute("[data-plan-parry='10']", "aria-pressed") == "true", "2.4 starts at 10 seconds"
+
+        def estimate():
+            page.click("#btn-find-plan")
+            page.wait_for_selector("#plan-whole", timeout=120000)
+            return page.inner_text("#plan-whole strong")
+
+        often = estimate()
+        assert "cannot be measured" in page.locator("[data-plan-result]", has_text="War Banner").inner_text()
+        page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v24_helpers.png"), full_page=True)
+        page.click("[data-plan-parry='false']")
+        assert page.locator("#support-plan").count() == 0, "2.4 a new answer clears the old plan"
+        page.wait_for_function("() => document.activeElement?.getAttribute('data-plan-parry') === 'false'", timeout=10000)
+        never = estimate()
+        assert often != never, f"2.4 the answer counts: {often} {never}"
+        print(f"OK: v2.4 helpers verified ({often} / never: {never})")
+
         # 14. v1.7: supports (F07), undo history (F06), points (F08), Try Changes (F11), party ticks (B23), tree keyboard
         api_json("/api/build/load-golden", "POST", {"id": "invoker_monk"})
         page.goto(BASE_URL, wait_until="networkidle")
@@ -672,8 +707,14 @@ def main():
         page.click('[data-tab="skills"]')
         page.wait_for_selector("[data-plan-lock]", timeout=30000)
         assert page.is_checked("[data-plan-use-res=mana]") and not page.is_checked("[data-plan-use-res=life]"), "F12 Life starts off when the build does not pay with it"
+        # 2.4: every skill says what it does for the build, and a build without a parry is not asked about one
+        rows = page.locator("[data-plan-skill]").count()
+        assert rows and page.locator("[data-plan-skill] .plan-job").count() == rows, "2.4 every skill shows its job"
+        assert "Not recommended" not in page.inner_text("#support-optimizer")
+        assert page.locator("#plan-parry").count() == 0, "2.4 no parry choice without a parry"
         page.click("#btn-find-plan")
-        page.wait_for_selector("#support-plan", timeout=60000)
+        page.wait_for_selector("#support-plan", timeout=120000)
+        assert "Whole build (estimate)" in page.inner_text("#plan-whole")
         page.screenshot(path=os.path.join(ARTIFACT_SCRATCH, "pathtune_v21_supports.png"), full_page=True)
         assert vitals() == start, "F12 looking changes nothing"
         promised = page.locator("[data-plan-result]", has_text="(main)").locator(".plan-numbers strong").first.inner_text()

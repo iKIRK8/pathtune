@@ -209,6 +209,8 @@ export interface SupportPlanRequest {
   lineage?: boolean;
   replaceUnseen?: boolean;
   focus?: "main" | "finisher" | "balanced";
+  /** Seconds between the enemy hits the player parries. False = never. */
+  parryEvery?: number | false;
   sockets?: Record<string, number>;
   locked?: Array<{ groupIndex: number; gemIndex: number }>;
   accept?: Array<{ groupIndex: number; gemId: string }>;
@@ -226,20 +228,30 @@ export interface SupportResources {
   glory: string[];
 }
 
-export interface SupportCheck {
-  resources?: SupportResources;
-  lullSeconds: number;
-  skills: Array<{ groupIndex: number; name: string; planned: boolean; deals: boolean; dps: number; isMain: boolean; maxSockets: number }>;
+/** What a skill does for the build. `also` holds further jobs. */
+export interface SkillJob {
+  job?: "damage" | "feeds" | "strengthens" | "weakens" | "protects" | "unmeasured";
+  also?: string[];
+  /** The skills it feeds */
+  serves?: string[];
+  jobText?: string;
 }
 
-export interface SupportPlanSkill {
+export interface SupportCheck {
+  resources?: SupportResources;
+  whole?: { dps: number; needsParry: boolean };
+  lullSeconds: number;
+  skills: Array<SkillJob & { groupIndex: number; name: string; planned: boolean; deals: boolean; dps: number; isMain: boolean; maxSockets: number }>;
+}
+
+export interface SupportPlanSkill extends SkillJob {
   groupIndex: number;
   name: string;
   part?: string;
   /** With passives in the plan: the damage from the support changes alone */
   supportsOnly?: number;
   isMain: boolean;
-  role: "damage" | "setup" | "skipped";
+  role: "damage" | "helper" | "skipped";
   sockets: number;
   before: number;
   after: number;
@@ -248,7 +260,7 @@ export interface SupportPlanSkill {
   waitsFor?: string[];
   in: Array<{ gemId: string; name: string; lineage: boolean; why: string; cost: string; everySeconds?: number; needsTest: boolean; accepted: boolean; text: string[] }>;
   out: string[];
-  keep: Array<{ name: string; gemId: string; gemIndex: number; why: string }>;
+  keep: Array<{ name: string; gemId: string; gemIndex: number; why: string; measured: boolean }>;
   lullBefore?: number;
   lullAfter?: number;
   notes: string[];
@@ -259,6 +271,8 @@ export interface SupportPlan {
   lullSeconds?: number;
   skills: SupportPlanSkill[];
   main?: { groupIndex: number; name: string; before: number; after: number };
+  /** One number for all skills together. An estimate, never PoB's DPS. */
+  whole?: { before: number; after: number; early: boolean; notCounted: string[] };
   glory?: { support: string; skill: string; fedBy: string; seconds?: number };
   helpers: Array<{ change: string; why: string; gain: number; wants: string; needsTest: boolean; apply: SupportPlanApply }>;
   leftOut: Array<{ groupIndex: number; skill: string; gemId: string; name: string; lineage: boolean; groups: string[]; parts?: TradePart[]; cost: string; why?: string; gain: number; usedNow: boolean; hidden: boolean; needsTest: boolean; everySeconds?: number; play: string }>;

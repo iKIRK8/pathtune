@@ -747,7 +747,7 @@ return function(Upgrade, h)
 		roles(ctx, jobs)
 		local supports, skills = {}, {}
 		for _, T in ipairs(ctx.skills) do
-			skills[#skills + 1] = { groupIndex = T.gi, name = T.name, planned = T.damage or jobs[T.gi] ~= nil and jobs[T.gi].job ~= "unmeasured", deals = T.now.dps > 0, dps = T.now.dps, isMain = T.gi == ctx.main, maxSockets = math.max(0, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)) }
+			skills[#skills + 1] = { groupIndex = T.gi, name = T.name, planned = T.damage or jobs[T.gi] ~= nil, deals = T.now.dps > 0, dps = T.now.dps, isMain = T.gi == ctx.main, maxSockets = math.max(0, math.min(MAX_SUPPORTS, MAX_GEMS - T.actives)) }
 			putJob(skills[#skills], jobs[T.gi])
 			for _, c in ipairs(T.current) do
 				local v, why = judge(ctx, T, c.ge, c.id, true)

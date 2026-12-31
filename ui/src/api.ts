@@ -772,8 +772,8 @@ export const api = {
     return httpJson<import("./types").SupportPlan>("/api/build/support-plan", { method: "POST", body: JSON.stringify(params) });
   },
 
-  async supportCheck(): Promise<import("./types").SupportCheck> {
-    const params = { mode: "check" };
+  async supportCheck(parryEvery: number | false): Promise<import("./types").SupportCheck> {
+    const params = { mode: "check", parryEvery };
     const t = tauriInvoke<import("./types").SupportCheck>("support_plan", { params });
     if (t) return t;
     return httpJson<import("./types").SupportCheck>("/api/build/support-plan", { method: "POST", body: JSON.stringify(params) });

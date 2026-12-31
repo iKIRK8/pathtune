@@ -3334,6 +3334,10 @@ html {
   margin-top: 6px;
 }
 
+.plan-job {
+  display: block;
+}
+
 .plan-locks {
   display: flex;
   flex-wrap: wrap;
