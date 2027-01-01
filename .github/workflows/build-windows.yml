@@ -140,12 +140,12 @@ jobs:
           name: PathTune-Windows-Installer
           path: dist-release/*.exe
 
-      - name: Publish GitHub Release (v2.4.0-beta)
+      - name: Publish GitHub Release (v2.4.1-beta)
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v2.4.0-beta"
+          $tag = "v2.4.1-beta"
           if ($env:GITHUB_REF -like "refs/tags/*") {
             $tag = $env:GITHUB_REF.Substring(10)
           }
@@ -157,18 +157,19 @@ jobs:
             @(
               "**PathTune $tag - Windows Installer (Ready to Share)**"
               ""
-              "What's new in ``v2.4.0-beta``:"
-              "- **Helper skills are judged fairly** - A skill that feeds or strengthens another skill is no longer skipped for doing little damage itself. Optimize Supports now shows a job for every skill: Damage, Feeds another skill, Strengthens you, Weakens enemies, Keeps you alive, or Not measured."
-              "- **One number for the whole build** - The plan shows an estimate for the whole build. It counts bursts, charges, Rage and effects that are on part of the time. It is PathTune's own estimate and sits apart from the Path of Building DPS."
-              "- **Supports for helpers** - Helpers now get supports too, chosen by what the whole build gains. A support that feeds another skill stays, unless another one feeds the same thing."
-              "- **How often do you parry?** - Builds that need a parry ask this once. The answer changes the estimate a lot, so pick the one that fits how you play."
-              "- **It takes longer** - Every skill is tested now. Small builds take a few seconds. A big build took about 20 seconds here, and a slower computer can take a minute or more."
-              "- **Good to know** - The estimate is for one boss, so effects that need a kill are not counted. Some skills cannot be measured in Path of Building. They say Not measured, and the supports on them stay. The estimate has not been checked against damage in the game yet."
+              "What's new in ``v2.4.1-beta``:"
+              "- **Everything is judged by your whole build** - Supports, helper skills and passives now use the same whole-build estimate. Before, main damage skills and passives were picked for one skill's own DPS, which could miss better choices or even make the whole build weaker."
+              "- **Refunds fixed** - If one passive could not be given back, the search stopped and could show no plan at all. It now tries the next one."
+              "- **Supports and passives take turns** - With Plan my passives too, PathTune goes back and forth between them until nothing gets better."
+              "- **Passive plans show the whole build** - Spend My Points shows the whole-build estimate above the DPS of your main skill. A good plan can lower the one and raise the other."
+              "- **Rage counted right** - The estimate now uses your new attack speed after a support swap, not the old one."
+              "- **It takes longer** - Small builds take a few seconds. A big build took about 30 seconds for supports, about 1 minute for passives and a bit over 2 minutes for both. A slower computer can take longer."
+              "- **Good to know** - The estimate has not been checked against damage in the game yet. Guided new builds still go by the main skill only. Keystones and jewel sockets are left alone."
               ""
               "### How to Install / Update"
-              "1. Download ``PathTune_2.4.0_x64-setup.exe`` below."
+              "1. Download ``PathTune_2.4.1_x64-setup.exe`` below."
               "2. Run the installer (cleanly upgrades any earlier PathTune install; the installer is not signed, so Windows SmartScreen may appear: click **More info -> Run anyway**)."
-              "3. Launch **PathTune** (``v2.4.0`` badge in top-left)."
+              "3. Launch **PathTune** (``v2.4.1`` badge in top-left)."
             ) | Set-Content -Path release-notes.md -Encoding utf8
             gh release create $tag $files --title "PathTune $tag" --notes-file release-notes.md --prerelease
           }
